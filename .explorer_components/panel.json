@@ -1,0 +1,142 @@
+{
+  "actions": {
+    "site": {
+      "open": "http://127.0.0.1:8790/",
+      "needs": [
+        "console"
+      ]
+    },
+    "github": {
+      "open": "https://github.com/",
+      "needs": [
+        "console"
+      ]
+    },
+    "build": {
+      "run": "python build.py --deploy"
+    },
+    "code": {
+      "run": "code ."
+    },
+    "terminal": {
+      "run": "wt -d ."
+    },
+    "claude": {
+      "run": "wt -d . claude --continue"
+    },
+    "gitlog": {
+      "run": "wt -d . cmd /k git log --oneline -20"
+    }
+  },
+  "values": {
+    "branch": {
+      "run": "git branch --show-current",
+      "every": 20
+    },
+    "changes": {
+      "run": "git status --porcelain | find /c /v \"\"",
+      "every": 10
+    },
+    "last": {
+      "run": "git log -1 --oneline",
+      "every": 30
+    }
+  },
+  "widgets": [
+    {
+      "type": "text",
+      "icon": "git-branch",
+      "text": "{branch}",
+      "tooltip": "Последний коммит: {last}"
+    },
+    {
+      "type": "text",
+      "icon": "file-diff",
+      "text": "{changes}",
+      "tooltip": "Незакоммиченных файлов: {changes}"
+    },
+    {
+      "type": "status",
+      "service": "console",
+      "label": "консоль"
+    },
+    {
+      "type": "separator"
+    },
+    {
+      "type": "button",
+      "icon": "play",
+      "tooltip": "Запустить сервер консоли",
+      "do": "start",
+      "pin": true
+    },
+    {
+      "type": "button",
+      "icon": "square-terminal",
+      "tooltip": "Консоль Claude в браузере (127.0.0.1:8790)",
+      "do": "site",
+      "pin": true
+    },
+    {
+      "type": "button",
+      "icon": "layout-dashboard",
+      "tooltip": "Консоль на GitHub-дашборде",
+      "do": "github"
+    },
+    {
+      "type": "button",
+      "icon": "square",
+      "tooltip": "Остановить сервер",
+      "do": "stop"
+    },
+    {
+      "type": "separator"
+    },
+    {
+      "type": "button",
+      "icon": "code",
+      "tooltip": "Открыть в VS Code",
+      "do": "code",
+      "pin": true
+    },
+    {
+      "type": "button",
+      "icon": "terminal",
+      "tooltip": "Терминал в папке проекта",
+      "do": "terminal",
+      "pin": true
+    },
+    {
+      "type": "button",
+      "icon": "bot",
+      "tooltip": "Claude здесь (продолжить сессию)",
+      "do": "claude",
+      "pin": true
+    },
+    {
+      "type": "menu",
+      "icon": "ellipsis",
+      "tooltip": "Ещё",
+      "items": [
+        {
+          "label": "Собрать и отправить в мост (build.py --deploy)",
+          "do": "build"
+        },
+        {
+          "label": "Логи сервера",
+          "do": "logs"
+        },
+        {
+          "label": "История коммитов",
+          "do": "gitlog"
+        }
+      ]
+    }
+  ],
+  "services": {
+    "console": {
+      "run": "python -u server.py",
+      "health": "http://127.0.0.1:8790/health"
+    }
+  }
+}

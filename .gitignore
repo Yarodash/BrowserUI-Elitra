@@ -1,0 +1,10 @@
+server.log
+__pycache__/
+inbox.jsonl
+node_modules/
+shelf.json
+browser/dist/
+browser/github-console.js
+browser/build.json
+components/_index.gen.js
+sites/*.draft.css

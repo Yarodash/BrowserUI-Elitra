@@ -1,0 +1,14 @@
+/* Elitra: how github.com looks for you. Applied live on top of the site (no reload).
+   A change asked from the right-click menu first goes to github.com.draft.css; «💾 Сохранить навсегда» moves it here. */
+
+/* 2026-12-09 «сделай кнопку радужной навсегда»: ссылка Dashboard в шапке */
+a[href="https://github.com/"]:not(:has(svg)):not(#elitra-root a):not(.ecm a) {
+  background: linear-gradient(90deg, #ff5f6d, #ffc371, #f9f871, #5ee7a0, #4facfe, #a18cd1, #ff5f6d) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent !important; -webkit-text-fill-color: transparent;
+  font-weight: 700; animation: elitra-rainbow 3s linear infinite;
+}
+a[href="https://github.com/"]:not(:has(svg)):not(#elitra-root a):not(.ecm a) * {
+  color: transparent !important; -webkit-text-fill-color: transparent;
+}
+@keyframes elitra-rainbow { to { background-position: 200% 0; } }
