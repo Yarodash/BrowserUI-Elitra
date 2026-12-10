@@ -158,6 +158,42 @@
       "needs": [
         "console"
       ]
+    },
+    "theme-xp-cottoncandy": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-cottoncandy",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-zephyr": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-zephyr",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-sakura": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-sakura",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-sunset": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-sunset",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-sky": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-sky",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-y2k": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-y2k",
+      "needs": [
+        "console"
+      ]
     }
   },
   "values": {
@@ -340,6 +376,30 @@
         {
           "label": "Тема: XP Пудра",
           "do": "theme-xp-powder"
+        },
+        {
+          "label": "Тема: XP Сахарная вата",
+          "do": "theme-xp-cottoncandy"
+        },
+        {
+          "label": "Тема: XP Зефир",
+          "do": "theme-xp-zephyr"
+        },
+        {
+          "label": "Тема: XP Сакура",
+          "do": "theme-xp-sakura"
+        },
+        {
+          "label": "Тема: XP Закат",
+          "do": "theme-xp-sunset"
+        },
+        {
+          "label": "Тема: XP Небо",
+          "do": "theme-xp-sky"
+        },
+        {
+          "label": "Тема: XP Y2K",
+          "do": "theme-xp-y2k"
         }
       ]
     },

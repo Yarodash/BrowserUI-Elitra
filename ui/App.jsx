@@ -467,6 +467,10 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-tile-s { display: block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 15px; background: #ffffff14; color: var(--muted); }
 .ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #ffffff33; color: #fff; }
 .ec-tgroup { margin: 3px 0 1px; font-size: 10.5px; font-weight: 600; color: var(--muted); }
+/* «Тема» has many tiles: smaller ones, 4 per row in the usual menu width */
+.ec .ec-themes .ec-dlist { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 5px; }
+.ec .ec-themes .ec-dlist button { min-height: 50px; padding: 6px 4px 5px; gap: 2px; font-size: 11px; line-height: 1.2; }
+.ec .ec-themes .ec-tile-s { font-size: 10px; line-height: 13px; }
 .ec .ec-swatch { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff55;
   color: #fff; font: 700 12px/1 var(--ui); font-style: normal; text-shadow: 0 1px 2px #000; }
 @media (prefers-reduced-motion: reduce) { .ec .ec-dlist button:hover:not(:disabled), .ec .ec-dlist button:active:not(:disabled) { transform: none !important; } }
@@ -1044,16 +1048,21 @@ function Toasts({ s, store }) {
 }
 
 // the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
-const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98',
+const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98', 'xp-zephyr': 'XP Зефир', 'xp-sky': 'XP Небо',
+  'xp-cottoncandy': 'XP Сахарная вата', 'xp-sakura': 'XP Сакура', 'xp-sunset': 'XP Закат', 'xp-y2k': 'XP Y2K',
   'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра' };
 const THEME_ORDER = Object.keys(THEME_NAMES);
-// the dark pastel XP swatches: title bar deep end / pastel end + the mint Start-button corner
+// the pastel XP swatches (ui/themes/xp-*.css, tools/gen_xp_dark.py): base / title-bar colours + the mint Start-button corner
 const xpDark = (deep, pastel) => 'linear-gradient(135deg, ' + deep + ' 0 46%, ' + pastel + ' 46% 78%, #a6e3c0 78%)';
+const xp3 = (a, b, c) => 'linear-gradient(135deg, ' + a + ' 0 34%, ' + b + ' 34% 62%, ' + c + ' 62% 84%, #a6e3c0 84%)';
 const THEME_SWATCH = { '': 'linear-gradient(135deg, #0f1216 50%, #4c7bd9 50%)', winxp: 'linear-gradient(135deg, #0054e3 50%, #ece9d8 50%)',
   autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)',
-  'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec') };
+  'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec'),
+  'xp-cottoncandy': xp3('#15121d', '#f4b4d1', '#a8d3f5'), 'xp-sakura': xp3('#4a2a3c', '#e9aabd', '#a9c7ec'), 'xp-sunset': xp3('#4d2347', '#d886ad', '#aeb0f2'),
+  'xp-y2k': xp3('#ffbfe0', '#e9c4ff', '#b9d9ff'), 'xp-zephyr': xp3('#fbf3f9', '#f5b0d0', '#a6cff5'), 'xp-sky': xp3('#f2f8fd', '#8fc6ef', '#f5c1d2') };
 // the picker's groups (a theme not listed here goes to «Другие»)
-const THEME_GROUPS = [['Светлые', ['winxp', 'autumn98']], ['Тёмные', ['', 'xp-lavender', 'xp-peach', 'xp-mint', 'xp-powder']]];
+const THEME_GROUPS = [['Светлые', ['winxp', 'autumn98', 'xp-zephyr', 'xp-sky']],
+  ['Тёмные', ['', 'xp-cottoncandy', 'xp-sakura', 'xp-sunset', 'xp-y2k', 'xp-lavender', 'xp-peach', 'xp-mint', 'xp-powder']]];
 // a ⋮ menu button: a square-ish tile with a glyph on top, the label and an optional state line («вкл» / «выкл»)
 function Tile({ ico, state, pressed, className, children, ...rest }) {
   return (

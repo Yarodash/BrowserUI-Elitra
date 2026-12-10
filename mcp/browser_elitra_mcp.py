@@ -421,7 +421,10 @@ async def pin_remove(href: str, project: str = "elitra") -> str:
 
 @mcp.tool()
 async def theme_list() -> str:
-    """Console themes: the active one ("" = the base Claude look) and the names of ui/themes/*.css (winxp = Windows XP, autumn98 = Осень 98)."""
+    """Console themes: the active one ("" = the base Claude look) and the names of ui/themes/*.css. Light: winxp = Windows XP,
+    autumn98 = Осень 98, xp-zephyr = XP Зефир (pink / blue), xp-sky = XP Небо (sky blue + blush). Dark pastel XP (film grain):
+    xp-cottoncandy = XP Сахарная вата (pink → baby blue), xp-sakura = XP Сакура, xp-sunset = XP Закат, xp-y2k = XP Y2K,
+    xp-lavender = XP Лаванда, xp-peach = XP Персик, xp-mint = XP Мята, xp-powder = XP Пудра."""
     return await api("GET", "/api/theme")
 
 
