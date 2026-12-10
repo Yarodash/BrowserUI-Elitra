@@ -1016,7 +1016,25 @@ function InfraMenu({ s, store, open, focusN }) {
   const [ag, setAg] = useState(null);
   const [agErr, setAgErr] = useState('');
   const [agBusy, setAgBusy] = useState('');
+  const [agents, setAgents] = useState([]);
+  const [agMsgKey, setAgMsgKey] = useState('');
+  const [agMsgText, setAgMsgText] = useState('');
+  const [agStopKey, setAgStopKey] = useState('');
   const inRef = useRef(null);
+  const loadAgents = useCallback(async () => {
+    try { setAgents(await store.infraAgents()); } catch (_) { /* old server: no list */ }
+  }, [store]);
+  useEffect(() => {
+    if (!open) return undefined;
+    loadAgents();
+    const t = setInterval(loadAgents, 6000);
+    return () => clearInterval(t);
+  }, [open, loadAgents]);
+  const agActive = agents.filter((a) => a.status === 'running' || a.status === 'stuck');
+  const agAct = async (fn) => {
+    setAgErr('');
+    try { const r = await fn(); if (r && r.error) throw new Error(r.error); setAgMsgKey(''); setAgMsgText(''); setAgStopKey(''); setTimeout(loadAgents, 1500); } catch (e) { setAgErr(clip(store.infraErr(e), 120)); }
+  };
   const loadAg = useCallback(async () => {
     try { setAg(await store.infraAgent()); setAgErr(''); } catch (e) { setAg(null); setAgErr(store.infraErr(e)); }
   }, [store]);
@@ -1102,11 +1120,30 @@ function InfraMenu({ s, store, open, focusN }) {
         {routeMsg ? <div className="ec-pop-msg" role="status">{routeMsg}</div> : null}
       </section>
       <section className="ec-dsec ec-agent" aria-label="Инфра-агент">
-        <div className="ec-dlist"><button aria-expanded={agOpen} onClick={() => setAgOpen((v) => !v)}>{(agOpen ? '▾ ' : '▸ ') + 'Инфра-агент' + (agOpen && agLine ? ' — ' + (ag.alive ? 'работает' : 'остановлен') : '')}</button></div>
+        <div className="ec-dlist"><button aria-expanded={agOpen} onClick={() => setAgOpen((v) => !v)}>{(agOpen ? '▾ ' : '▸ ') + 'Инфра-агент' + (agActive.length ? ' · агентов: ' + agActive.length : '') + (agOpen && agLine ? ' — ' + (ag.alive ? 'работает' : 'остановлен') : '')}</button></div>
         {agOpen ? (
           <>
             {agLine ? <div className="ec-note" role="status">{agLine}</div> : null}
             {agErr ? <div className="ec-pop-msg ec-bad" role="status">{agErr}</div> : null}
+            {agActive.map((a) => (
+              <div key={a.key} className="ec-job">
+                <div className="ec-job-t" title={a.task || ''}>{a.name}</div>
+                <div className="ec-job-m">{(a.status === 'stuck' ? 'завис' : 'работает') + (a.percent != null ? ' · ' + a.percent + '%' : '') + (a.note ? ' · ' + clip(a.note, 60) : '') + ' · ' + a.updated_ago_s + ' с назад'}</div>
+                {agMsgKey === a.key ? (
+                  <div className="ec-inrow">
+                    <input className="ec-field" value={agMsgText} placeholder="Сообщение агенту…" aria-label={'Сообщение агенту ' + a.name}
+                      onChange={(e) => setAgMsgText(e.target.value)} onKeyDown={keys(() => agMsgText.trim() && agAct(() => store.infraAgentMessage(a.key, agMsgText)))} />
+                    <button className="ec-primary" disabled={!agMsgText.trim()} onClick={() => agAct(() => store.infraAgentMessage(a.key, agMsgText))}>Отправить</button>
+                  </div>
+                ) : null}
+                <div className="ec-tbtns-row">
+                  <button onClick={() => { setAgMsgKey(agMsgKey === a.key ? '' : a.key); setAgMsgText(''); }}>Написать агенту</button>
+                  {agStopKey === a.key
+                    ? <><button className="ec-pop-del" onClick={() => agAct(() => store.infraAgentStop(a.key))}>Точно остановить</button><button onClick={() => setAgStopKey('')}>Отмена</button></>
+                    : <button onClick={() => setAgStopKey(a.key)}>Остановить</button>}
+                </div>
+              </div>
+            ))}
             <div className="ec-tbtns-row">
               <button onClick={() => store.openAdmin()}>Открыть админку</button>
               <button disabled={!!agBusy} onClick={() => agRestart('continue')}>{agBusy === 'continue' ? '…' : 'Перезапустить'}</button>

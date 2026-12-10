@@ -5,6 +5,7 @@ and the MCP tools (docs/INFRA.md, «Parity table»). stdlib only.
   infra list [--status new] | infra request "<task>" [--priority urgent] | infra update <id> <status> [note...]
   cron list | cron add "<text>" | cron run|remove|enable|disable <id>
   agent status|line|stop|start | agent send "<text>" | agent restart [continue|fresh]     (infra agent, INFRA.md §5)
+  agents list|line | agents message <key> "<text>" | agents stop <key>   (background agents of the infra agent; key/text may be --clipboard: «<key> [text]»)
   prompt get | prompt set "<text>" | prompt history                                  (infra base prompt)
   settings get | settings set key=value ...   (model, permission_mode, autostart, review_every_min)
   project list | project add "<path>" [--name N] [--dry-run] | project remove <id>
@@ -137,6 +138,29 @@ def main(argv):
             return out(api("POST", "/api/infra/agent/stop", {}))
         if sub == "start":  # start = restart in continue mode (the server starts it when it is not running)
             return out(api("POST", "/api/infra/agent/restart", {"mode": "continue"}))
+    if cmd == "agents":
+        sub = a.pop(0) if a else "list"
+        if sub in ("list", "line"):
+            r = api("GET", "/api/infra/agents", timeout=5)
+            if sub == "list":
+                return out(r)
+            if not isinstance(r.get("agents"), list):
+                print("сервер ещё не обновлён" if "endpoint missing" in str(r.get("error")) or "404" in str(r.get("error")) else "нет связи")
+                return 0
+            act = [x for x in r["agents"] if x.get("status") in ("running", "stuck")]
+            stuck = len([x for x in act if x.get("status") == "stuck"])
+            print(f"агенты: {len(act)} работают" + (f", {stuck} завис" if stuck else "") if act else "агентов нет")
+            return 0
+        if sub in ("message", "stop"):
+            words = (clipboard() if "--clipboard" in a else " ".join(a)).split(None, 1 if sub == "stop" else 1)
+            if "--clipboard" in a and not words:
+                words = []
+            if not words or (sub == "message" and len(words) < 2):
+                return out({"ok": False, "error": "need: <key>" + (" <text>" if sub == "message" else "")})
+            body = {"key": words[0]}
+            if sub == "message":
+                body["text"] = words[1]
+            return out(api("POST", "/api/infra/agents/" + sub, body))
     if cmd == "prompt":
         sub = a.pop(0) if a else "get"
         if sub == "get":

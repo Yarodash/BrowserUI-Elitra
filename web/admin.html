@@ -40,6 +40,9 @@
   #hist { list-style: none; padding: 0; margin: 6px 0 0; max-height: 200px; overflow-y: auto; }
   #hist li { display: flex; gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid #eef0f3; }
   #hist .pv { flex: 1; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #agents .ag { border: 1px solid #e2e5ea; border-radius: 6px; padding: 6px 10px; margin: 6px 0; background: #fff; }
+  #agents .ag .t { color: #444; } #agents .ag .n { color: #666; font-size: 13px; } #agents .ag .mt { color: #777; font-size: 12px; }
+  .st { font-weight: 600; } .st.running { color: #1f9d55; } .st.stuck { color: #c0392b; } .st.done, .st.stopped, .st.stale { color: #777; }
   #msg { position: fixed; right: 16px; bottom: 16px; background: #1c1e21; color: #fff; padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; max-width: 420px; }
   #msg.show { opacity: .95; }
 </style>
@@ -59,6 +62,10 @@
     </div>
   </section>
 
+  <section id="agents-block">
+    <h2>Агенты <span id="ag-count" style="font-weight:400;color:#777"></span></h2>
+    <div id="agents"><div class="mt">…</div></div>
+  </section>
   <section id="settings-block">
     <h2>Настройки</h2>
     <form id="settings" class="form" onsubmit="return false">
@@ -116,6 +123,7 @@ function renderStatus(s) {
 
 let next = 0, first = true;
 function addMsg(it) {
+  if (it.role === 'agent_start' || it.role === 'agent_event') return;
   const d = document.createElement('div');
   d.className = 'm ' + it.role; d.dataset.role = it.role;
   const w = document.createElement('span'); w.className = 'who'; w.textContent = (ROLE[it.role] || it.role) + ' · ' + new Date(it.ts * 1000).toLocaleTimeString('ru-RU');
@@ -189,7 +197,52 @@ $('b-prompt').onclick = async () => {
   toast(r.error || (r.changed ? 'Сохранено, старая версия в истории' : 'Без изменений')); loadHistory();
 };
 
-loadSettings(); loadPrompt(); poll(); setInterval(poll, 2000);
+const AGST = { running: 'работает', stuck: 'завис', done: 'готов', stopped: 'остановлен', stale: 'давно молчит' };
+let agTyping = false;
+function agRow(a) {
+  const d = document.createElement('div'); d.className = 'ag';
+  const h = document.createElement('div');
+  const st = document.createElement('span'); st.className = 'st ' + a.status; st.textContent = AGST[a.status] || a.status;
+  const nm = document.createElement('b'); nm.textContent = ' ' + a.name + ' ';
+  const mt = document.createElement('span'); mt.className = 'mt';
+  mt.textContent = [a.model, a.percent != null ? a.percent + '%' : '', a.updated_ago_s + ' с назад', a.request != null ? 'запрос #' + a.request : '', a.key].filter(Boolean).join(' · ');
+  h.append(st, nm, mt);
+  const t = document.createElement('div'); t.className = 't'; t.textContent = a.task;
+  const n = document.createElement('div'); n.className = 'n'; n.textContent = a.note;
+  d.append(h, t, n);
+  if (a.status === 'running' || a.status === 'stuck') {
+    const r = document.createElement('div'); r.className = 'row';
+    const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = 'Сообщение агенту'; inp.size = 36;
+    inp.onfocus = () => { agTyping = true; }; inp.onblur = () => { agTyping = false; };
+    const bs = document.createElement('button'); bs.textContent = 'Написать агенту';
+    bs.onclick = async () => {
+      if (!inp.value.trim()) return;
+      const x = await api.post('/api/infra/agents/message', { key: a.key, text: inp.value });
+      toast(x.error || 'Отправлено инфра-агенту'); if (!x.error) inp.value = '';
+    };
+    const bt = document.createElement('button'); bt.className = 'danger'; bt.textContent = 'Остановить';
+    bt.onclick = async () => {
+      if (!confirm('Остановить агента «' + a.name + '»?')) return;
+      const x = await api.post('/api/infra/agents/stop', { key: a.key });
+      toast(x.error || 'Команда остановки отправлена инфра-агенту');
+    };
+    r.append(inp, bs, bt); d.append(r);
+  }
+  return d;
+}
+async function pollAgents() {
+  if (agTyping) return;
+  try {
+    const r = await api.get('/api/infra/agents');
+    if (!r.agents) throw new Error(r.error || 'нет данных');
+    $('ag-count').textContent = '(активных: ' + r.active + ')';
+    const box = $('agents'); box.textContent = '';
+    if (!r.agents.length) { const e = document.createElement('div'); e.className = 'mt'; e.textContent = 'Агентов нет'; box.append(e); }
+    r.agents.forEach((a) => box.append(agRow(a)));
+  } catch (e) { $('agents').textContent = 'Не удалось получить список: ' + e.message; }
+}
+
+loadSettings(); loadPrompt(); pollAgents(); setInterval(pollAgents, 5000); poll(); setInterval(poll, 2000);
 </script>
 </body>
 </html>

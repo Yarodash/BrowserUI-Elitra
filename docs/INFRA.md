@@ -89,6 +89,12 @@ The infra session is a **managed Claude process owned by server.py**, not a manu
   `GET/POST /api/infra/settings {model, permission_mode, autostart, review_every_min}`.
 - The agent itself can call `infra_restart(mode)`, `infra_prompt_get()`, `infra_prompt_set(text)` (MCP tools).
   Restart from inside: the server waits ~2 s after the API reply, then kills **only that PID** and starts it again.
+- Background agents of the infra agent (`infra_agents.py`): `GET /api/infra/agents` → `{agents: [{key, name, model, task, percent,
+  note, updated_ago_s, request, status, source}], active}`; sources: `agents/<key>.json` (progress the agent writes) + the infra
+  agent's stream (`agent_start` / `agent_event` records in `data/infra/transcript.jsonl`; key = `agents\<key>.json` found in the
+  Agent prompt). status: running · stuck (no update > 5 min) · done · stopped · stale (silent > 1 h); done/stopped/stale kept 24 h.
+  `POST /api/infra/agents/message {key, text}` / `/stop {key}` do not touch processes: the infra agent gets
+  `[агенту <key>] <text>` / `[остановить агента <key>]` on stdin and does SendMessage / TaskStop itself.
 - Admin page `http://127.0.0.1:8790/admin` (and a «Инфра-агент» section in the ⋮ menu linking to it): status,
   chat with the agent (transcript + input), base prompt editor with Save / history / revert, buttons with text
   labels «Перезапустить (с историей)», «Новая сессия», «Остановить», settings form.
@@ -114,6 +120,8 @@ shown in a terminal window). `—` = intentionally absent.
 | Cron: remove / run now | ⋮ «Cron» «Удалить» / «Запустить сейчас» | `cron_remove` / `cron_run` | Infra → «удалить» / «запустить сейчас» (id from clipboard) |
 | Infra agent: status | ⋮ «Инфра-агент» status line; `/admin` | `infra_agent_status` | value `infra-agent`; CLI `agent status` |
 | Infra agent: restart (continue) / new session / stop / start | ⋮ «Перезапустить» / «Новая сессия»; `/admin` (+ «Остановить») | `infra_restart(mode)` | Infra → «Инфра-агент: Перезапустить / Новая сессия / Остановить / Запустить» |
+| Background agents: list (status, %, note) | `/admin` «Агенты» (refresh 5 s); ⋮ «Инфра-агент» (count + active list) | `infra_agents` | value `agents` + widget; Infra → «Агенты: список»; CLI `agents list|line` |
+| Background agent: message / stop (via the infra agent) | `/admin` «Написать агенту» / «Остановить»; ⋮ same buttons | `infra_agent_message` / `infra_agent_stop` | Infra → «Агенты: написать / остановить» (clipboard «ключ текст» / «ключ»); CLI `agents message|stop` |
 | Infra agent: write to it | `/admin` chat | `infra_agent_send` | Infra → «Написать (текст из буфера)» |
 | Infra agent: base prompt get / set / history | `/admin` editor | `infra_prompt_get` / `infra_prompt_set` | «Базовый промпт (файл)» (opens infra/BASE_PROMPT.md), «Показать промпт»; set / history: CLI `prompt set|history` |
 | Infra agent: settings | `/admin` form | `infra_settings_get` / `infra_settings_set` | «Настройки» (get); set: CLI `settings set k=v` |
@@ -133,6 +141,7 @@ shown in a terminal window). `—` = intentionally absent.
 | Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
 | Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
+| Подсветка действий Claude на странице: UI only, per browser | userscript badge / dock button «подсветка» (on / off, GM value `cbGlow`; each snapshot / text / fill / click / select / scroll / eval lights the place ~5 s) | — | — (a setting of the browser's userscript) |
 | Рисование: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Рисование + голос (подписи объектов) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
 | Рисование из ПКМ-окна: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |
@@ -141,7 +150,6 @@ shown in a terminal window). `—` = intentionally absent.
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |
 | Logs | — | — | server log, events log, route log, infra log, cron file, `/health` |
-| Подсветка действий Claude на странице: UI only, per browser | userscript badge / dock button «подсветка» (on / off, GM value `cbGlow`; each snapshot / text / fill / click / select / scroll / eval lights the place ~5 s) | — | — (a setting of the browser's userscript) |
 
 Phase-2 audit (2026-12-10): phase 1 wrongly said cron and infra requests had no browser UI; InfraMenu has «Открыть Claude…»,
 «Инфра-агент», «Cron», «Запросы к инфре». Closed gaps: projects, tasks, pins, infra agent (all three faces).

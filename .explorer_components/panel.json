@@ -239,6 +239,24 @@
       "needs": [
         "console"
       ]
+    },
+    "infra-agents-list": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents list\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agents-message-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents message --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agents-stop-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents stop --clipboard\"",
+      "needs": [
+        "console"
+      ]
     }
   },
   "values": {
@@ -265,6 +283,10 @@
     "infra-agent": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent line",
       "every": 15
+    },
+    "agents": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents line",
+      "every": 10
     }
   },
   "widgets": [
@@ -302,6 +324,12 @@
       "icon": "bot",
       "text": "{infra-agent}",
       "tooltip": "Инфра-агент Elitra: {infra-agent}"
+    },
+    {
+      "type": "text",
+      "icon": "users",
+      "text": "{agents}",
+      "tooltip": "Фоновые агенты инфра-агента: {agents}"
     },
     {
       "type": "separator"
@@ -397,6 +425,18 @@
         {
           "label": "Инфра-агент: Написать (текст из буфера)",
           "do": "infra-agent-send-clip"
+        },
+        {
+          "label": "Агенты: список",
+          "do": "infra-agents-list"
+        },
+        {
+          "label": "Агенты: написать (буфер «ключ текст»)",
+          "do": "infra-agents-message-clip"
+        },
+        {
+          "label": "Агенты: остановить (ключ из буфера)",
+          "do": "infra-agents-stop-clip"
         },
         {
           "label": "Инфра-агент: Базовый промпт (файл)",

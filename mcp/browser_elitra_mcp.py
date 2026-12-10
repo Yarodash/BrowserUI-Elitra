@@ -433,6 +433,24 @@ async def infra_agent_send(text: str) -> str:
 
 
 @mcp.tool()
+async def infra_agents() -> str:
+    """Background agents of the infra agent: key, name, model, task, percent, note, updated_ago_s, request, status (running|stuck|done|stopped)."""
+    return await api("GET", "/api/infra/agents")
+
+
+@mcp.tool()
+async def infra_agent_message(key: str, text: str) -> str:
+    """Relay a message to a background agent (key from infra_agents) through the infra agent."""
+    return await api("POST", "/api/infra/agents/message", {"key": key, "text": text})
+
+
+@mcp.tool()
+async def infra_agent_stop(key: str) -> str:
+    """Ask the infra agent to stop a background agent (key from infra_agents)."""
+    return await api("POST", "/api/infra/agents/stop", {"key": key})
+
+
+@mcp.tool()
 async def infra_restart(mode: str = "continue") -> str:
     """Restart the infra agent: mode `continue` (keep history) or `fresh` (new session). The infra agent may call this on
     itself: the server replies, waits ~2 s, then kills only that PID and starts it again."""
