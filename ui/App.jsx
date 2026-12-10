@@ -515,10 +515,10 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-stabs-wrap { order: 1; flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ec-stabs-wrap > .ec-stabs { flex: 1 1 0; min-width: 0; }
 .ec-stabs-wrap > .ec-addpop { flex: 1 1 100%; }
-/* «Следить за вкладкой»: hands this browser tab to the viewed session; «👁 Следит: …» when it already does */
+/* «👁»: hands this browser tab to the viewed session; hidden when that session already watches it (its tab has the blue mark) */
 .ec .ec-watch { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; margin: 3px 6px 4px 4px; padding: 3px 10px; font-size: 11.5px; line-height: 16px; border-radius: 7px; }
 .ec .ec-watch.on, .ec .ec-watch.on:disabled { opacity: 1; cursor: default; background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
-.ec .ec-stab .ec-stab-w { flex: none; font-size: 11px; line-height: 1; }
+.ec .ec-stab .ec-stab-w { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3b82f6; box-shadow: 0 0 0 1.5px #ffffffb0, 0 0 6px #3b82f6aa; }
 .ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
 .ec .ec-stab { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 4px; margin: 0; white-space: nowrap;
@@ -1584,7 +1584,7 @@ function SessionTabs({ s, store }) {
             <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')}
               title={t.tip + (unread ? '\nесть новое' : '')} onClick={() => pick(t)}>
               <i /><span className="ec-stab-t">{t.label}</span>
-              {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой">👁</span> : null}
+              {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
             </button>
           );
@@ -1592,12 +1592,11 @@ function SessionTabs({ s, store }) {
         <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
-      {hasTab && cur && cur.kind === 'origin' ? (
-        <button className={'ec-watch' + (watchCur ? ' on' : '')} aria-pressed={watchCur} disabled={watchCur} onClick={() => store.watchTab()}
-          title={watchCur ? 'Эта вкладка браузера отдана сессии «' + cur.label + '»: она видит её события'
-            : 'Отдать эту вкладку браузера сессии «' + cur.label + '»: вкладка станет общей, сессия получит «чекни вкладку …» и будет следить за ней'
-              + (w ? '\nСейчас следит: ' + (w.label || 'главная') : '\nСейчас не следит никто')}>
-          {watchCur ? '👁 Следит: ' + cur.label : '👁 Следить за вкладкой'}
+      {hasTab && cur && cur.kind === 'origin' && !watchCur ? (
+        <button className="ec-watch" onClick={() => store.watchTab()} aria-label={'Следить за вкладкой: отдать её сессии «' + cur.label + '»'}
+          title={'Следить за вкладкой: отдать эту вкладку браузера сессии «' + cur.label + '» (она получит «чекни вкладку …» и будет видеть её события)'
+            + (w ? '\nСейчас следит: ' + (w.label || 'главная') + ' (синяя отметка на её вкладке)' : '\nСейчас не следит никто')}>
+          👁
         </button>
       ) : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
