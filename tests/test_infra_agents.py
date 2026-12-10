@@ -157,6 +157,30 @@ class T(unittest.TestCase):
         d = json.loads(ev[0][1])
         self.assertEqual((ev[0][0], d["task_id"], d["status"], d["summary"]), ("agent_event", "abc123", "completed", "ok"))
 
+    def test_normalize_real_formats(self):
+        notif = ("<task-notification>\n<task-id>agentZ1</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<status>completed</status>\n"
+                 "<summary>Agent \"Demo\" finished</summary>\n</task-notification>")
+        hand = ('Another Claude session sent a message:\n<agent-message from="agentZ1">\n[Subagent hand-back] The text below is the final report'
+                ' of a subagent.\n  report text\n</agent-message>')
+        forms = [{"type": "attachment", "attachment": {"type": "queued_command", "prompt": notif, "commandMode": "task-notification"}},
+                 {"type": "queue-operation", "operation": "enqueue", "content": notif},
+                 {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": notif}]}},
+                 {"type": "system", "subtype": "task_notification", "message": notif}]
+        for f in forms:
+            ev = infra_agent.normalize(f)
+            self.assertEqual(len(ev), 1, f)
+            d = json.loads(ev[0][1])
+            self.assertEqual((ev[0][0], d["task_id"], d["status"]), ("agent_event", "agentZ1", "completed"))
+        ev = infra_agent.normalize({"type": "user", "message": {"role": "user", "content": hand}})
+        d = json.loads(ev[0][1])
+        self.assertEqual((d["task_id"], d["status"]), ("agentZ1", "completed"))
+
+    def test_completed_without_file_is_done(self):
+        self.items = [start(1, "No json", None, NOW - 5000), {"n": 2, "ts": NOW - 4999, "role": "agent_launch", "text": json.dumps({"id": "toolu_1", "agent_id": "agQ"})},
+                      self.marker(3, NOW - 3000), {"n": 4, "ts": NOW - 2000, "role": "agent_event",
+                                                   "text": json.dumps({"task_id": "agQ", "status": "completed", "summary": "hand-back", "raw": ""})}]
+        self.assertEqual(self.rows()["run:no-json"]["status"], "done")
+
     def test_real_transcript(self):
         f = ROOT / "data" / "infra" / "transcript.jsonl"
         if not f.exists():

@@ -180,13 +180,58 @@ def flat(content):
                     flat(b.get("content")) if isinstance(b, dict) and b.get("type") == "tool_result" else "" for b in content or [])
 
 
+def _strings(o, depth=0):
+    if isinstance(o, str):
+        yield o
+    elif depth < 6 and isinstance(o, dict):
+        for v in o.values():
+            yield from _strings(v, depth + 1)
+    elif depth < 6 and isinstance(o, list):
+        for v in o:
+            yield from _strings(v, depth + 1)
+
+
+def agent_events(d):
+    """task-notification / hand-back (<agent-message from="agentId">) texts anywhere in a stream-json object -> [("agent_event", json)].
+    Claude Code delivers them as user text, attachment(queued_command), queue-operation ... depending on the version."""
+    out = []
+    for c in _strings(d):
+        if "<task-notification>" in c:
+            def tag(n, c=c):
+                m = re.search(rf"<{n}>(.*?)</{n}>", c, re.S)
+                return m.group(1).strip() if m else None
+            out.append(("agent_event", json.dumps({"task_id": tag("task-id"), "status": tag("status"), "summary": (tag("summary") or "")[:600],
+                                                   "raw": c[:3000]}, ensure_ascii=False)))
+        elif "<agent-message" in c and "[Subagent hand-back]" in c:
+            m = re.search(r'<agent-message\s+from="([^"]+)"', c)
+            if m:
+                out.append(("agent_event", json.dumps({"task_id": m.group(1), "status": "completed", "summary": "hand-back", "raw": c[:1500]},
+                                                      ensure_ascii=False)))
+    return out
+
+
+def log_unknown(d):
+    """Optional raw log of stream-json objects normalize does not know (data/infra/stream-unknown.jsonl, capped at 1 MB)."""
+    try:
+        f = d_infra() / "stream-unknown.jsonl"
+        if f.exists() and f.stat().st_size > 1_000_000:
+            return
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(json.dumps({"ts": round(time.time(), 3), "d": d}, ensure_ascii=False)[:8000] + "\n")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def normalize(d):
     """One stream-json object -> [(role, text)]."""
     t = d.get("type")
     if t == "system":
         if d.get("subtype") == "init":
             return [("system", f"init: сессия {d.get('session_id')}, модель {d.get('model') or '?'}")]
-        return []
+        ev = agent_events(d)
+        if not ev:
+            log_unknown(d)
+        return ev
     if t == "assistant":
         out = []
         for b in (d.get("message") or {}).get("content") or []:
@@ -206,12 +251,9 @@ def normalize(d):
         return out
     if t == "user":
         c = (d.get("message") or {}).get("content")
-        if isinstance(c, str) and "<task-notification>" in c:
-            def tag(n):
-                m = re.search(rf"<{n}>(.*?)</{n}>", c, re.S)
-                return m.group(1).strip() if m else None
-            return [("agent_event", json.dumps({"task_id": tag("task-id"), "status": tag("status"), "summary": (tag("summary") or "")[:600],
-                                                "raw": c[:3000]}, ensure_ascii=False))]
+        ev = agent_events(c)
+        if ev:
+            return ev
         if isinstance(c, list):
             out = []
             for b in c:
@@ -222,12 +264,15 @@ def normalize(d):
                 m = re.search(r"Async agent launched.*?agentId:\s*([A-Za-z0-9]+)", txt, re.S)
                 if m:  # tool_use id -> agentId, for infra_agents.py
                     out.append(("agent_launch", json.dumps({"id": b.get("tool_use_id"), "agent_id": m.group(1)})))
-            return out
+            return out + agent_events([b for b in c if isinstance(b, dict) and b.get("type") != "tool_result"])
         return []
     if t == "result":
         txt = d.get("result") if isinstance(d.get("result"), str) else ""
         return [("result", (("ОШИБКА: " if d.get("is_error") else "") + txt).strip() or str(d.get("subtype") or "result"))]
-    return []
+    ev = agent_events(d)
+    if not ev and t not in ("stream_event", "rate_limit_event"):
+        log_unknown(d)
+    return ev
 
 
 # ------------------------------------------------------------------ process
