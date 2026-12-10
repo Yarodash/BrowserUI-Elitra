@@ -30,6 +30,19 @@ Claude Code прямо в браузере, одной системой: **ко�
 Открыть http://127.0.0.1:8766/browser-elitra.user.js → Install (обновление с прежнего «Claude browser bridge»: см. docs/BRIDGE.md, «Install / update»).
 Страничный скрипт консоли приходит в браузер через мост (`build.py --deploy`); страница общается с сервером через `panel.fetch` (GitHub CSP не пускает её к localhost).
 
+## Терминалы Claude в браузере (termhost)
+`termhost/` — хост сессий Claude Code без окон терминала: настоящий `claude.exe` в скрытом ConPTY, экран — xterm.js в браузере
+(разрешения, вопросы, слэш-команды, Esc, Shift+Tab — всё как в CLI). Отдельный Node-процесс на `127.0.0.1:8791`
+(`ELITRA_TERMHOST_PORT`): перезапуск `server.py` сессии не трогает; если умирает сам хост — умирают и его сессии (следующий
+хост покажет их «потерянными» с кнопкой `--resume`).
+- Один раз: `cd termhost && npm install` (node-pty 1.1.0 ставится готовыми бинарниками, сборка не нужна).
+- Запуск: сам — `server.py` при старте и `elitra_bridge.py start` вызывают `termhost/autostart.py` (если хост не отвечает);
+  вручную — `node termhost/host.mjs`. `ELITRA_NO_TERMHOST=1` — не запускать. Лог: `data/logs/termhost.log`.
+- Страница: http://127.0.0.1:8791/ — список сессий с состоянием, «＋ Новая сессия» (папка проекта / привязанная / любая,
+  новая / `--continue` / `--resume`, флаг канала Elitra), терминал, сабагенты.
+- Тесты: `cd termhost && npm test`; один запуск настоящего claude: `npm run smoke`; автозапуск: `-I tests/test_termhost_autostart.py`.
+- Дизайн, API и план фазы 2 (вкладка в консоли через `panel.fetch`): [docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md](docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md).
+
 ## Скриншоты вкладок
 MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screenshot --tab <id>`: PNG расшаренной вкладки,
 также фоновой (держать её на экране не надо) → `uploads/shots/<tab>-<дата-время>.png`. Снимает расширение `extension/`
@@ -44,7 +57,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
 
 ## Тесты
-`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `cd termhost && npm test` + `-I tests/test_termhost_autostart.py` (терминалы); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
 
 ## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),
