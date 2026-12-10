@@ -639,6 +639,28 @@ scenario("reduced-motion", "prefers-reduced-motion: reduce (fades only, no fligh
           ("assert", 1.0, "!lab.C.host || !lab.C.root.querySelector('.c')", "«подсветка» off: nothing drawn")] + done(3), reduced=True)
 
 
+# ------------------------------------------------------------------------------------------ 53-55 the user's events into the agent
+feed_body = job_form_body(long=False) + '<div class="wrap"><button class="btn" id="ub1" type="button">Сохранить черновик</button> <button class="btn ghost" id="ub2" type="button">Предпросмотр</button></div>'
+LOG = "lab.C.acFeedLog"
+scenario("feed-click", "The user clicks while the agent thinks: a white particle flies into the agent's dot, which pulses", "github",
+         page("Feed", feed_body, "github"),
+         [("feedcfg", 0, {"to": ["A"], "on": True}), op(0, "A", "snapshot"), fill(3, "A", "#first", "Yaroslav"), op(2, "A", "click", "#ub2"),
+          ("uclicks", 2.5, "#ub1", 1, 1.2), ("assert", 0.1, f"{LOG}.length === 1 && !{LOG}[0].ghost", "one click: one particle into A"),
+          ("assert", 0.1, f"(() => {{ const c = lab.C.acCursors.get('{AGENTS['A']['id']}'), f = {LOG}[0]; return c && c.pos && Math.hypot(c.pos.x - f.to.x, c.pos.y - f.to.y) < 40 }})()", "it ends at A's dot"),
+          ("uclicks", 6, "#ub2", 1, 1.2), ("assert", 0.1, f"{LOG}.length === 2 && !lab.C.root.querySelector('.uf')", "docked A gets it too; no particle left over"),
+          ("realclick", 0.3, "#ub1")] + done(2))
+scenario("feed-burst", "A burst of user clicks (8 in ~1.2 s) coalesces into one or two particles", "corp",
+         page("Feed burst", feed_body, "corp"),
+         [("feedcfg", 0, {"to": ["A"], "on": True}), op(0, "A", "snapshot"), fill(3, "A", "#email", "y@example.com"),
+          ("uclicks", 2.5, "#ub1", 8, 0.15), ("assert", 0.8, f"{LOG}.length >= 1 && {LOG}.length <= 2", "8 clicks: at most 2 particles")] + done(3))
+scenario("feed-off", "«События в консоль» off / nobody watching: nothing flies; a watcher without a cursor: a ghost in the dock", "dark",
+         page("Feed off", feed_body, "dark"),
+         [("feedcfg", 0, {"to": ["A"], "on": False}), op(0, "A", "snapshot"), fill(3, "A", "#first", "Yaroslav"),
+          ("uclicks", 2.5, "#ub1", 2, 1.0), ("assert", 0.2, f"{LOG}.length === 0", "switch off: nothing flies"),
+          ("feedcfg", 0, {"to": [], "on": True}), ("uclicks", 0.2, "#ub2", 1, 1.0), ("assert", 0.2, f"{LOG}.length === 0", "nobody watching: nothing flies"),
+          ("feedcfg", 0, {"to": ["B"], "on": True}), ("uclicks", 0.2, "#ub1", 1, 1.2), ("assert", 0.2, f"{LOG}.length === 1 && {LOG}[0].ghost", "B has no cursor: a ghost in the dock")] + done(2))
+
+
 def build_pages(s):
     """{name: html} with {id} filled in."""
     return {k: v.replace("{id}", str(s["id"])) for k, v in s["pages"].items()}

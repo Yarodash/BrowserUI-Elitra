@@ -71,7 +71,7 @@
   async function boot() {
     const src = (await (await fetch('/lab/userscript', { cache: 'no-store' })).text()).replace(/\r\n/g, '\n');
     const code = extract(src);
-    const names = ['actionGlow', 'acBegin', 'acEnd', 'glowHide', 'acCursors', 'hvEnter', 'hvAway', 'execute', 'run', 'AC'];
+    const names = ['actionGlow', 'acBegin', 'acEnd', 'glowHide', 'acCursors', 'hvEnter', 'hvAway', 'execute', 'run', 'AC', 'acFed', 'acFeedLog'];
     const fn = new Function('GM_getValue', 'GM_setValue', 'GM_addElement', 'GM_addStyle', 'GM_openInTab', 'api', '__labT',  // eslint-disable-line no-new-func
       preamble + code + `\nreturn { ${names.join(', ')}, get root() { return typeof acRoot === 'undefined' ? null : acRoot; }, get host() { return typeof acHost === 'undefined' ? null : acHost; } };`);
     const C = lab.C = fn(GM.GM_getValue, GM.GM_setValue, GM.GM_addElement, GM.GM_addStyle, GM.GM_openInTab, api, T);
@@ -236,9 +236,16 @@
       if (lab.heads.length < 300000) requestAnimationFrame(heads);
     };
     requestAnimationFrame(heads);
-    // real (trusted) clicks reach the page: nothing of the cursor takes them
+    // real (trusted) clicks reach the page: nothing of the cursor takes them. Each one is also «reported» the way the
+    // userscript's emit / flush do: the lab server answers like the bridge's POST /event ({fwd, to, on}, per scenario)
     lab.clicks = [];
-    document.addEventListener('click', (e) => { if (e.isTrusted) lab.clicks.push((e.target && e.target.id) || e.target.tagName); }, true);
+    document.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      lab.clicks.push((e.target && e.target.id) || e.target.tagName);
+      const at = { x: e.clientX, y: e.clientY };
+      fetch('/lab/event?sc=' + encodeURIComponent(SC), { method: 'POST', body: JSON.stringify({ events: [{ type: 'click', el: { tag: e.target.tagName.toLowerCase(), text: e.target.textContent || '' } }] }) })
+        .then((r) => r.json()).then((r) => { if (lab.C && lab.C.acFed) lab.C.acFed([at], r); }).catch(() => {});
+    }, true);
     // page errors
     window.addEventListener('error', (e) => lab.errors.push(String(e.message)));
     window.addEventListener('unhandledrejection', (e) => lab.errors.push('rejection: ' + String(e.reason && e.reason.message || e.reason)));
@@ -316,6 +323,7 @@
     const C = lab.C;
     const root = C && C.root;
     return {
+      feed: lab.C && lab.C.acFeedLog ? lab.C.acFeedLog.slice() : [],
       sc: SC, url: location.href, top: window.top === window, ops: lab.ops, checks: lab.checks, samples: take('samples'), heads: take('heads'),
       frames: take('frames'), longtasks: lab.longtasks, marks: lab.marks, errors: lab.errors, typed: lab.typed,
       shadowNodes: root ? root.querySelectorAll('*').length : 0,

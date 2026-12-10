@@ -35,7 +35,7 @@ sys.path.insert(0, str(HERE))
 import lab_pages as LP  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the lab server
-STATE = {"userscript": None, "turn": {}, "probes": {}, "scn": {}, "react": b""}
+STATE = {"userscript": None, "turn": {}, "probes": {}, "scn": {}, "react": b"", "feed": {}}
 LOCK = threading.Lock()
 
 
@@ -84,6 +84,11 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         n = int(self.headers.get("Content-Length") or 0)
         data = self.rfile.read(n)
+        if u.path == "/lab/event":  # what the bridge answers a tab's POST /event: forwarded to which sessions (see FOLLOWERS)
+            with LOCK:
+                f = STATE["feed"].get(q.get("sc", ""), {"to": [], "on": True})
+            to = [LP.AGENTS[a]["id"] for a in f["to"]] if f["on"] else []
+            return self._send(200, json.dumps({"ok": True, "fwd": [0], "to": to, "on": f["on"]}), "application/json")
         if u.path == "/lab/probe":
             try:
                 d = json.loads(data)
@@ -248,6 +253,14 @@ async def play(browser, s, base, args):
                                              "&& getComputedStyle(c.tip).opacity > 0.5 && c.tip.textContent.includes('Задача')) }", ag["id"])
                     await page.mouse.move(2, s["vp"][1] - 2, steps=3)
                 asserts.append({"label": "hover card on the particle (with the task)", "ok": ok})
+            elif kind == "feedcfg":  # who «watches» this tab and whether «События в консоль» is on
+                with LOCK:
+                    STATE["feed"][str(sid)] = {"to": st[2].get("to", []), "on": st[2].get("on", True)}
+            elif kind == "uclicks":  # the user clicks (real mouse) n times, `every` s apart
+                box = await page.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }", st[2])
+                for i in range(st[3]):
+                    await page.mouse.click(box[0] + (i % 3) * 4, box[1])
+                    await asyncio.sleep(st[4])
             elif kind == "realclick":  # a real mouse click on an element the cursor frames: the page gets it
                 box = await page.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }", st[2])
                 n0 = await page.evaluate("lab.clicks.length")
@@ -463,6 +476,10 @@ def analyse(raw):
             if want is not None and v.get("hue") != want:
                 bad_hue.add(a[:8])
     r["hue_bad"] = sorted(bad_hue)
+    # the user's forwarded events fly into the receiving agent's cursor
+    feed = [f for d in dumps for f in d.get("feed", [])]
+    r["feed"] = len(feed)
+    r["feed_ghost"] = sum(1 for f in feed if f.get("ghost"))
     heads = sorted([h for d in tops for h in d.get("heads", [])], key=lambda h: h[0])
     tele, last = 0, {}
     for t, a, x, y, mode in heads:

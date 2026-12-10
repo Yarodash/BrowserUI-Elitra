@@ -7,6 +7,7 @@
 - elitra_link.agent_info carries the hue the hello returned (the MCP's `agent` field → the cursor);
 - the userscript's acAgentHue takes that hue as is (so the cursor and the console tab match); the console's fallback
   (ui/App.jsx agentHue, for an older server) hashes like the userscript;
+- bridge feed: POST /event answers {fwd, to, on} from the followers' polls (sid, tabs) and «События в консоль»;
 - bridge turn state (GET /agents): busy / done / interrupted / stale from a transcript tail, the latest request as
   `task`, a background agent's newer transcript keeps a done session busy.
 """
@@ -228,6 +229,77 @@ class Turn(unittest.TestCase):
         sub.mkdir(parents=True, exist_ok=True)
         (sub / "agent-1.jsonl").write_text("{}\n", encoding="utf-8")
         self.assertEqual(bb.turn_state(sid)["turn"], "busy", "a background agent writes after the main turn ended")
+
+
+class Feed(unittest.TestCase):
+    """POST /event answers which events go to which sessions (the cursor flies them into those sessions' cursors)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "bridge"))
+        import elitra_bridge as bb
+        self.bb = bb
+        bb.FOLLOWERS.clear()
+        self.old = bb.USER_EVENTS
+        bb.USER_EVENTS = Path(WORK) / "user_events.json"
+        bb.set_user_events(True)
+
+    def tearDown(self):
+        self.bb.USER_EVENTS = self.old
+        self.bb._user_events["key"] = None
+        self.bb.FOLLOWERS.clear()
+
+    def test_receivers(self):
+        bb = self.bb
+        bb.follower_seen(IDS[0], "tw001,tw002")
+        bb.follower_seen(IDS[1], "*")
+        bb.follower_seen(IDS[2], "tother")
+        bb.follower_seen("not a session", "*")
+        evs = [{"type": "click", "el": {"tag": "button", "text": "Save"}}, {"type": "input", "value": "x"}, {"type": "mutation", "text": "x"},
+               {"type": "selection", "text": "hello"}]
+        r = bb.handle_events({"tab": "tw001", "events": evs})
+        self.assertEqual(r["fwd"], [0, 3], "typing and mutations are not forwarded")
+        self.assertEqual(r["to"], sorted([IDS[0], IDS[1]]))
+        self.assertTrue(r["on"])
+        self.assertEqual(bb.handle_events({"tab": "tw009", "events": evs[:1]})["to"], [IDS[1]])
+        self.assertEqual(bb.handle_events({"tab": "tw001", "events": evs[1:3]})["to"], [], "nothing forwarded: nobody to fly to")
+        bb.FOLLOWERS[IDS[1]]["at"] -= bb.FOLLOW_TTL + 1
+        self.assertEqual(bb.handle_events({"tab": "tw009", "events": evs[:1]})["to"], [], "a follower that stopped polling")
+        bb.set_user_events(False)
+        r = bb.handle_events({"tab": "tw001", "events": evs[:1]})
+        self.assertEqual((r["to"], r["on"]), ([], False), "«События в консоль» off: nothing flies")
+
+    def test_follow_says_who(self):
+        sys.path.insert(0, str(ROOT / "mcp"))
+        import threading
+        import tab_events
+        seen = []
+
+        import http.server
+        class Q(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                body = b'{"boot": 1, "last": 0, "events": []}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Q)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        stop = threading.Event()
+        w = tab_events.Watch({"tab1"})
+        t = threading.Thread(target=tab_events.follow, args=(f"http://127.0.0.1:{srv.server_address[1]}", w, lambda *a: None, stop), kwargs={"who": lambda: IDS[0]}, daemon=True)
+        t.start()
+        for _ in range(50):
+            if seen:
+                break
+            time.sleep(0.05)
+        stop.set()
+        srv.shutdown()
+        self.assertIn(f"sid={IDS[0]}", seen[0])
+        self.assertIn("tabs=tab1", seen[0])
 
 
 if __name__ == "__main__":
