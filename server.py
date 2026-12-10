@@ -1768,6 +1768,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", help="session id (or its start) to show instead of the newest one")
     SESSION = ap.parse_args().session
+    # stdout / stderr are a pipe to the Explorer Panels pump: if it goes away, print() must not raise (a raising print
+    # killed every bridge /cmd on 2026-12-10, see bridge/elitra_bridge.py log()); the output then goes to data/logs/elitra-server.log
+    sys.path.insert(0, str(ROOT / "bridge"))
+    try:
+        import elitra_bridge
+        elitra_bridge.harden_stdio()
+    except ImportError:  # a copy of server.py without bridge/ (tests)
+        pass
     print(f"BrowserUI-Elitra console: http://127.0.0.1:{PORT}/", flush=True)
     migrate_ui()
     reg_load()

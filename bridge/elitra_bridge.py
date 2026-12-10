@@ -40,13 +40,16 @@ allowed); /file serves only files under data/cv/; the script refuses to click su
 /ext/* take only requests whose Origin is a Chrome extension (a web page cannot forge Origin) and only for a command
 the bridge has just delivered (one check, one upload per command id).
 """
+import atexit
 import base64
 import collections
+import io
 import itertools
 import json
 import hashlib
 import os
 import pathlib
+import queue
 import re
 import secrets
 import select
@@ -56,13 +59,14 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # page text may hold lone surrogates
 ROOT = pathlib.Path(__file__).resolve().parent.parent   # the Browser Elitra project folder
 DATA = ROOT / "data"                                    # gitignored: page scripts, launchers, logs, CV files, autofill
 HOST, PORT = "127.0.0.1", int(os.environ.get("ELITRA_BRIDGE_PORT") or os.environ.get("CLAUDE_BRIDGE_PORT") or 8766)  # another port only for tests
@@ -71,7 +75,7 @@ FILE_ROOT = (DATA / "cv").resolve()
 USERSCRIPT = ROOT / "bridge" / "browser-elitra.user.js"
 SERVER_PY = ROOT / "server.py"      # the merged server that hosts this bridge
 HOSTED = False                      # True inside server.py: `stop` over HTTP must not shut the whole server down
-LOG_DIR = DATA / "logs"          # gitignored: holds what Yarik types in shared tabs
+LOG_DIR = pathlib.Path(os.environ.get("ELITRA_LOG_DIR") or DATA / "logs")  # gitignored: holds what Yarik types in shared tabs (another dir only for tests)
 EVENT_LOG = LOG_DIR / "bridge-events.jsonl"     # every event and every command, one JSON per line
 SERVER_LOG = LOG_DIR / "elitra-server.log"
 BOOT = secrets.token_hex(3)   # command ids stay unique across bridge restarts
@@ -716,8 +720,144 @@ def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+# ---------------------------------------------------------------------------------------------- server output
+# The server's stdout is a pipe to whoever started it: the Explorer Panels pump (explorer-panel-host.exe --pump writes it to
+# .explorer_components/logs/services.log), a terminal, or data/logs/elitra-server.log (`start`). On 2026-12-10 the pump went
+# away (Explorer Panels was reinstalled at 20:14) while the server ran on: from then on every print raised OSError, and as
+# BaseHTTPRequestHandler logs each /cmd before it answers, every /cmd died with «Remote end closed connection without
+# response» while /ping (never logged) still answered. So: log() only queues the line (it never blocks and never raises, also
+# under cv); one thread writes the lines out; a stdout that fails is given up and the lines go to data/logs/elitra-server.log.
+# harden_stdio() does the same for plain print() and tracebacks (sys.stdout / sys.stderr) of a long-running server.
+_fallback_lock = threading.Lock()
+
+
+def fallback_write(text):
+    """Append to data/logs/elitra-server.log (the server's output once its stdout is gone); never raises."""
+    with _fallback_lock:
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            if SERVER_LOG.exists() and SERVER_LOG.stat().st_size > 20_000_000:
+                SERVER_LOG.replace(SERVER_LOG.with_suffix(".log.1"))
+            with SERVER_LOG.open("a", encoding="utf-8", errors="backslashreplace") as f:
+                f.write(text)
+        except OSError:
+            pass
+
+
+class SafeStream(io.TextIOBase):
+    """sys.stdout / sys.stderr of a server: a write never raises. Lone surrogates are escaped; once the underlying
+    stream fails (its pipe reader is gone, the console closed) it is given up and the text goes to fallback_write()."""
+
+    def __init__(self, raw, label):
+        super().__init__()
+        self.raw, self.label, self.dead = raw, label, raw is None
+
+    @property
+    def encoding(self):
+        return "utf-8"
+
+    @property
+    def errors(self):
+        return "backslashreplace"
+
+    def writable(self):
+        return True
+
+    def isatty(self):
+        try:
+            return not self.dead and self.raw.isatty()
+        except (OSError, ValueError):
+            return False
+
+    def fileno(self):
+        if self.dead:
+            raise io.UnsupportedOperation("fileno")
+        return self.raw.fileno()
+
+    def _give_up(self, e):
+        self.dead = True
+        fallback_write(f"{time.strftime('%H:%M:%S')} --- {self.label} failed ({type(e).__name__}: {e}); "
+                       f"the server's output goes on here\n")
+
+    def write(self, s):
+        s = s if isinstance(s, str) else str(s)
+        if not self.dead:
+            try:
+                try:
+                    self.raw.write(s)
+                except UnicodeError:
+                    self.raw.write(s.encode("utf-8", "backslashreplace").decode("utf-8"))
+                return len(s)
+            except (OSError, ValueError) as e:  # ValueError: the stream was closed
+                self._give_up(e)
+        fallback_write(s)
+        return len(s)
+
+    def flush(self):
+        if not self.dead:
+            try:
+                self.raw.flush()
+            except (OSError, ValueError) as e:
+                self._give_up(e)
+
+
+def harden_stdio():
+    """A long-running server (serve, server.py): print() and tracebacks can no longer raise or take a handler down."""
+    for name in ("stdout", "stderr"):
+        cur = getattr(sys, name)
+        if isinstance(cur, SafeStream):
+            continue
+        if hasattr(cur, "reconfigure"):
+            try:
+                cur.reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass
+        setattr(sys, name, SafeStream(cur, name))
+
+
+_log_q = queue.Queue(maxsize=5000)
+_log_state = {"thread": None, "dropped": 0, "lock": threading.Lock()}
+
+
+def _log_writer():
+    while True:
+        line = _log_q.get()
+        try:
+            if _log_state["dropped"]:
+                n, _log_state["dropped"] = _log_state["dropped"], 0
+                line = f"{time.strftime('%H:%M:%S')} --- {n} log lines dropped (the output was stuck)\n{line}"
+            try:
+                sys.stdout.write(line + "\n")
+                sys.stdout.flush()
+            except Exception:  # noqa: BLE001 - a stdout not hardened by harden_stdio(): the line goes to the file
+                fallback_write(line + "\n")
+        finally:
+            _log_q.task_done()
+
+
+def log_flush(timeout=2.0):
+    """Wait (at most `timeout` s) until the queued log lines are written out."""
+    end = time.time() + timeout
+    while _log_q.unfinished_tasks and time.time() < end:
+        time.sleep(0.01)
+
+
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, flush=True)
+    """One line to the server's output. Never blocks, never raises: safe anywhere, also while holding cv."""
+    try:
+        line = " ".join([time.strftime("%H:%M:%S"), *(x if isinstance(x, str) else str(x) for x in a)])
+        if _log_state["thread"] is None:
+            with _log_state["lock"]:
+                if _log_state["thread"] is None:
+                    t = threading.Thread(target=_log_writer, daemon=True, name="bridge-log")
+                    t.start()
+                    _log_state["thread"] = t
+                    atexit.register(log_flush, 1.0)
+        _log_q.put_nowait(line)
+    except queue.Full:
+        _log_state["dropped"] += 1
+    except Exception:  # noqa: BLE001 - logging must never break the caller
+        pass
 
 
 log_lock = threading.Lock()
@@ -1145,7 +1285,41 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def end_headers(self):
+        super().end_headers()
+        self._answered = True  # the status line and headers are on the wire: no 500 can follow any more
+
+    def _guard(self, handler):
+        """Every request gets an answer: an exception in a handler becomes a 500 JSON (not a connection closed
+        without response) and is logged; a client that went away is not an error."""
+        self._answered = False
+        try:
+            handler()
+        except (ConnectionError, TimeoutError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            log(f"error in {self.command} {self.path[:90]}:", "".join(traceback.format_exception(e)).rstrip())
+            if not self._answered:
+                self._headers_buffer = []  # drop a status line that was started but not sent
+                try:
+                    self._json(500, {"ok": False, "error": f"bridge error in {self.command} {self.path.split('?')[0]}: "
+                                                           f"{type(e).__name__}: {e}"})
+                except OSError:
+                    pass
+
+    def do_GET(self):
+        self._guard(self._do_get)
+
+    def do_POST(self):
+        self._guard(self._do_post)
+
     def log_message(self, fmt, *a):
+        try:
+            self._log_request(fmt, *a)
+        except Exception:  # noqa: BLE001 - BaseHTTPRequestHandler logs before it answers: that must never fail
+            pass
+
+    def _log_request(self, fmt, *a):
         if DEBUG:  # every request with its arrival time and duration (CLAUDE_BRIDGE_DEBUG=1)
             t0 = getattr(self, "_t0", time.time())
             log(f"[{time.strftime('%H:%M:%S', time.localtime(t0))}.{int(t0 % 1 * 1000):03d} +{time.time() - t0:.2f}s]",
@@ -1166,7 +1340,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(403)
         self.end_headers()
 
-    def do_GET(self):
+    def _do_get(self):
         self._t0 = time.time()
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
@@ -1253,7 +1427,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_POST(self):
+    def _do_post(self):
         self._t0 = time.time()
         if self.path in ("/ext/check", "/ext/shot"):
             return self._ext()
@@ -1274,8 +1448,8 @@ class Handler(BaseHTTPRequestHandler):
                     if p["op"] == "navigate" and body.get("ok") and p["key"] in clients:
                         clients[p["key"]]["retired"].add(p.get("page"))  # the next command goes to the new page
                     cv.notify_all()
-                else:
-                    log("late result ignored:", clip(body, 200))
+            if p is None:  # logged outside cv: nothing slow may ever run while every command waits for cv
+                log("late result ignored:", clip(body, 200))
             return self._json(200, {"ok": True})
         if self.path == "/event":  # what happens in a shared tab
             return self._json(200, handle_events(body))
@@ -1295,6 +1469,13 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # on Windows SO_REUSEADDR would let a second bridge bind the same port
     daemon_threads = True
 
+    def handle_error(self, request, client_address):
+        """Only what escaped Handler._guard (e.g. reading the request line): to log(), never to a raw stderr."""
+        e = sys.exc_info()[1]
+        if isinstance(e, (ConnectionError, TimeoutError)):
+            return  # a page reloaded or closed mid-request
+        log("error serving", client_address, "".join(traceback.format_exception(e)).rstrip() if e else "")
+
 
 def make_server(port=None):
     global PORT
@@ -1305,6 +1486,7 @@ def make_server(port=None):
 
 
 def serve(port=None):
+    harden_stdio()
     srv = make_server(port)
     log(f"browser bridge {VERSION} on http://{HOST}:{PORT} (boot {BOOT})")
     try:
@@ -1327,6 +1509,13 @@ def request(method, path, data=None, timeout=10.0):
         except ValueError:
             return {"ok": False, "http": e.code}
     except (urllib.error.URLError, OSError) as e:
+        if path != "/ping" and ping():  # it is up, yet this request failed: say so (starting it again would not help)
+            sent = "it may have run" if path == "/cmd" else "it may have been handled"
+            return {"ok": False, "down": False, "broken": True,
+                    "error": f"the bridge answers /ping but {method} {path.split('?')[0]} failed ({e}); {sent}. The bridge "
+                             f"process cannot handle requests: see data/logs/elitra-server.log and "
+                             f".explorer_components/logs/services.log, then restart the Browser Elitra server "
+                             f"(Explorer panel: Перезапустить). Check `tabs` before repeating a navigate."}
         return {"ok": False, "down": True,
                 "error": f"bridge not running ({e}); start the Browser Elitra server (Explorer panel ▶, or: python -I bridge/elitra_bridge.py start)"}
 
@@ -1446,7 +1635,8 @@ def cli(argv):
         out = ping() or {"ok": False, "error": "bridge not running"}
     elif op == "summary":  # one short line (Explorer Panels value)
         r = request("POST", "/cmd", {"op": "tabs"}, timeout=3)
-        print("мост выключен" if r.get("down") else f"вкладок: {len(r.get('tabs') or {})}")
+        print("мост выключен" if r.get("down") else "мост не отвечает на команды" if r.get("broken")
+              else f"вкладок: {len(r.get('tabs') or {})}")
         return
     elif op == "events":
         out = request("GET", f"/events?since={int(opts.get('since', 0))}&wait={float(opts.get('wait', 0))}&all=1", timeout=40)

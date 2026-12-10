@@ -21,7 +21,9 @@ python -I bridge/elitra_bridge.py start     # starts server.py in the background
 ```
 or double-click `start-elitra.bat`, or press ▶ in the Explorer Panels panel of this folder (service «console» =
 `python -u server.py`). `status` checks it. `stop` over HTTP is refused: stop the one server from the panel (■).
-Server log: `data/logs/elitra-server.log` (when started by `start`). After a reboot start it again; open tabs
+Server log: `data/logs/elitra-server.log` (when started by `start`; also once the server's stdout pipe breaks,
+e.g. the Explorer Panels pump went away: the server keeps answering and its output goes on in this file). A client
+error with `broken: true` ("the bridge answers /ping but POST /cmd failed") means: restart the server. After a reboot start it again; open tabs
 reconnect by themselves. Ports: `ELITRA_PORT` (8790), `ELITRA_BRIDGE_PORT` (8766; tests use other ports).
 
 ## Install / update the userscript
