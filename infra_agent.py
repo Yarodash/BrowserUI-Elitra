@@ -8,6 +8,7 @@ GET  /api/infra/agent/transcript?since=N&tail=K -> {items: [{n, ts, role, text}]
 POST /api/infra/agent/restart {mode: continue|fresh} -> {ok, restarting} (the kill happens ~2 s after the reply)
 POST /api/infra/agent/stop -> {ok}
 GET/POST /api/infra/prompt {text} · GET /api/infra/prompt/history[?file=] · POST /api/infra/prompt/revert {file}
+GET /api/infra/agents · POST /api/infra/agents/message|stop {key[, text]} -> infra_agents.py (background agents list / relay to the agent)
 GET/POST /api/infra/settings {model, permission_mode, autostart, review_every_min}
 
 Env ELITRA_FAKE_CLAUDE=<script.py> runs that script (with the real claude arguments) instead of claude (tests).
@@ -194,10 +195,17 @@ def normalize(d):
             if b.get("type") == "text" and (b.get("text") or "").strip():
                 out.append(("assistant", b["text"]))
             elif b.get("type") == "tool_use":
+                inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 out.append(("tool", f"{b.get('name')} {json.dumps(b.get('input'), ensure_ascii=False)[:500]}"))
+                if b.get("name") == "Agent":  # structured launch record for infra_agents.py
+                    m = re.search(r"agents[\\/]+([A-Za-z0-9_.-]+?)\.json", str(inp.get("prompt") or ""))
+                    out.append(("agent_start", json.dumps({"id": b.get("id"), "description": inp.get("description"), "model": inp.get("model"),
+                                                           "key": m.group(1) if m else None}, ensure_ascii=False)))
         return out
     if t == "user":
         c = (d.get("message") or {}).get("content")
+        if isinstance(c, str) and "<task-notification>" in c:
+            return [("agent_event", c[:3000])]
         if isinstance(c, list):
             return [("tool", "→ " + (flat(b.get("content")) or "")[:800]) for b in c if isinstance(b, dict) and b.get("type") == "tool_result"]
         return []
@@ -454,6 +462,9 @@ def protected(path):
 
 
 def handle_post(path, data):
+    if path.startswith("/api/infra/agents/"):
+        import infra_agents
+        return infra_agents.handle_post(path, data)
     if path == "/api/infra/agent/send":
         text = str(data.get("text") or "").strip()
         if not text or len(text) > 8000:
@@ -481,6 +492,9 @@ def handle_post(path, data):
 
 def handle_get(path, query):
     q = lambda k: (query.get(k) or [""])[0]  # noqa: E731
+    if path == "/api/infra/agents":
+        import infra_agents
+        return infra_agents.handle_get(path, query)
     if path == "/api/infra/agent":
         return status(), 200
     if path == "/api/infra/agent/transcript":
