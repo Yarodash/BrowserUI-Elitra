@@ -1,0 +1,117 @@
+"""Which shared-tab events a Claude session gets, and how they read: one `#tab <id> HH:MM:SS <what>` line per bridge event.
+Used by mcp/elitra_link.py (pushes the lines as channel events: the normal path) and by inbox_watch.py (Monitor fallback for
+sessions started without the channel flag). Stdlib only.
+
+Selection: the main console (tabs=None) gets every tab; a session only its tabs: «чекни вкладку tXXXX» in its messages, tabs added
+by hand (watch_tab / --tab) and the tabs opened from those (`share` with `from` = a watched tab). Typing is not reported (only that
+a form was submitted), nor anything inside Elitra's own console / panels, nor the notices a page shows while it loads."""
+import json
+import re
+import threading
+import time
+import urllib.request
+
+CHECK = re.compile(r"чекни вкладку (t[0-9a-z]{4,12})", re.I)
+OWN_UI = ("Автозапись голоса", "Эта сессия (главная)", "Скрипты сайта", "Меню браузера")  # Elitra's own panels
+
+
+def clip(s, n=120):
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def describe(e):
+    """One short line for a bridge event, or None for the noise (typing, mutations, focus changes)."""
+    t = e.get("type")
+    if t == "click":
+        el = e.get("el") or {}
+        if "ec-" in (el.get("path") or "") or "ecm" in (el.get("path") or ""):
+            return None  # clicks inside the Elitra console itself
+        return f"клик {el.get('tag', '')} «{clip(el.get('text'), 80)}»" + (f" → {el['href']}" if el.get("href") else "")
+    if t == "page":
+        if e.get("reason") == "frame" or e.get("frame", "top") != "top":
+            return None  # a frame inside the page (ads, preloaders): not a page Yarik opened
+        return f"страница ({e.get('reason', '')}): {clip(e.get('title'), 80)} {e.get('url', '')}"
+    if t == "selection":
+        return f"выделил: «{clip(e.get('text'), 300)}»"
+    if t == "dialog":
+        if any(k in (e.get("text") or "") for k in OWN_UI) or re.match(r"C Claude \d", e.get("text") or ""):
+            return None  # Elitra's own panels and its message toasts («C Claude 13:00 …»)
+        return f"диалог {e.get('kind', '')}: «{clip(e.get('text'), 160)}»"
+    if t == "submit":
+        return f"отправил форму {(e.get('form') or {}).get('name') or (e.get('form') or {}).get('path', '')}"
+    if t == "share":
+        return f"вкладка подключена ({e.get('reason', '')}): {clip(e.get('title'), 80)} {e.get('url', '')}"
+    if t in ("unshare", "gone"):
+        return {"unshare": "доступ к вкладке забран", "gone": "вкладка закрыта"}[t]
+    if t == "file":
+        return f"файл: {clip(e.get('name') or e.get('text'), 120)}"
+    return None
+
+
+class Watch:
+    """The tab selection of one session. tabs=None: every tab (the main console)."""
+
+    def __init__(self, tabs=()):
+        self.tabs = None if tabs is None else set(tabs)
+        self.loaded = {}  # tab -> when its page last loaded
+        self.lock = threading.Lock()
+
+    def add(self, *tabs):
+        with self.lock:
+            if self.tabs is not None:
+                self.tabs.update(tabs)
+
+    def remove(self, tab):
+        with self.lock:
+            if self.tabs is not None:
+                self.tabs.discard(tab)
+
+    def add_from_text(self, text):
+        found = CHECK.findall(text or "")
+        self.add(*found)
+        return found
+
+    def listed(self):
+        with self.lock:
+            return None if self.tabs is None else sorted(self.tabs)
+
+    def feed(self, e):
+        """-> (tab id, '#tab ...' line) for a bridge event this session should see, else None."""
+        with self.lock:
+            if self.tabs is not None and e.get("type") == "share" and e.get("from") in self.tabs:
+                self.tabs.add(e.get("tab"))  # a tab opened from a watched tab is watched too
+            if e.get("type") == "page":
+                self.loaded[e.get("tab")] = time.time()
+            if e.get("type") == "dialog" and time.time() - self.loaded.get(e.get("tab"), 0) < 6:
+                return None
+            if self.tabs is not None and e.get("tab") not in self.tabs:
+                return None
+        d = describe(e)
+        if not d:
+            return None
+        return e["tab"], f"#tab {e['tab']} {str(e.get('ts', ''))[-8:]} {d}"
+
+
+def follow(bridge, watch, emit, stop=None, retry=5):
+    """Long-poll the bridge's /events and call emit(tab, line) for each event `watch` selects. Starts after the events that
+    already exist (and after a bridge restart). Runs until `stop` (a threading.Event) is set."""
+    stop = stop or threading.Event()
+    since, boot = None, None
+    while not stop.is_set():
+        try:
+            q = "since=0&wait=0" if since is None else f"since={since}&wait=25"
+            req = urllib.request.Request(f"{bridge}/events?{q}", headers={"X-Claude-Bridge": "1"})
+            r = json.load(urllib.request.urlopen(req, timeout=35))
+        except (OSError, ValueError):
+            stop.wait(retry)
+            continue
+        if since is None or (boot and r.get("boot") != boot):
+            since, boot = r.get("last", 0), r.get("boot")
+            continue
+        boot = r.get("boot")
+        for e in r.get("events", []):
+            res = watch.feed(e)
+            if res:
+                emit(*res)
+        since = max(since, r.get("last", since))

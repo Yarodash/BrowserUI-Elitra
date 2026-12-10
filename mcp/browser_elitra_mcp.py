@@ -31,8 +31,11 @@ Yarik presses Send / Submit himself: click refuses send / submit buttons; never 
 `events` returns what Yarik did in shared tabs (pages, clicks, typing, dialogs, selected text); pass `since` = the last `seq` you saw.
 A `selection` event means Yarik highlighted that text: usually he wants you to look at it (explain, use or answer it).
 If you were started with a prompt like «чекни вкладку tXXXX», call `tabs`, then `snapshot` / `text` for that tab, then
-run the Monitor tool (persistent) on `python -I D:/BrowserUI-Elitra/bridge/elitra_bridge.py watch --tab tXXXX` to see live events
-(it also follows every tab opened from that tab: their events carry their own tab id, see `share` with reason child).
+call `watch_tab(tab)` (`unwatch_tab` stops): live events of that tab and of every tab opened from it (see `share` with reason child)
+then arrive as <channel source="browser-elitra" via="tab_event" tab="tXXXX"> events with `#tab <id> HH:MM:SS <what>` text. A «чекни вкладку
+tXXXX» message from the browser console subscribes you by itself. Only a session started WITHOUT the channel flag needs the Monitor
+tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <your session id> --tab tXXXX` (watch_tab returns
+the exact line).
 `screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
 `bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude opens there with --continue).
 Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
@@ -314,6 +317,21 @@ async def connect_browser() -> str:
 
 
 @mcp.tool()
+async def watch_tab(tab: str) -> str:
+    """Get the live events (clicks, page loads, selections, dialogs, form submits, new tabs) of a shared tab, and of the tabs
+    opened from it, as channel events `#tab <id> HH:MM:SS <what>` (via=tab_event). Use it when you were asked «чекни вкладку tXXXX»
+    in the terminal; from the browser console that message subscribes you automatically. Without the channel flag it returns
+    the Monitor command to run instead."""
+    return await anyio.to_thread.run_sync(elitra.watch_tab, tab, True)
+
+
+@mcp.tool()
+async def unwatch_tab(tab: str) -> str:
+    """Stop the live events of a tab given to watch_tab."""
+    return await anyio.to_thread.run_sync(elitra.watch_tab, tab, False)
+
+
+@mcp.tool()
 async def disconnect_browser() -> str:
     """Remove this session from the Elitra browser console's chat list (undo connect_browser)."""
     return await anyio.to_thread.run_sync(elitra.set_chat, False)
@@ -564,7 +582,7 @@ async def serve():
 
     async with stdio_server() as (read, write):
         async def notify(item):
-            meta = {"via": "browser_console", "msg_id": str(item.get("id", "")), "ts": str(item.get("ts", ""))}
+            meta = item.get("meta") or {"via": "browser_console", "msg_id": str(item.get("id", "")), "ts": str(item.get("ts", ""))}
             note = types.JSONRPCNotification(jsonrpc="2.0", method="notifications/claude/channel",
                                              params={"content": item["text"], "meta": meta})
             await write.send(SessionMessage(types.JSONRPCMessage(note)))
