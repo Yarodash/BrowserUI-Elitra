@@ -54,12 +54,15 @@ storage for 20 s; a brand-new tab that loads in that time takes it (one token pe
 Yarik opens himself (Ctrl+T, then a URL or bookmark) does not. Its event is `share` with `reason: child` and
 `from: <opener tab id>`.
 
-## «▸ Claude»: open Claude Code in a folder to check the tab (v2.7)
+## «▸ Claude»: open Claude Code in a folder to check the tab (v2.7; in the console's terminal since v3.27)
 
 Next to «раздать доступ» the badge has **«▸ Claude: <папка>»** and **«▾»**. The button (or **Alt+Shift+C** on the page)
-shares the tab and has the bridge open a new console in the bound folder with
+shares the tab and has the bridge start
 `claude --continue "Чекни вкладку браузера <tab id> ..., потом вызови watch_tab(<tab id>)" --dangerously-load-development-channels server:browser-elitra` (without `--continue` if that folder has no conversation in
-`~/.claude/projects` yet). «▾» lists the bound folders: pick one, «×» unbinds, «+ привязать папку…» asks for a path.
+`~/.claude/projects` yet) in the bound folder as a session of the terminal host (`termhost/`, no terminal window): the
+Elitra console of that page opens its terminal (`cb-term-open`), where Claude's start question (the development-channels
+warning) waits for Yarik's Enter. When the host is unavailable the badge says why and offers **«открыть в окне терминала»**
+(op `launch` with `window: true`: Windows Terminal, as before 3.27); it never falls back to a window by itself. «▾» lists the bound folders: pick one, «×» unbinds, «+ привязать папку…» asks for a path.
 Bindings live in `data/launchers.json`. From any Claude session: the MCP tool `bind_folder` (default: that
 session's folder), or `python -I bridge/elitra_bridge.py bind <folder> [label]` / `unbind <id>` / `launchers` /
 `launch <id> [--tab ID]`. Only the fixed prompt and the tab id go on the command line, never the page's url or title.
@@ -134,6 +137,9 @@ registered handlers or slots counts as running even without a stop function. Exa
   the tab's binding with every `/next` poll (`bind=<session id>&bindl=<label>`, empty = unbound) and at once as a `bind` event
   (`{type: "bind", session, label}`, a key event, never forwarded as a `#tab` line); a tab the bound session opens with the `open`
   op is bound to it too (`cbOpenShare.bind`); «▸ Claude» unbinds the tab (the session bound before gets «отпусти вкладку»).
+- v3.27: **«▸ Claude» starts a terminal session of the console, no window** (see «▸ Claude» above): on success the page gets
+  `cb-term-open` (`detail`: JSON string `{"id": "<termhost session id>"}`) and the console shows that terminal; a failure note
+  can carry an action button (`flash(text, {label, tip, fn})`): «открыть в окне терминала» = op `launch {window: true}`.
 - v3.2: `@run-at document-start`. A page script may have a static `css` (stored as `data/page-scripts/<id>.css`; `script_save` op / CLI `--css-file` / MCP `css`, `""` removes it; returned by `/scripts` and `script_get`). As the very first thing the userscript injects the `css` of every «авто» (or running) script matching the host from its GM storage copy (GM_addStyle), before the body exists, so a navigation never shows the page's default look. The rest of the boot waits for DOMContentLoaded. «авто» scripts run at once from the stored copy; the background sync then applies changes in place, never by a reload: css updates the early style; changed code of a running script goes to the runner as a second injection (`window.__cbRunner.update`) and the script is stopped and started again (a page that ignores a second injection, e.g. GitHub, gets a note to reload); a newly «авто» script starts. The early style goes when the script is stopped and not «авто». The prerender guard (`whenShown`) stays for everything but the early CSS. Test: `scenario.py --early`.
 - The userscript keeps a copy in Tampermonkey storage, so the buttons and auto-run work in unshared tabs and with
   the bridge down. A shared tab picks up changes at once (the bridge's `srev` in every `/next` answer); elsewhere
@@ -416,6 +422,10 @@ Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value
 - Scenes and concurrent page scripts in headless Chromium (Playwright): `python -I tests/test_scenes.py -v`.
 - The two-way binding in the bridge (bound / another session refused / unbound / no session id, several own tabs, the `bind`
   event): `test_binding_*`, `test_bind_event_*`, `test_several_own_tabs_*` in `bridge/tests/test_elitra_bridge.py`.
+- Terminal sessions in the console (termhost, a test host running the fake claude; new session, start question = waiting + the
+  keyboard in the terminal, typing, one tab per origin with terminal / chat, registry waiting, a hidden tab drops its poll,
+  kill + «Продолжить» = --resume, `/api/projects/add` and the bridge's `launch` op as host sessions, `cb-term-open`):
+  `python -I tests/test_console_terminal.py` (`ELITRA_SHOTS=<dir>`); the transport: `node --test tests/test_term_conn.mjs`.
 - One console for all tabs + a binding per tab, two tabs on two origins running the real userscript and console in headless
   Chromium against a copy of the server (also the binding's effect on bridge commands and the `open` op's tab inheriting it):
   `python -I tests/test_console_shared.py` (`ELITRA_SHOTS=<dir>`: screenshots);

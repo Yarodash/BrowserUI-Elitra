@@ -48,10 +48,17 @@ Projects (projects.json, gitignored; seeded with "elitra" = the --session one): 
   /api/agent*, /api/pin|unpin, /api/task. /api/console also has "project" and "projects": [{id, name, path,
   has_session, listening}]; ui has "epics": [{id, title, status: active|done, agents: [keys]}]. Agent files
   agents/K.json may carry "project" (default elitra) and "epic"; tasks of kind agent carry "epic".
-GET /api/projects -> {projects}; POST /api/projects/add {path, name?, dry_run?} -> {ok, project, existing?}: registers a
-  folder and opens Claude Code there in a new terminal (wt.exe, else cmd start) with the Elitra protocol prompt; a
-  thread then finds the new transcript and stores the session uuid; POST /api/projects/pick -> {path|null}: native
-  folder dialog; POST /api/projects/remove {id} (not elitra). inbox_watch.py [after] [--project id].
+GET /api/projects -> {projects}; POST /api/projects/add {path, name?, dry_run?, window?} -> {ok, project, existing?, term?}:
+  registers a folder and starts Claude Code there with the Elitra protocol prompt as a session of the terminal host
+  (termhost/: no window, the console shows it; {ok: false, error, can_window} when the host is unavailable; window:
+  true = the explicit choice of a terminal window, wt.exe else cmd start); a thread then finds the new transcript and
+  stores the session uuid; POST /api/projects/launch {id, window?}: the same for a registered project; POST
+  /api/projects/pick -> {path|null}: native folder dialog; POST /api/projects/remove {id} (not elitra). inbox_watch.py
+  [after] [--project id].
+Terminal sessions (termhost/, see docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md): /api/console and
+  /api/origins also return "terms" (the host's sessions: id, folder, title, state starting|busy|idle|waiting|dead,
+  waitingFor, startPrompt, claudeSessionId, pid, lost, ..., "origin" = the origin of the same claude) and "termhost" {ok,
+  error, port}; an origin row run by the host carries "term" {id, state, waitingFor, startPrompt, lost}.
 Env: ELITRA_PORT (default 8790), ELITRA_NO_WATCH=1 (no build watcher), ELITRA_BRIDGE_PORT (the hosted bridge, default 8766),
   ELITRA_NO_BRIDGE=1 (do not host it).
 The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
@@ -662,14 +669,16 @@ class Handler(BaseHTTPRequestHandler):
                 p = Proj({"id": pid, "name": name, "path": folder, "session": None, "added": iso_now()})
                 PROJS[pid] = p
                 reg_save()
-            if not data.get("dry_run"):
-                since = time.time() - 1
-                try:
-                    subprocess.Popen(launch_cmd(folder, name, launch_prompt(name, pid)), cwd=folder)
-                except OSError as e:
-                    return self.send_json({"ok": False, "error": f"не удалось запустить Claude: {e}", "project": p.d}, 500)
-                threading.Thread(target=watch_session, args=(p, since), daemon=True).start()
-            return self.send_json({"ok": True, "project": p.d})
+            if data.get("dry_run"):
+                return self.send_json({"ok": True, "project": p.d})
+            r = launch_project(p, window=bool(data.get("window")))
+            return self.send_json({**r, "project": p.d})  # ok: false + error (+ can_window) when it did not start
+        if path == "/api/projects/launch":  # Claude for a registered project again; window: the explicit terminal-window way
+            p = PROJS.get(str(data.get("id") or ""))
+            if p is None:
+                return self.send_json({"error": "нет такого проекта"}, 404)
+            r = launch_project(p, window=bool(data.get("window")))
+            return self.send_json({**r, "project": p.d})  # ok: false + error (+ can_window) when it did not start
         if path == "/api/projects/remove":
             pid = str(data.get("id") or "")
             with REG_LOCK:
@@ -690,7 +699,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/pdf/"):
             return self.do_pdf(url)
         if url.path == "/api/origins":
-            return self.send_json({"origins": origins_info()})
+            origins = origins_info()
+            return self.send_json({"origins": origins, "terms": term_link(origins), "termhost": termhost_state()})
         if url.path == "/api/origins/next":
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
@@ -787,9 +797,12 @@ class Handler(BaseHTTPRequestHandler):
                 oldest = next((it["ts"] for it in shown if it.get("ts")), None)
                 inbox = [m for m in inbox if m.get("iso") and m["iso"] >= oldest] if oldest else inbox[-50:]
             inbox = [{"id": m["id"], "ts": m.get("iso"), "text": m["text"]} for m in inbox[-200:]]
+            origins = origins_info()
+            terms = term_link(origins)  # the terminal sessions (termhost), paired with their origins
             body = {"session": path.stem if path else None, "next": len(items) - 1,
                     "listening": origin_live(p.d["origin"]) if p.d.get("origin") else time.time() - p.state["watcher_seen"] < 6,
-                    "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins_info(),
+                    "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins,
+                    "terms": terms, "termhost": termhost_state(),
                     "projects": projects_info(), "read": read_get(p, path.stem if path else None),
                     "build": build_id(), "build_error": BUILD["error"], "ui": read_ui(p), "inbox": inbox, "inbox_next": inbox_next, "style": style((q.get("host") or [""])[0])[0], "tasks": running_tasks(p),
                     # only the conversation by default (no tool calls, no tool output); ?full=1 shows everything
@@ -966,8 +979,31 @@ def launch_prompt(name, pid):
 CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
 
 
+def launch_project(p, window=False):
+    """Claude Code for a project with the Elitra protocol prompt: a session of the terminal host (the console shows it, no
+    window), or with window=True a terminal window, the explicit choice offered when the host is unavailable (never taken by
+    itself). A thread then finds the new transcript (watch_session). -> {ok, term?, window?} | {ok: False, error, can_window}"""
+    name = p.d.get("name") or p.id
+    prompt = launch_prompt(name, p.id)
+    since = time.time() - 1
+    if window:
+        try:
+            subprocess.Popen(launch_cmd(p.path, name, prompt), cwd=p.path)
+        except OSError as e:
+            return {"ok": False, "error": f"не удалось открыть окно терминала: {e}"}
+        res = {"ok": True, "window": True}
+    else:
+        r = termhost_launch(p.path, "new", prompt, title=name)
+        if not r.get("ok"):
+            return {"ok": False, "error": r.get("error") or "не запустилось", "can_window": bool(r.get("can_window"))}
+        res = {"ok": True, "term": r.get("session") or {}}
+    threading.Thread(target=watch_session, args=(p, since), daemon=True).start()
+    return res
+
+
 def launch_cmd(path, name, prompt):
-    """Command line that opens `claude <prompt> <CHANNEL_FLAG>` in a new terminal window in `path` (wt, else cmd /k)."""
+    """Command line that opens `claude <prompt> <CHANNEL_FLAG>` in a new terminal window in `path` (wt, else cmd /k): only
+    for the explicit «open in a terminal window» choice (launch_project window=True)."""
     if shutil.which("wt"):
         return ["wt.exe", "-w", "new", "-d", path, "claude", prompt, *CHANNEL_FLAG]
     return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", prompt, *CHANNEL_FLAG]
@@ -1765,17 +1801,98 @@ def start_bridge():
     bb.log(f"browser bridge {bb.VERSION} on http://{bb.HOST}:{bb.PORT} (boot {bb.BOOT}), hosted by the Elitra server")
 
 
+_TERMHOST = []
+
+
+def termhost_mod():
+    """termhost/autostart.py (start the host, its small API client), None without termhost/."""
+    if not _TERMHOST:
+        p = ROOT / "termhost" / "autostart.py"
+        mod = None
+        if p.exists():
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("termhost_autostart", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        _TERMHOST.append(mod)
+    return _TERMHOST[0]
+
+
 def start_termhost():
     """The terminal session host (termhost/: Claude Code in hidden ConPTY terminals, page http://127.0.0.1:8791/) is a
-    process of its own that outlives this server: start it if it does not answer (ELITRA_NO_TERMHOST=1 skips it)."""
-    p = ROOT / "termhost" / "autostart.py"
-    if not p.exists():
+    process of its own that outlives this server: start it if it does not answer (ELITRA_NO_TERMHOST=1 skips it), then
+    follow its session list (term_follow)."""
+    mod = termhost_mod()
+    if not mod:
         return
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("termhost_autostart", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     print(f"termhost: {json.dumps(mod.ensure(), ensure_ascii=False)}", flush=True)
+    why = mod.off_reason() if hasattr(mod, "off_reason") and hasattr(mod, "call") else "termhost/autostart.py without its API client"
+    if why:  # (a test server never follows the live host)
+        with TERM_LOCK:
+            TERM.update(ok=False, error=why)
+        return
+    term_follow(mod)
+
+
+# ---------------------------------------------------------------------------------------------- terminal sessions
+# Claude Code sessions in the hidden terminals of the termhost process: the console shows each as a session tab with a terminal
+# view (it talks to the host itself through panel.fetch: output, input, resize). Their state comes with /api/console, so every
+# browser tab sees it with its usual poll: "terms" (every session of the host, with "origin" = the Elitra origin of the same
+# claude, matched by its pid or its Claude session id: that origin then has ONE tab with chat and terminal) and "term" on that
+# origin's row. "termhost": {ok, error, port}.
+TERM = {"ok": False, "error": "", "rev": 0, "sessions": [], "port": None}
+TERM_LOCK = threading.Lock()
+TERM_KEYS = ("id", "folder", "title", "termTitle", "state", "waitingFor", "startPrompt", "claudeSessionId", "pid", "lost",
+             "exitCode", "exitedAt", "created", "mode", "cols", "rows")
+
+
+def term_follow(mod):
+    """Follows the host's session list (long poll on its rev) into TERM; forever (the termhost thread)."""
+    rev = 0
+    while True:
+        code, r = mod.call("GET", f"/api/sessions?rev={rev}&wait=25", timeout=35)
+        if code == 200 and isinstance(r.get("sessions"), list):
+            with TERM_LOCK:
+                TERM.update(ok=True, error="", rev=r.get("rev", 0), port=mod.port(),
+                            sessions=[{k: s.get(k) for k in TERM_KEYS} for s in r["sessions"] if isinstance(s, dict)])
+            rev = r.get("rev", 0)
+            continue
+        with TERM_LOCK:  # the host is down (its sessions died with it) or answers nonsense
+            TERM.update(ok=False, error=str(r.get("error") or f"HTTP {code}"), rev=0, sessions=[], port=mod.port())
+        rev = 0
+        time.sleep(3)
+
+
+def term_link(origins):
+    """Pairs the host's sessions with the origins (the same claude: pid, else Claude session id; a live session first):
+    sets row["term"] = {id, state, waitingFor, startPrompt} on the origin rows and returns the sessions with "origin"."""
+    with TERM_LOCK:
+        terms = [dict(s) for s in TERM["sessions"]]
+    by_id = {r["id"]: r for r in origins}
+    taken = set()
+    for s in sorted(terms, key=lambda s: s.get("state") == "dead"):
+        o = next((r for r in origins if r["id"] not in taken and s.get("state") != "dead" and s.get("pid") and r.get("pid") == s["pid"]), None)
+        c = by_id.get(s.get("claudeSessionId"))
+        if o is None and c and c["id"] not in taken and (s.get("state") != "dead" or not c.get("live")):
+            o = c  # (an ended session never covers a live origin: that claude runs elsewhere now)
+        s["origin"] = o["id"] if o else None
+        if o:
+            taken.add(o["id"])
+            o["term"] = {k: s.get(k) for k in ("id", "state", "waitingFor", "startPrompt", "lost")}
+    return terms
+
+
+def termhost_state():
+    with TERM_LOCK:
+        return {"ok": TERM["ok"], "error": TERM["error"], "port": TERM["port"]}
+
+
+def termhost_launch(folder, mode="new", prompt="", title="", resume=None):
+    """A Claude session in the termhost (no window). -> {ok, session} | {ok: False, error, can_window}."""
+    mod = termhost_mod()
+    if not mod or not hasattr(mod, "launch"):
+        return {"ok": False, "can_window": True, "error": "нет termhost/ (хоста терминальных сессий)"}
+    return mod.launch(folder, mode=mode, prompt=prompt, title=title, resume=resume)
 
 
 class Server(ThreadingHTTPServer):

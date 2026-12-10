@@ -10,6 +10,9 @@ and the MCP tools (docs/PARITY.md). stdlib only.
   events on | off | status | summary          («События в консоль»: the user's actions in shared tabs pushed to the Claude
                                                sessions / the console as `#tab …` lines, global; summary = one short line)
   events on | off | status <tab>              (the same for one tab, tXXXX: the console's 🔔 button next to the tab's binding)
+  term list | term new "<folder>" [--mode new|continue|resume] [--resume <claude session id>] | term kill <id> [--remove]
+                                              (Claude Code sessions in the console's own terminals: termhost, 127.0.0.1:8791,
+                                               no windows; a new one waits for Enter at its start question in the console)
 Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `project remove` and
 `task stop|restart` the clipboard holds «<id>»). Env: ELITRA_PORT."""
 import json
@@ -148,6 +151,30 @@ def main(argv):
             r = api("GET", "/api/user_events", timeout=10)
             print("события: " + ("вкл" if r["on"] else "выкл") if isinstance(r.get("on"), bool) else "события: ?")
             return 0
+    if cmd == "term":  # the terminal host (termhost/autostart.py: its API client; it starts the host when it does not answer)
+        sys.path.insert(0, os.path.join(ROOT, "termhost"))
+        import autostart as th
+        sub = a.pop(0) if a else "list"
+        if sub == "list":
+            code, r = th.call("GET", "/api/sessions")
+            keys = ("id", "folder", "title", "state", "waitingFor", "startPrompt", "claudeSessionId", "lost")
+            return out({"ok": True, "sessions": [{k: x.get(k) for k in keys} for x in r["sessions"]]} if code == 200 else
+                       {"ok": False, "error": r.get("error") or f"HTTP {code}"})
+        if sub == "new":
+            mode, resume = opt(a, "--mode", "new"), opt(a, "--resume")
+            if resume and mode == "new":
+                mode = "resume"
+            folder = text_arg(a).strip('"')
+            return out(th.launch(folder, mode=mode, resume=resume) if folder else {"ok": False, "error": "need folder path"})
+        if sub == "kill":
+            remove = "--remove" in a
+            if remove:
+                a.remove("--remove")
+            sid = text_arg(a).split()[:1]
+            if not sid:
+                return out({"ok": False, "error": "need session id"})
+            code, r = th.call("POST", f"/api/sessions/{urllib.parse.quote(sid[0])}/{'remove' if remove else 'kill'}", {})
+            return out(r if code else {"ok": False, "error": r.get("error")})
     print(__doc__)
     return 2
 

@@ -1,5 +1,6 @@
 // One real run (not part of `npm test`): the host starts the real claude.exe in a fresh folder with the Elitra channel flag, the screen
-// shows the development-channels warning, Enter confirms it (as the user does in the browser), Claude Code's UI comes up, the registry
+// shows the development-channels warning (the host reports it as startPrompt "channels"), Enter confirms it (as the user does in the
+// browser), Claude Code's UI comes up, the registry
 // entry appears (a clean environment: the session lands in ~/.claude/sessions with entrypoint cli), typing reaches the prompt (nothing is
 // sent: no tokens), a resize is seen, then the session is killed. claude runs with --strict-mcp-config, so no MCP server starts and the
 // live Elitra server (8790) never hears of this session. Run: npm run smoke (from termhost/).
@@ -75,6 +76,13 @@ try {
   if (/trust this folder/i.test(text)) throw new Error(`${folder} is not trusted: set SMOKE_PARENT to a trusted folder`);
   assert.match(text, /Loading development channels/, 'the channel flag reached claude');
   assert.match(text, /server:browser-elitra/);
+  // the host names the question (the console shows the session as «waiting for you» and focuses its terminal); it never answers it
+  const asked = await until(async () => {
+    const r = await call('GET', `/api/sessions/${id}`);
+    return r.session.startPrompt ? r.session : null;
+  }, 'startPrompt in the session info', 10_000, 300);
+  log('start question seen by the host:', asked.startPrompt, 'state', asked.state);
+  assert.equal(asked.startPrompt, 'channels');
   await call('POST', `/api/sessions/${id}/input`, { keys: ['enter'] }); // «I am using this for local development»
   const main = await until(async () => {
     const s = await screen(id);
@@ -89,7 +97,8 @@ try {
     const r = await call('GET', `/api/sessions/${id}`);
     return r.session.claudeSessionId ? r.session : null;
   }, 'the host to map the registry entry', 10_000, 300);
-  log('host sees', JSON.stringify({ state: info.state, claudeSessionId: info.claudeSessionId, termTitle: info.termTitle }));
+  log('host sees', JSON.stringify({ state: info.state, claudeSessionId: info.claudeSessionId, termTitle: info.termTitle, startPrompt: info.startPrompt }));
+  assert.equal(info.startPrompt, null, 'answered: no start question any more');
   await call('POST', `/api/sessions/${id}/input`, { data: '/hel' }); // typed, never sent
   const typed = await until(async () => ((await screen(id)).lines.join('\n').includes('/hel') ? true : null), 'typed text on the prompt', 10_000, 200);
   log('typing reaches the prompt:', typed);

@@ -3,6 +3,10 @@
 // React reads it with useSyncExternalStore(store.subscribe, store.getState); getState() returns a new object per change.
 // Looks: the server extracts `const CSS` from ui/App.jsx (GET /api/style); the store applies it as a constructable
 // stylesheet and swaps it live, so a CSS edit never reloads the page.
+// Terminal sessions (termhost, 127.0.0.1:8791): their list and state come with /api/console (`terms`, `termhost`, origin rows
+// carry `term`); the terminal itself talks to the host through ctx.termFetch (panel.fetch; browser/term.js). The view: an origin
+// run by the host shows its terminal or its chat (termChat: the term ids switched to the chat), a host session without an origin
+// yet (it asks its start questions) is a tab of its own (termView). Both are shared by all tabs like the viewed session.
 
 const DRAFT_KEY = 'elitra-draft';
 const MAX_PHOTO = 10 * 1024 * 1024;
@@ -120,8 +124,13 @@ export function createStore(ctx) {
     proj: projectId,     // current project id
     connected: isShared(),  // the tab is shared (else only the ⋮ panel: dock + «Подключить вкладку к Claude»)
     origin: originId,    // chosen session id, '' = default
-    origins: [],         // [{id, cwd, folder, name, title, last_activity, live, ...}], live first
+    origins: [],         // [{id, cwd, folder, name, title, last_activity, live, term?, ...}], live first
     projects: [],        // [{id, name, path, has_session, listening}]
+    terms: [],           // the termhost's sessions: [{id, folder, title, state, waitingFor, startPrompt, claudeSessionId, lost, origin, ...}]
+    termhost: null,      // {ok, error, port}: the host as the server sees it (null: an old server)
+    termView: prefs && typeof prefs.get('term') === 'string' ? prefs.get('term') : '',  // a host session without an origin shown in its own tab
+    termChat: prefs && Array.isArray(prefs.get('tchat')) ? prefs.get('tchat') : [],  // term ids whose origin tab shows the chat, not the terminal
+    termFocus: 0,        // when (ms) the shown terminal was asked to take the keyboard (a session opened from the badge / the forms)
   };
   const listeners = new Set();
   const set = (patch) => {
@@ -192,6 +201,7 @@ export function createStore(ctx) {
   }
   // a hidden tab (another tab is in front: the same console is there) polls every 5 s; shown again, it polls at once
   let polling = false;
+  let originTerm = '';  // the host session of the viewed origin (it stays in view when that origin goes away)
   const hiddenTab = () => doc.visibilityState === 'hidden' && !ctx.poppedOut;
   async function poll() {
     if (stopped || !state.connected) return;
@@ -258,11 +268,15 @@ export function createStore(ctx) {
       set({
         net: '', session: d.session || '', next: d.next, listening: d.listening, delivered: d.delivered,
         buildError: d.build_error || '', toasts, ui, tasks, feed, local, inbox, projects: d.projects || state.projects, origins: d.origins || state.origins, taskWait, answered,
+        ...termsPatch(d),
       });
+      if (Array.isArray(d.origins)) { const me = d.origins.find((o) => o.id === originId); if (me) originTerm = me.term ? me.term.id : ''; }
+      followTerm();
       syncRead();
       if (ctx.onPoll) ctx.onPoll(d);
     } catch (e) {
       if (g !== gen) return;
+      if (originId && /404|origin|нет такого/i.test(errText(e)) && originTerm) setTermView(originTerm);  // its Claude ended: its terminal stays in view
       if (originId && /404|origin|нет такого/i.test(errText(e))) { originNotice = 'сессия ' + originLabel() + ' закрыта — переключил на главную'; originCheck = false; originId = ''; saveOrigin(''); setLast('main'); resetFeed({ origin: '' }); return; }  // the chosen session is gone: back to the default one
       set({ net: errText(e) });
     } finally { if (g === gen) polling = false; }
@@ -582,6 +596,7 @@ export function createStore(ctx) {
   // (no share, no «чекни вкладку»). bridge: the badge menu already handed the tab to that session, so it watches it now.
   function switchOrigin(id, bridge) {
     id = id || '';
+    if (state.termView && !applyingPrefs) setTermView('');  // a session / project tab replaces the host session's own tab
     const was = state.connected;
     const o = originOf(id);
     const label = labelOf(id, o);
@@ -660,7 +675,7 @@ export function createStore(ctx) {
     try {
       const d = await api.get('/api/origins');
       if (stopped || !d || !d.origins) throw new Error((d && d.error) || 'нет ответа');
-      set(state.connected ? { origins: d.origins } : { origins: d.origins, net: '' });
+      set(state.connected ? { origins: d.origins, ...termsPatch(d) } : { origins: d.origins, ...termsPatch(d), net: '' });
     } catch (e) { if (!stopped && !state.connected) set({ net: errText(e) }); }
   }
   function resetFeed(extra) {
@@ -674,6 +689,7 @@ export function createStore(ctx) {
     poll();
   }
   function switchProject(id) {
+    if (state.termView && !applyingPrefs) setTermView('');
     if (id === projectId) return;
     projectId = id;
     try { localStorage.setItem('elitra-project', id); } catch (_) { /* storage off */ }
@@ -690,13 +706,95 @@ export function createStore(ctx) {
     poll();
   }
   const pickFolder = async () => { const r = await api.post('/api/projects/pick', {}); return r && r.path ? r.path : null; };
+  // -> the server's answer: {ok, project, term?} or {ok: false, project, error, can_window} (registered, but Claude did not start:
+  // the termhost is unavailable; the form offers «open in a terminal window», launchProject(id, true))
   async function addProject(path, name) {
     const r = await api.post('/api/projects/add', name ? { path, name } : { path });
-    if (!r || !r.ok || !r.project) throw new Error((r && r.error) || 'нет ответа');
+    if (!r || !r.project) throw new Error((r && r.error) || 'нет ответа');
     set({ projects: state.projects.some((p) => p.id === r.project.id) ? state.projects : [...state.projects, { ...r.project, has_session: false, listening: false }] });
     switchProject(r.project.id);
+    if (r.term && r.term.id) openTerm(r.term.id);
     return r;
   }
+  async function launchProject(id, window) {
+    const r = await api.post('/api/projects/launch', { id, window: !!window });
+    if (r && r.term && r.term.id) openTerm(r.term.id);
+    return r || { ok: false, error: 'нет ответа' };
+  }
+
+  // ---------------------------------------------------------------- terminal sessions (termhost)
+  const termPort = () => (state.termhost && state.termhost.port) || 8791;
+  async function tcall(p, opt) {
+    const r = await ctx.termFetch('http://127.0.0.1:' + termPort() + p, opt);
+    let j = null;
+    try { j = r.json(); } catch (_) { /* not JSON */ }
+    if (r.status !== 200 || !j || j.ok === false) throw new Error((j && j.error) || 'HTTP ' + r.status);
+    return j;
+  }
+  // the host's API for browser/term.js and the forms (null on a page without panel.fetch: the standalone page links to the host's own)
+  const termApi = ctx.termFetch ? { get: (p) => tcall(p), post: (p, body) => tcall(p, { method: 'POST', body }) } : null;
+  function termsPatch(d) {
+    const patch = {};
+    if (Array.isArray(d.terms)) patch.terms = JSON.stringify(d.terms) === JSON.stringify(state.terms) ? state.terms : d.terms;
+    if (d.termhost) patch.termhost = JSON.stringify(d.termhost) === JSON.stringify(state.termhost) ? state.termhost : d.termhost;
+    return patch;
+  }
+  function setTermView(id) {
+    id = id || '';
+    if (id !== state.termView) set({ termView: id });
+    if (prefsOn() && !applyingPrefs && (ctx.prefs.get('term') || '') !== id) ctx.prefs.set({ term: id || null });
+  }
+  // the origin tab of a host session: its terminal (default) or its chat
+  function setTermChat(termId, chat) {
+    const has = state.termChat.includes(termId);
+    if (has === !!chat) return;
+    const next = chat ? [...state.termChat, termId].slice(-50) : state.termChat.filter((x) => x !== termId);
+    set({ termChat: next });
+    if (prefsOn() && !applyingPrefs) ctx.prefs.set({ tchat: next.length ? next : null });
+  }
+  // views the origin of a session (the main one: the elitra project's default session)
+  function viewOrigin(id) {
+    const o = state.origins.find((x) => x.id === id);
+    if (o && o.default) { if (projectId !== 'elitra') switchProject('elitra'); else switchOrigin(''); } else switchOrigin(id);
+  }
+  // shows a host session's terminal: in its origin's tab when it has one, else in a tab of its own; focus: take the keyboard
+  function openTerm(id, focus = true) {
+    const t = state.terms.find((x) => x.id === id);
+    if (t && t.origin) { viewOrigin(t.origin); setTermChat(id, false); } else setTermView(id);
+    if (focus) set({ termFocus: Date.now() });
+    if (ctx.setShown && isOpen() === false) ctx.setShown(true);
+  }
+  // the session shown in its own tab got its origin (it answered its start questions and registered): its origin tab takes over
+  let killed = '';  // a session ■ just ended: its tab stays until the list says it is dead (no jump back to its origin's chat)
+  function followTerm() {
+    if (!state.termView) return;
+    const t = state.terms.find((x) => x.id === state.termView);
+    if (t && t.origin && !(t.id === killed && t.state !== 'dead')) { const id = t.id; viewOrigin(t.origin); setTermChat(id, false); }
+  }
+  // a new session in the host: {folder, mode: new | continue | resume, resume?, title?} -> its info; opened at once
+  async function newTerm(o) {
+    const r = await termApi.post('/api/sessions', { folder: o.folder, mode: o.mode || 'new', ...(o.resume ? { resume: o.resume } : {}), title: o.title || '', cols: 120, rows: 32 });
+    set({ terms: [...state.terms.filter((x) => x.id !== r.session.id), { ...r.session, origin: null }] });
+    openTerm(r.session.id);
+    return r.session;
+  }
+  // a session that ended (or was lost with the host): again, --resume its Claude session when it is known, else --continue
+  const resumeTerm = (t) => newTerm({ folder: t.folder, mode: t.claudeSessionId ? 'resume' : 'continue', resume: t.claudeSessionId || '', title: t.title });
+  async function termAction(id, action) {  // kill | remove
+    await termApi.post('/api/sessions/' + id + '/' + action, {});
+    if (action === 'kill') { killed = id; setTermView(id); }  // the ended terminal stays in view (in its origin's tab once that one is not live)
+    if (action === 'remove') {
+      set({ terms: state.terms.filter((x) => x.id !== id) });
+      if (state.termView === id) setTermView('');
+    }
+  }
+  const termFolders = () => termApi.get('/api/folders');
+  const termResumable = (folder) => termApi.get('/api/resumable?folder=' + encodeURIComponent(folder));
+  const termSubagents = (id) => termApi.get('/api/sessions/' + id + '/subagents');
+  const onTermOpen = (e) => {  // the badge's «▸ Claude» started a session here (userscript 3.27+): show its terminal
+    try { const d = JSON.parse(e.detail); if (d && typeof d.id === 'string' && /^[0-9a-f]{8}$/.test(d.id)) { openTerm(d.id); pollNow(); } } catch (_) { /* bad detail */ }
+  };
+  document.addEventListener('cb-term-open', onTermOpen);
   // a session / project tab's own name (server: data/tab_labels.json, same for every browser tab and the badge); '' = the folder name
   async function renameTab(kind, id, label) {
     const key = kind === 'project' ? 'projects' : 'origins';
@@ -755,6 +853,10 @@ export function createStore(ctx) {
     try {
       if (proj && proj !== projectId) switchProject(proj);
       if (typeof all.origin === 'string' && all.origin !== originId) switchOrigin(all.origin);
+      const tv = typeof all.term === 'string' ? all.term : '';
+      if (tv !== state.termView) set({ termView: tv });
+      const tc = Array.isArray(all.tchat) ? all.tchat : [];
+      if (JSON.stringify(tc) !== JSON.stringify(state.termChat)) set({ termChat: tc });
     } finally { applyingPrefs = false; }
   }
   const shareObs = new MutationObserver((recs) => {
@@ -778,7 +880,7 @@ export function createStore(ctx) {
     if (recStop) { const f = recStop; recStop = null; f(false); }
     clearTimeout(recRetry); clearTimeout(recNoteT);
     doc.removeEventListener('visibilitychange', recSync); recWin.removeEventListener('focus', recSync); recWin.removeEventListener('storage', onStorage);
-    shareObs.disconnect(); doc.removeEventListener('visibilitychange', onShown); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
+    shareObs.disconnect(); doc.removeEventListener('visibilitychange', onShown); document.removeEventListener('cb-term-open', onTermOpen); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
     clearTimeout(pollTimer); clearTimeout(readyTimer); clearTimeout(noteTimer); clearTimeout(bindNoteTimer);
     if (sheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
     urls.forEach((u) => URL.revokeObjectURL(u));
@@ -788,7 +890,8 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, userEvents, setUserEvents, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, removeProject, renameTab,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, renameTab,
+    termApi, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, termFolders, termResumable, termSubagents,
     prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,
     draftKey: DRAFT_KEY,
   };

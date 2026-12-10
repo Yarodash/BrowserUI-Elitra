@@ -393,7 +393,9 @@ function expand() {
 }
 function mkCtx(height, extra) {
   // alwaysConnected: the chat works in every tab; the tab's share / binding is the store's `shared` / `watcher`
-  return Object.assign({ api, onPoll, height, sized: true, state, startMove, resetDock, expand, isShown, setShown, prefs, alwaysConnected: true }, extra);
+  // termFetch: the terminal sessions' host (termhost, 127.0.0.1:8791) through panel.fetch, like the server (browser/term.js)
+  return Object.assign({ api, onPoll, height, sized: true, state, startMove, resetDock, expand, isShown, setShown, prefs, alwaysConnected: true,
+    termFetch: (url, opt) => panel.fetch(url, opt) }, extra);
 }
 
 // ---------------------------------------------------------------- out of the browser: Document Picture-in-Picture

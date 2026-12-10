@@ -31,8 +31,10 @@ name (label), for the agent cursor's «думает» / «готово ✓» and
 Everything (events and commands) is appended to data/logs/bridge-events.jsonl (gitignored).
 
 Launchers: folders bound to the badge's «▸ Claude» button (data/launchers.json). Pressing it shares the tab
-and opens a new console in that folder with `claude --continue "<check tab ...>"` (without --continue when the folder
-has no conversation yet). Ops: launchers, bind {folder, label}, unbind {id}, launch {id, tab}.
+and starts `claude --continue "<check tab ...>"` in that folder (without --continue when the folder has no conversation
+yet) as a session of the terminal host (termhost/: the Elitra console shows its terminal, no window). Host unavailable:
+an error with can_window, and the badge offers «открыть в окне терминала» (launch {window: true}), never by itself.
+Ops: launchers, bind {folder, label}, unbind {id}, launch {id, tab, window?}.
 
 Safety: 127.0.0.1 only and the Host header is checked (no DNS rebinding); every endpoint except /ping and the
 script download needs the header X-Claude-Bridge, which a web page cannot send without a CORS preflight (never
@@ -691,8 +693,11 @@ def turn_state(sid):
 CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
 
 
-def launch_claude(lid, tab=""):
-    """Open a new console in a bound folder: claude [--continue] "check the shared tab"."""
+def launch_claude(lid, tab="", window=False):
+    """Claude in a bound folder: claude [--continue] "check the shared tab", as a session of the terminal host (termhost/:
+    a hidden terminal the Elitra console shows, no window). window=True: a terminal window instead, the explicit choice the
+    badge offers when the host is unavailable (never taken by itself). -> {ok, launched, continue, tab, term?, window?} |
+    {ok: False, error, can_window?}"""
     entry = next((d for d in load_launchers() if d["id"] == lid), None)
     if not entry:
         return {"ok": False, "error": f"no launcher {lid}; bind a folder first"}
@@ -702,17 +707,37 @@ def launch_claude(lid, tab=""):
     folder = entry["folder"]
     if not pathlib.Path(folder).is_dir():
         return {"ok": False, "error": f"folder is gone: {folder}"}
-    env = user_environment()
-    exe = shutil.which("claude", path=env.get("Path") or env.get("PATH")) or shutil.which("claude") or str(pathlib.Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude"))
-    if not pathlib.Path(exe).exists():
-        return {"ok": False, "error": "claude CLI not found on PATH"}
     proj = claude_project_dir(folder)
     cont = bool(proj and any(proj.glob("*.jsonl")))
-    # Only fixed text and the validated tab id go on the command line (never the page's url or title).
+    # Only fixed text and the validated tab id go into the prompt (never the page's url or title).
     prompt = (f"Чекни вкладку браузера{' ' + tab if tab else ''}, которой со мной поделились: MCP browser-elitra "
               f"(tabs, snapshot, text). Посмотри, что там открыто, и скажи, что видишь. Потом вызови инструмент "
               f"watch_tab{'(' + tab + ')' if tab else ''}: события этой вкладки (переходы, клики, диалоги, новые вкладки) "
               f"придут сюда как channel-события «#tab ...» - реагируй на то, что я там делаю.")
+    if window:
+        res = launch_window(folder, cont, prompt)
+        if not res.get("ok"):
+            return res
+        out = {"ok": True, "launched": entry, "continue": cont, "tab": tab, "window": True}
+    else:
+        mod = termhost_mod()
+        r = mod.launch(folder, mode="continue" if cont else "new", prompt=prompt, title=entry["label"]) if mod else \
+            {"ok": False, "can_window": True, "error": "нет termhost/ (хоста терминальных сессий)"}
+        if not r.get("ok"):
+            return {"ok": False, "error": r.get("error") or "не запустилось", "can_window": bool(r.get("can_window"))}
+        out = {"ok": True, "launched": entry, "continue": cont, "tab": tab, "term": r.get("session") or {}}
+    with cv:
+        emit({"type": "launch", "tab": tab, "folder": folder, "label": entry["label"], "continue": cont,
+              **({"term": out["term"].get("id")} if out.get("term") else {"window": True})})
+    return out
+
+
+def launch_window(folder, cont, prompt):
+    """claude in a new terminal window (Windows Terminal; else a console): the explicit fallback of launch_claude."""
+    env = user_environment()
+    exe = shutil.which("claude", path=env.get("Path") or env.get("PATH")) or shutil.which("claude") or str(pathlib.Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude"))
+    if not pathlib.Path(exe).exists():
+        return {"ok": False, "error": "claude CLI not found on PATH"}
     # the flag goes after the prompt: it takes a list of entries and would swallow a prompt that follows it
     args = [exe] + (["--continue"] if cont else []) + [prompt.replace(";", ","), *CHANNEL_FLAG]  # ';' splits wt's command line
     kw = {"cwd": folder, "env": env, "stdin": None, "stdout": None, "stderr": None, "close_fds": True}
@@ -735,9 +760,7 @@ def launch_claude(lid, tab=""):
             subprocess.Popen([term, "--"] + args, start_new_session=True, **kw)
     except OSError as e:
         return {"ok": False, "error": f"launch failed: {e}"}
-    with cv:
-        emit({"type": "launch", "tab": tab, "folder": folder, "label": entry["label"], "continue": cont})
-    return {"ok": True, "launched": entry, "continue": cont, "tab": tab}
+    return {"ok": True}
 
 
 def clip(s, n):
@@ -1321,7 +1344,7 @@ def run_command(body):
     if op == "unbind":
         return 200, unbind_folder(str(body.get("id") or body.get("folder") or ""))
     if op == "launch":
-        return 200, launch_claude(str(body.get("id", "")), body.get("tab") or pick_tab(None) or "")
+        return 200, launch_claude(str(body.get("id", "")), body.get("tab") or pick_tab(None) or "", window=as_bool(body.get("window", False)))
     if op == "scripts":
         return 200, {"ok": True, "rev": scripts_rev(), "scripts": load_scripts(host=body.get("host"))}
     if op == "script_get":
@@ -1632,16 +1655,27 @@ def ping():
     return r if r.get("ok") else None
 
 
+_TERMHOST = []
+
+
+def termhost_mod():
+    """termhost/autostart.py (start the host, its small API client), None without termhost/."""
+    if not _TERMHOST:
+        p = ROOT / "termhost" / "autostart.py"
+        mod = None
+        if p.exists():
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("termhost_autostart", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        _TERMHOST.append(mod)
+    return _TERMHOST[0]
+
+
 def termhost():
     """Starts the terminal session host (termhost/autostart.py) if it does not answer; None without termhost/."""
-    p = ROOT / "termhost" / "autostart.py"
-    if not p.exists():
-        return None
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("termhost_autostart", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.ensure()
+    mod = termhost_mod()
+    return mod.ensure() if mod else None
 
 
 def start():

@@ -8,8 +8,8 @@
 разрешения, вопросы, слэш-команды, Esc, Shift+Tab, сабагенты, `/login`. Поэтому в браузер отдаётся **настоящий** `claude`
 (не переписанный UI): он работает в скрытом ConPTY, а браузер рисует его экран через xterm.js.
 
-Фаза 1 (эта): отдельный процесс-хост сессий + самостоятельная страница `http://127.0.0.1:8791/`. Фаза 2: вкладка
-терминала в консоли Elitra через `panel.fetch` (API для неё уже есть, см. «Фаза 2»).
+Фаза 1: отдельный процесс-хост сессий + самостоятельная страница `http://127.0.0.1:8791/`. Фаза 2 (сделана): терминал во
+вкладке сессии консоли Elitra через `panel.fetch`, запуски Claude из консоли и бейджа без окон (см. «Фаза 2»).
 
 ## Решения
 
@@ -67,7 +67,10 @@
 | `WS /ws?session=:id[&scrollback=N]` | сервер → `snapshot`, `out {cursor, data}`, `resize`, `state`, `exit`, `error`; клиент → `in {data}`, `keys {keys}`, `resize {cols, rows}`, `snapshot` |
 
 `info` сессии: `id, folder, title, termTitle, mode, resume, pid, state (starting|busy|idle|waiting|dead), waitingFor,
-claudeSessionId, claudeName, created, exitCode, exitedAt, lost, cols, rows, cursor`.
+startPrompt, claudeSessionId, claudeName, created, exitCode, exitedAt, lost, cols, rows, cursor`. `startPrompt` (фаза 2):
+`channels` | `trust` | `null` — пока сессии нет в реестре, хост раз в секунду смотрит на видимый экран и называет вопрос при
+старте, который ждёт Enter (предупреждение development channels, «доверять папке?»); смена — изменение списка (`rev`). Сам
+хост на вопрос никогда не отвечает.
 
 Список сессий хоста сохраняется в `data/termhost/sessions.json` (`ELITRA_TERMHOST_STATE`).
 
@@ -119,7 +122,38 @@ Shift+Enter = новая строка в промпте, кнопки Esc / Shif
 - **Дочерние процессы** (MCP-серверы claude): закрытие псевдоконсоли шлёт CTRL_CLOSE_EVENT всей консоли; процессы,
   которые от неё отвязались, могут пережить сессию — так же, как при закрытии окна терминала.
 
-## Фаза 2: консоль Elitra (план)
+## Фаза 2: консоль Elitra (сделано)
+
+- **Терминал в консоли** (`ui/Term.jsx`, транспорт `browser/term.js`): xterm.js 6 + addon-fit в бандле консоли
+  (`@xterm/xterm`, `@xterm/addon-fit` в корневом `package.json`; CSS xterm'а импортируется текстом `with { type: 'text' }` и
+  вместе со своими стилями ставится в документ консоли отдельной constructable-таблицей). Через `ctx.termFetch` = `panel.fetch`
+  на `127.0.0.1:<порт хоста>` (порт сообщает сервер). Long-poll `output?cursor&wait=8`, снимок при подключении (`cursor=-1`) и
+  при `reset`; ввод — один POST за раз, набранное в это время уходит следующим; SGR-движения мыши схлопываются; resize —
+  только последний. Скрытая вкладка браузера отключается (лимит 6 соединений на хост) и при показе подключается снимком — старый
+  вывод с запросами терминала не проигрывается. Размер pty задаёт тот, кто печатает: fit при подключении, фокусе и смене
+  размера коробки, пока у страницы фокус; чужой resize — догоняем.
+- **Список и состояние** идут обычным опросом консоли: `server.py` держит long-poll `GET /api/sessions?rev&wait=25` к хосту
+  (`term_follow`) и отдаёт в `/api/console` и `/api/origins` `terms` (с `origin`) и `termhost {ok, error, port}`; строка origin,
+  которую ведёт хост, получает `term`. Связь origin ↔ сессия: pid claude (`claude_pid` из hello = pid из реестра = pid сессии
+  хоста), иначе Claude session id (завершённая сессия — только к не живому origin).
+- **Вкладки**: origin под хостом — ОДНА вкладка, в ней терминал («>_») или чат («чат»; клик по активной вкладке переключает,
+  выбор общий для всех вкладок браузера: prefs `tchat`); сессия хоста без origin (ещё отвечает на вопрос при старте, или
+  завершилась ≤ 30 мин назад, или потеряна) — своя вкладка (prefs `term`); получив origin, она переезжает в его вкладку.
+  Состояние — точка на вкладке; **waiting** (разрешение, вопрос, вопрос при старте) — оранжевая вкладка, полоса терминала и
+  «ждёт тебя: …» рядом с ✳ во всех вкладках браузера (клик — открыть терминал); терминал забирает клавиатуру, если фокус не в
+  чужом поле страницы. Полоса: Esc / ⇧Tab / ^C, «Чат», ■ (дважды) = kill; у завершённой — «Продолжить» (`--resume <Claude id>`,
+  иначе `--continue`) и «Убрать»; «агенты n/m» — сабагенты (только чтение, раз в 4 с).
+- **Новая сессия**: значок «>_» рядом с 🔗/🔔 — папка (`/api/folders` или путь) → «Новая» / `--continue` / `--resume`
+  (`/api/resumable`).
+- **Запуски без окон**: «+» (новый проект, `POST /api/projects/add`), «▸ Claude» бейджа (op `launch` моста) и MCP
+  `terminal_new` создают сессию хоста (`termhost/autostart.py launch()`; хост не отвечает — сначала `ensure()`). Хост недоступен —
+  ошибка с причиной и `can_window`: консоль / бейдж предлагают явное «Открыть в окне терминала» (`/api/projects/launch {window}`,
+  op `launch {window}`), сами окно не открывают. Сервер на тестовом порту без `ELITRA_TERMHOST_PORT` живой хост не трогает.
+- Тесты: `tests/test_console_terminal.py` (тестовый хост + поддельный claude с вопросом при старте, копия сервера, headless
+  Chromium с настоящим userscript), `tests/test_term_conn.mjs`, `termhost/test/session.test.mjs` (startPrompt), `npm run smoke`
+  (настоящий claude: startPrompt `channels`).
+
+### Исходный план
 
 - Консоль ходит в хост через `panel.fetch` userscript'а: только GET/POST, заголовок `X-Claude-Page-Script` добавляется сам,
   **таймаут 10 с** → long-poll `output` с `wait ≤ 8`, список сессий — `rev` + `wait ≤ 8`. WebSocket из консоли недоступен

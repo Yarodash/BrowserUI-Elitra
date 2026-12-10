@@ -25,6 +25,24 @@ const DEAD_KEPT = 30;
  */
 const EXTRA_MODES = new Set([25, 1006, 1007, 1015, 1016, 2031]);
 
+/**
+ * The questions Claude Code asks on the screen before it registers (so the registry knows nothing yet: state `starting`): the
+ * development-channels warning (every start with the channel flag) and the «trust this folder» dialog (a new folder). Both wait for
+ * Enter, which the host never sends itself: the console shows them as «waiting for you». Matched on the visible screen text; a
+ * reworded prompt just stays `starting`.
+ */
+export const START_PROMPTS = [
+  ['trust', /trust (the files in )?this folder|do you trust/i],
+  ['channels', /development channels/i],
+];
+
+/** Which start prompt a screen shows (its visible lines), or null. */
+export function startPromptOf(lines) {
+  const text = lines.join('\n');
+  for (const [name, re] of START_PROMPTS) if (re.test(text)) return name;
+  return null;
+}
+
 export class HttpError extends Error {
   constructor(code, message) {
     super(message);
@@ -75,6 +93,7 @@ export class Session extends EventEmitter {
     this.exitCode = null;
     this.exitedAt = o.exitedAt || null;
     this.termTitle = '';
+    this.startPrompt = null; // 'channels' | 'trust': a start question waits for Enter (see START_PROMPTS); set by the manager's tick
     this.claude = o.claude || null; // {sessionId, status, waitingFor, name, updatedAt} from the registry
     this.claudeIds = o.claudeIds || (this.claude ? [this.claude.sessionId] : []); // every sessionId this pid had (/clear starts a new one)
     this.log = new OutputLog(o.logLimit);
@@ -163,6 +182,14 @@ export class Session extends EventEmitter {
     const cursor = this.log.append(data);
     this.term.write(data);
     this.emit('data', data, cursor);
+  }
+
+  /** The visible screen as text lines (what a person sees in the terminal now). */
+  screenLines() {
+    const b = this.term.buffer.active;
+    const lines = [];
+    for (let i = 0; i < this.term.rows; i++) lines.push(b.getLine(b.viewportY + i)?.translateToString(true) ?? '');
+    return lines;
   }
 
   /** dead | starting (no registry entry yet) | busy | waiting | idle (the registry's word for this claude): the pty first. */
@@ -278,6 +305,7 @@ export class Session extends EventEmitter {
       pid: this.pid,
       state: this.state,
       waitingFor: this.alive ? this.claude?.waitingFor ?? null : null,
+      startPrompt: this.alive && !this.claude ? this.startPrompt : null,
       claudeSessionId: this.claude?.sessionId ?? null,
       claudeName: this.claude?.name ?? null,
       created: this.created,
@@ -438,6 +466,11 @@ export class SessionManager extends EventEmitter {
       let idsChanged = false;
       for (const s of this.sessions.values()) {
         if (!s.alive || !s.pid) continue;
+        const prompt = s.claude ? null : startPromptOf(s.screenLines()); // a start question waits for Enter (not registered yet)
+        if (prompt !== s.startPrompt) {
+          s.startPrompt = prompt;
+          changed = true;
+        }
         const e = byPid.get(s.pid);
         const next = e ? { sessionId: e.sessionId, status: e.status, waitingFor: e.waitingFor, name: e.name, updatedAt: e.updatedAt } : null;
         const prev = s.claude;

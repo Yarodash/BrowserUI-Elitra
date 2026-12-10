@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.26
+// @version      3.27
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -2746,28 +2746,37 @@ ${defs}
   }
 
   // ------------------------------------------------------------------------------------------ «▸ Claude»
-  // Folders are bound in the bridge (automation/launchers.json); the bridge opens a console there with
-  // `claude --continue "<check tab ...>"`. Only the tab id goes along; Claude reads the tab through the bridge.
+  // Folders are bound in the bridge (automation/launchers.json); the bridge starts `claude --continue "<check tab ...>"`
+  // there as a session of the terminal host (termhost: a hidden terminal the Elitra console shows, no window). Only the tab
+  // id goes along; Claude reads the tab through the bridge. The host unavailable: the note says why and offers «открыть в
+  // окне терминала», never taken by itself.
   const cmdApi = async (body) => {
     const r = await api('POST', '/cmd', body, 15000);
     return r ? (json(r) || { ok: false, error: 'bad answer' }) : { ok: false, error: 'мост выключен' };
   };
   const lastLauncher = () => GM_getValue('cbLauncher', null);
-  function flash(text) {
-    S.note = text; render();
-    clearTimeout(S.noteTimer); S.noteTimer = setTimeout(() => { S.note = ''; render(); }, 7000);
+  function flash(text, action) {  // action {label, tip, fn}: a button next to the note (kept longer)
+    S.note = text; S.noteAction = action || null; render();
+    clearTimeout(S.noteTimer); S.noteTimer = setTimeout(() => { S.note = ''; S.noteAction = null; render(); }, action ? 30000 : 7000);
   }
-  async function launch(item) {
+  async function launch(item, inWindow = false) {
     closeMenu();
     if (!S.shared) await toggleShare();
     await flush();
-    flash('открываю Claude…');
-    const r = await cmdApi({ op: 'launch', id: item.id, tab: S.tab });
+    flash(inWindow ? 'открываю окно терминала…' : 'запускаю Claude…');
+    const r = await cmdApi({ op: 'launch', id: item.id, tab: S.tab, window: inWindow });
     if (r.ok) {
-      GM_setValue('cbLauncher', { id: item.id, label: item.label }); flash('Claude открыт: ' + item.label + (r.continue ? ' (--continue)' : ''));
+      GM_setValue('cbLauncher', { id: item.id, label: item.label });
+      flash('Claude запущен: ' + item.label + (r.continue ? ' (--continue)' : '') + (r.window ? ', в окне терминала' : ', в консоли Elitra'));
+      // the console (a page script of this page) opens the new terminal session: Claude's start questions wait for Enter there
+      if (r.term && r.term.id) document.dispatchEvent(new CustomEvent('cb-term-open', { detail: JSON.stringify({ id: r.term.id }) }));
       // the new Claude works with this tab: a session it was bound to (the only one allowed here) lets it go
       if (S.bind) { const prev = S.bind; await saveBind(null); releaseTab(prev, 'её отдали новому Claude: ▸ Claude'); }
-    } else { flash('не вышло: ' + clip(r.error, 80)); if (/no launcher/.test(r.error || '')) { GM_setValue('cbLauncher', null); openMenu(); } }
+    } else {
+      const win = r.can_window && !inWindow ? { label: 'открыть в окне терминала', tip: 'Запустить Claude в отдельном окне Windows Terminal, без консоли Elitra', fn: () => launch(item, true) } : null;
+      flash('не вышло: ' + clip(r.error, 120), win);
+      if (/no launcher/.test(r.error || '')) { GM_setValue('cbLauncher', null); openMenu(); }
+    }
   }
   function quickLaunch(e) {
     if (e && e.isTrusted === false) return;
@@ -3436,6 +3445,13 @@ ${defs}
       return b;
     };
     const note = S.note ? el('span', 'background:#24292f;color:#fff;padding:1px 5px;border-radius:4px;', S.note) : null;
+    const noteAct = S.note && S.noteAction;  // e.g. «открыть в окне терминала» after a failed «▸ Claude»
+    if (note && noteAct) {
+      const a = el('button', 'margin-left:6px;font:inherit;color:#fff;background:#57606a;border:1px solid rgba(255,255,255,.5);border-radius:4px;padding:0 5px;cursor:pointer;', noteAct.label);
+      a.title = noteAct.tip || '';
+      a.addEventListener('click', (ev) => { ev.stopPropagation(); if (ev.isTrusted) noteAct.fn(); });
+      note.appendChild(a);
+    }
     const state = `${TEXTS[S.status] || S.status}${S.extra ? ' · ' + S.extra : ''}`;
     const copyId = (ev) => {
       ev.stopPropagation();
@@ -3469,6 +3485,7 @@ ${defs}
         if (up) { up.style.cssText = ''; up.className = 'cbd-btn update'; row.appendChild(up); }
       }
       if (S.note) row.appendChild(dEl('span', 'cbd-note', S.note));
+      if (noteAct) row.appendChild(dBtn('', noteAct.label, noteAct.tip, noteAct.fn));
       sBox.appendChild(row);
       sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => dockGroup(s)));
     }

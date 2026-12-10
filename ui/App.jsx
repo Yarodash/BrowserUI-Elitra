@@ -6,6 +6,7 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { DrawOverlay } from './Draw.jsx';
+import { TermMark, TermNew, TermView, TermWait, ensureTermSheet, termKey, termText } from './Term.jsx';
 
 let DOC = document;  // the document the console lives in: the page, or the Picture-in-Picture window
 
@@ -1313,6 +1314,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
   return createPortal(
     <div className="ec ec-dotsroot">
       <div ref={clusterRef} className={'ec-cluster' + (near || open ? ' ec-near' : '')}>
+        <TermWait s={s} store={store} />
         {s.recLive ? <button className="ec-rec" onClick={() => store.setAutoRec(false)} title="Идёт автозапись голоса. Клик: выключить" aria-label="Автозапись голоса: слушаю. Выключить">слушаю</button>
           : (s.recNote ? <span className="ec-rec err" role="status">{s.recNote}</span> : null)}
         {store.setShown && !store.poppedOut && s.connected ? (
@@ -1723,6 +1725,7 @@ function ContextMenuHost({ s, store }) {
     const inside = (t) => !!(elRef.current && elRef.current.contains(t));
     const onContext = (e) => {
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
+      if (e.target && e.target.closest && e.target.closest('.ec-term-box')) return;  // a terminal: the browser's menu (copy / paste)
       if (!store.getState().connected) return;  // writing to Claude works from every tab, bound or not (the binding is only about the tab's events)
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
       if (cur.current) {
@@ -1763,6 +1766,9 @@ function ContextMenuHost({ s, store }) {
 // The console's own picker: one tab per connected Claude session, labelled with its folder name in full (title and path on hover) (origins: the main one, live / chat-ready ones) and per
 // registered project; a click switches the console like the old ⋮ list did. Unread dot: the session's transcript changed
 // after it was last shown here (origins only; per browser, localStorage elitra-seen). «+» adds a project (/api/projects/add).
+// Terminal sessions (termhost, ui/Term.jsx): an origin run by the host is ONE tab with its terminal and its chat («>_» / «чат»:
+// what it shows, a click on the active tab switches); a host session without an origin (it is still asking its start questions,
+// or it ended) has a tab of its own. A session that needs Yarik (waiting: permission prompt, question, start question) is orange.
 const normPath = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const baseName = (x) => String(x || '').split(/[\\/]/).filter(Boolean).pop() || String(x || '');
 const SEEN = 'elitra-seen';
@@ -1779,24 +1785,41 @@ function agentHue(id) {
 
 function sessionTabs(s) {
   const tabs = [];
+  const terms = s.terms || [];
+  // a host session shown in a tab of its own (no origin yet): then no other tab is the active one
+  const viewT = s.termView ? terms.find((x) => x.id === s.termView) || { id: s.termView, state: 'starting', folder: '', title: '' } : null;
+  const ownTab = !!viewT && !viewT.origin;
   const hasDefault = s.origins.some((o) => o.default);
   const liveCwd = new Set(s.origins.filter((o) => !o.default && (o.live || o.chat)).map((o) => normPath(o.cwd)));
   for (const o of s.origins) {
-    const on = o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id;
-    if (!(o.default || o.live || o.chat || on)) continue;  // sessions that ended stay out unless this console still shows one
+    const on = !ownTab && (o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id);
+    if (!(o.default || o.live || o.chat || on || o.term)) continue;  // sessions that ended stay out unless this console still shows one (or the host still has its terminal)
     const base = o.folder || baseName(o.cwd) || o.id.slice(0, 8);
+    const term = o.term ? terms.find((x) => x.id === o.term.id) || o.term : null;
     tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), base, own: o.label || '', label: o.label || base, act: o.last_activity || 0,
-      hue: Number.isInteger(o.hue) ? o.hue : agentHue(o.id),
+      hue: Number.isInteger(o.hue) ? o.hue : agentHue(o.id), term,
       tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена')
-        + (o.task ? '\nзадача: ' + o.task : '') });
+        + (o.task ? '\nзадача: ' + o.task : '') + (term ? '\nтерминал в консоли: ' + termText(term) : '') });
   }
   for (const p of s.projects) {
     if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
-    const on = !s.origin && s.proj === p.id;
+    const on = !ownTab && !s.origin && s.proj === p.id;
     if (!on && liveCwd.has(normPath(p.path))) continue;  // its session is already a tab of its own
     const base = baseName(p.path) || p.name;
     tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, base, own: p.label || '', label: p.label || base, act: 0,
       tip: 'проект ' + p.name + '\n' + p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…') });
+  }
+  const now = Date.now();
+  for (const t of terms) {  // host sessions without an origin: running ones, lost ones (to continue) and the ones that ended lately
+    if (t.origin) continue;
+    const on = ownTab && viewT.id === t.id;
+    if (!(on || t.state !== 'dead' || t.lost || (t.exitedAt && now - t.exitedAt < 30 * 60000))) continue;
+    const base = baseName(t.folder) || t.id;
+    tabs.push({ key: 't:' + t.id, kind: 'term', id: t.id, on, live: t.state !== 'dead', base, own: '', label: t.title || base, act: 0, term: t,
+      tip: 'терминал в консоли: ' + termText(t) + '\n' + (t.folder || '') + (t.claudeSessionId ? '\nclaude ' + t.claudeSessionId : '') });
+  }
+  if (ownTab && !terms.some((x) => x.id === viewT.id)) {  // just started: the list has not caught up yet
+    tabs.push({ key: 't:' + viewT.id, kind: 'term', id: viewT.id, on: true, live: true, base: viewT.id, own: '', label: 'запускается…', act: 0, term: viewT, tip: 'терминал в консоли: запускается' });
   }
   const seenLabel = {};  // two sessions in one folder: the folder stays whole, the second one gets « ·2»
   for (const t of tabs) {
@@ -1857,8 +1880,11 @@ function SessionTabs({ s, store }) {
     if (el.offsetLeft < row.scrollLeft) row.scrollLeft = el.offsetLeft - 4;
     else if (el.offsetLeft + el.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = el.offsetLeft + el.offsetWidth - row.clientWidth + 4;
   }, [cur && cur.key]);
+  // a session run by the host: the active tab's click switches terminal / chat
+  const termShown = (t) => !!t.term && !(s.termChat || []).includes(t.term.id);
   const pick = (t) => {
-    if (t.on) return;
+    if (t.kind === 'term') { store.setTermView(t.id); return; }
+    if (t.on) { if (t.term) store.setTermChat(t.term.id, termShown(t)); return; }
     if (t.kind === 'project') store.switchProject(t.id);
     else if (t.def) { if (s.proj !== 'elitra') store.switchProject('elitra'); else store.switchOrigin(''); }
     else store.switchOrigin(t.id);
@@ -1890,11 +1916,16 @@ function SessionTabs({ s, store }) {
               </div>
             );
           }
+          const wait = !!t.term && termKey(t.term) === 'waiting';
+          const mode = t.term && t.kind === 'origin' ? (termShown(t) ? '>_' : 'чат') : '';
           return (
-            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')} data-tab={t.key}
-              title={t.tip + (unread ? '\nесть новое' : '') + '\nдвойной щелчок или F2 — переименовать'} onClick={() => pick(t)}
-              onDoubleClick={() => startEdit(t)} onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); startEdit(t); } }}>
+            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off') + (wait ? ' ec-stab-wait' : '')} data-tab={t.key}
+              title={t.tip + (unread ? '\nесть новое' : '') + (mode ? '\nсейчас: ' + (mode === 'чат' ? 'чат' : 'терминал') + (t.on ? ' (клик — переключить)' : '') : '')
+                + (t.kind === 'term' ? '' : '\nдвойной щелчок или F2 — переименовать')} onClick={() => pick(t)}
+              onDoubleClick={() => { if (t.kind !== 'term') startEdit(t); }} onKeyDown={(e) => { if (e.key === 'F2' && t.kind !== 'term') { e.preventDefault(); startEdit(t); } }}>
               <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
+              {t.term ? <TermMark t={t.term} /> : null}
+              {mode ? <span className="ec-tmode" aria-hidden="true" onClick={(e) => { if (!t.on) return; e.stopPropagation(); store.setTermChat(t.term.id, mode === '>_'); }}>{mode}</span> : null}
               {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
             </button>
@@ -1903,6 +1934,7 @@ function SessionTabs({ s, store }) {
         <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
+      <TermNew s={s} store={store} />
       {hasTab ? <TabBind s={s} store={store} /> : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
     </div>
@@ -2003,6 +2035,7 @@ function ProjectAdd({ s, store, onClose }) {
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [win, setWin] = useState(null);  // the project whose Claude did not start in the console: «open in a terminal window» is offered
   const cur = !s.origin ? s.projects.find((p) => p.id === s.proj) : null;
   const msgOf = (e) => clip(String((e && e.message) || e), 90);
   const pick = async () => {
@@ -2018,9 +2051,23 @@ function ProjectAdd({ s, store, onClose }) {
     if (!pth) return;
     setBusy(true); setMsg('… добавляю');
     try {
-      await store.addProject(pth, name.trim());
+      const r = await store.addProject(pth, name.trim());
+      if (r.ok === false) {  // registered, but Claude did not start in the console (the host of terminal sessions is unavailable)
+        setMsg('✗ проект добавлен, но Claude не запустился: ' + clip(String(r.error || ''), 160));
+        setWin(r.can_window ? r.project : null);
+        setBusy(false);
+        return;
+      }
       onClose();
     } catch (e) { setMsg('✗ не добавлено: ' + msgOf(e)); setBusy(false); }
+  };
+  const inWindow = async () => {
+    setBusy(true); setMsg('… открываю окно терминала');
+    try {
+      const r = await store.launchProject(win.id, true);
+      if (r.ok === false) throw new Error(r.error || 'не вышло');
+      onClose();
+    } catch (e) { setMsg('✗ ' + msgOf(e)); setBusy(false); }
   };
   const keys = (e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } };
   return (
@@ -2034,6 +2081,7 @@ function ProjectAdd({ s, store, onClose }) {
       </div>
       {cur && cur.id !== 'elitra' ? <button className="ec-pop-del" onClick={() => store.removeProject(cur.id).then(onClose, (e) => setMsg('✗ ' + msgOf(e)))}>{'Убрать проект «' + cur.name + '»'}</button> : null}
       {msg ? <div className="ec-pop-msg" role="status">{msg}</div> : null}
+      {win ? <button disabled={busy} title="Запустить Claude в отдельном окне Windows Terminal (не в консоли)" onClick={inWindow}>Открыть в окне терминала</button> : null}
     </div>
   );
 }
@@ -2065,7 +2113,9 @@ export default function App({ store }) {
   useEffect(() => { if (fullPref !== null && !store.poppedOut) setFullState(fullPref); }, [fullPref, store]);  // another tab switched it
   useEffect(() => {  // Escape leaves the full-window mode (unless a menu, the ⋮ panel or the picture viewer is open)
     if (!isFull) return undefined;
-    const k = (e) => { if (e.key === 'Escape' && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden]), .ec-stab-in')) { setFull(false); setPeek(false); } };
+    const k = (e) => {  // (Esc typed into a terminal is Claude's)
+      if (e.key === 'Escape' && !(e.target && e.target.closest && e.target.closest('.ec-term')) && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden]), .ec-stab-in')) { setFull(false); setPeek(false); }
+    };
     DOC.addEventListener('keydown', k, true);
     return () => DOC.removeEventListener('keydown', k, true);
   }, [isFull, setFull]);
@@ -2146,6 +2196,10 @@ export default function App({ store }) {
   const compact = size === 'S';
   const qn = (s.ui.questions || []).filter((q) => !s.answered[q.id]).length;
   const bound = boundInfo(s);  // the one visible difference between tabs: a line in the bound session's colour
+  useEffect(() => { ensureTermSheet(DOC); });  // xterm's CSS + the terminal looks (ui/Term.jsx); again if a page reset its sheets
+  // the active tab shows a terminal: a host session in its own tab, or an origin run by the host whose tab is not on «чат»
+  const curTab = sessionTabs(s).find((t) => t.on);
+  const termTab = curTab && curTab.term && (curTab.kind === 'term' || !(s.termChat || []).includes(curTab.term.id)) ? curTab : null;
   return (
     <div ref={rootRef} data-size={size}
       className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '') + (bound ? ' ec-bound' : '')}
@@ -2161,8 +2215,13 @@ export default function App({ store }) {
       <div className="ec-main">
         {chat ? (
           <AgentPane s={s} store={store} agent={chatAgent} height={height} agentKey={chat} name={names.current[chat] || chat} onBack={() => setChat('')} />
-        ) : (
-          <div className="ec-pane">
+        ) : null}
+        {!chat && termTab ? (
+          <TermView key={termTab.term.id} store={store} s={s} id={termTab.term.id} t={(s.terms || []).find((x) => x.id === termTab.term.id) || null}
+            onChat={termTab.kind === 'origin' ? () => store.setTermChat(termTab.term.id, true) : null} />
+        ) : null}
+        {chat ? null : (
+          <div className="ec-pane" hidden={!!termTab}>
             <Feed entries={consoleEntries} session={s.session} seq={s.sendSeq + '/' + qn + '/' + s.bump} height={height} limit={compact ? 6 : 0} store={store} onQuoteNo={quote}
               tail={<Questions s={s} store={store} />} />
             <Composer store={store} text={text} setText={setText} onSend={store.send} onDraw={() => setDraw(true)}

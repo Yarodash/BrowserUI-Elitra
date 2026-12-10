@@ -43,7 +43,7 @@ the exact line).
 `screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
 Your page ops show in the tab as your own coloured cursor with your folder name (automatic: nothing to do for it).
 `hover` to show Yarik an element on the page (with `note`) or open hover menus, without clicking.
-`bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude opens there with --continue).
+`bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude starts there with --continue, in the console's terminal).
 Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
 badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
 on every load); a script may declare its own (buttons, toggles, sliders, selects, text, statuses, free slots), like
@@ -66,6 +66,9 @@ message from the user and answer in plain text (the console shows the transcript
 
 `project_*`, `task_*` and `pin_*` register projects, control a session's background tasks and the console's pinned links
 (same as the browser ⋮ menu and Explorer Panels, see docs/PARITY.md); `tab_list` / `tab_rename` name the console's session tabs.
+`terminal_list` / `terminal_new` / `terminal_kill`: Claude Code sessions in the console's own terminals (termhost, no terminal
+windows; Yarik sees each as a session tab). A new one stops at its start question (development channels / folder trust) until
+Yarik presses Enter there (state `waiting`, `startPrompt`): never press it for him.
 Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
 http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and
 `-I tests/test_one_channel.py` in D:/BrowserUI-Elitra. Never kill processes by name or take ports 8790/8766."""
@@ -345,7 +348,8 @@ async def launchers() -> str:
 @mcp.tool()
 async def bind_folder(folder: str = "", label: str = "") -> str:
     """Bind a project folder to the badge's «▸ Claude» button: pressing it (or Alt+Shift+C) shares the tab and
-    opens `claude --continue "чекни вкладку ..."` in that folder. Default folder: this Claude session's folder."""
+    starts `claude --continue "чекни вкладку ..."` in that folder as a terminal session of the console (no window).
+    Default folder: this Claude session's folder."""
     return await run({"op": "bind", "folder": folder or os.getcwd(), "label": label})
 
 
@@ -420,7 +424,8 @@ async def project_list() -> str:
 
 @mcp.tool()
 async def project_add(path: str, name: str = "", dry_run: bool = False) -> str:
-    """Register a folder as a project and open a Claude session there (dry_run: register only, no session)."""
+    """Register a folder as a project and start a Claude session there, in the console's own terminal (termhost, no
+    window; dry_run: register only, no session). The host unavailable: ok false + error (the project stays registered)."""
     return await api("POST", "/api/projects/add", {"path": path, **({"name": name} if name else {}), **({"dry_run": True} if dry_run else {})})
 
 
@@ -428,6 +433,58 @@ async def project_add(path: str, name: str = "", dry_run: bool = False) -> str:
 async def project_remove(id: str) -> str:
     """Unregister a project by id (the elitra project cannot be removed)."""
     return await api("POST", "/api/projects/remove", {"id": id})
+
+
+# ---- terminal sessions: Claude Code in the hidden terminals of the termhost (127.0.0.1:8791), shown by the console (docs/PARITY.md)
+
+def _term(method, path, body=None, timeout=15.0):
+    mod = bb.termhost_mod()
+    if not mod:
+        return {"ok": False, "error": "no termhost/ next to the bridge"}
+    code, r = mod.call(method, path, body, timeout=timeout)
+    if not code:
+        return {"ok": False, "error": f"the terminal host (127.0.0.1:{mod.port()}) does not answer: {r.get('error')}"}
+    return r
+
+
+TERM_FIELDS = ("id", "folder", "title", "state", "waitingFor", "startPrompt", "claudeSessionId", "lost", "exitCode", "mode", "created")
+
+
+@mcp.tool()
+async def terminal_list() -> str:
+    """Claude Code sessions in the Elitra console's own terminals (termhost: no terminal windows): id, folder, title, state
+    (starting | busy | idle | waiting = needs Yarik: a permission prompt, a question | dead), waitingFor, startPrompt
+    (channels | trust: a start question waiting for Yarik's Enter), claudeSessionId, lost (it ended with the previous host:
+    terminal_new(mode="resume") continues it)."""
+    r = await anyio.to_thread.run_sync(_term, "GET", "/api/sessions")
+    if isinstance(r.get("sessions"), list):
+        r = {"ok": True, "sessions": [{k: s.get(k) for k in TERM_FIELDS} for s in r["sessions"]]}
+    return json.dumps(r, ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def terminal_new(folder: str, mode: str = "new", resume: str = "", prompt: str = "", title: str = "") -> str:
+    """Start Claude Code in `folder` as a terminal session of the console (no window; Yarik sees it as a session tab with
+    the Elitra channel). mode: new | continue | resume (resume = a Claude session id, e.g. claudeSessionId from
+    terminal_list). prompt: its first message (optional). It stops at its start question until Yarik presses Enter."""
+    if resume and mode == "new":
+        mode = "resume"
+    if mode not in ("new", "continue", "resume"):
+        return json.dumps({"ok": False, "error": "mode must be new | continue | resume"})
+    mod = bb.termhost_mod()
+    if not mod:
+        return json.dumps({"ok": False, "error": "no termhost/ next to the bridge"})
+    r = await anyio.to_thread.run_sync(lambda: mod.launch(folder, mode=mode, prompt=prompt, title=title, resume=resume or None))
+    if r.get("ok"):
+        r = {"ok": True, "session": {k: r["session"].get(k) for k in TERM_FIELDS}}
+    return json.dumps(r, ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def terminal_kill(id: str, remove: bool = False) -> str:
+    """End a terminal session (id from terminal_list); remove=True drops an ended one from the list instead."""
+    r = await anyio.to_thread.run_sync(_term, "POST", f"/api/sessions/{urllib.parse.quote(id)}/{'remove' if remove else 'kill'}", {})
+    return json.dumps(r, ensure_ascii=False, indent=1)
 
 
 @mcp.tool()

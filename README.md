@@ -38,10 +38,18 @@ Claude Code прямо в браузере, одной системой: **ко�
 - Один раз: `cd termhost && npm install` (node-pty 1.1.0 ставится готовыми бинарниками, сборка не нужна).
 - Запуск: сам — `server.py` при старте и `elitra_bridge.py start` вызывают `termhost/autostart.py` (если хост не отвечает);
   вручную — `node termhost/host.mjs`. `ELITRA_NO_TERMHOST=1` — не запускать. Лог: `data/logs/termhost.log`.
+- В консоли Elitra (фаза 2): каждая сессия хоста — вкладка сессии с состоянием (работает / ждёт ввода / **ждёт тебя** — оранжевая,
+  плюс «ждёт тебя: …» у ✳ в каждой вкладке браузера), терминал прямо во вкладке (xterm.js через `panel.fetch`), у сессии с
+  origin Elitra одна вкладка с переключателем «>_» / «чат». Новая сессия — значок «>_» рядом с 🔗: папка → новая / `--continue` /
+  `--resume`. Вопросы при старте (development channels, «доверять папке?») ждут твоего Enter в терминале: сами не нажимаются.
+  «+» (новый проект) и «▸ Claude» на бейдже запускают Claude тоже здесь, без окна; если хост недоступен — причина и явная
+  кнопка «Открыть в окне терминала». MCP: `terminal_list` / `terminal_new` / `terminal_kill`; CLI: `tools/elitra_api.py term …`.
 - Страница: http://127.0.0.1:8791/ — список сессий с состоянием, «＋ Новая сессия» (папка проекта / привязанная / любая,
   новая / `--continue` / `--resume`, флаг канала Elitra), терминал, сабагенты.
 - Тесты: `cd termhost && npm test`; один запуск настоящего claude: `npm run smoke`; автозапуск: `-I tests/test_termhost_autostart.py`.
-- Дизайн, API и план фазы 2 (вкладка в консоли через `panel.fetch`): [docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md](docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md).
+- Дизайн, API, фаза 2 (терминал в консоли через `panel.fetch`): [docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md](docs/superpowers/specs/2026-12-10-browser-terminal-sessions-design.md).
+- Тесты фазы 2: `python -I tests/test_console_terminal.py` (консоль + тестовый хост с поддельным claude, headless Chromium),
+  `node --test tests/test_term_conn.mjs` (транспорт).
 
 ## Скриншоты вкладок
 MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screenshot --tab <id>`: PNG расшаренной вкладки,
@@ -57,7 +65,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
 
 ## Тесты
-`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `python -I tests/test_console_shared.py` (одна консоль на все вкладки + привязка вкладки, headless Chromium); `-I tests/test_user_events.py` («События в консоль», также по вкладке); `cd termhost && npm test` + `-I tests/test_termhost_autostart.py` (терминалы); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `python -I tests/test_console_shared.py` (одна консоль на все вкладки + привязка вкладки, headless Chromium); `-I tests/test_user_events.py` («События в консоль», также по вкладке); `cd termhost && npm test` + `-I tests/test_termhost_autostart.py` + `-I tests/test_console_terminal.py` + `node --test tests/test_term_conn.mjs` (терминалы); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
 
 ## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),

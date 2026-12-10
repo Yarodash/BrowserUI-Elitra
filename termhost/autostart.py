@@ -9,6 +9,9 @@ server.py leaves the browser's Claude sessions alone; it is never stopped from h
 Skips (nothing started) when ELITRA_NO_TERMHOST is set, when termhost/node_modules is missing (run `npm install` in
 termhost/ once), when node is not on PATH, and for a server on another port than 8790 (tests, a second copy) unless
 ELITRA_TERMHOST_PORT names the host's port. Log: data/logs/termhost.log (ELITRA_TERMHOST_LOG).
+
+call() / launch() are the small API client server.py and the bridge use: every Claude they start (a new project, the badge's
+«▸ Claude») is a session of this host, not a terminal window.
 """
 import json
 import os
@@ -40,11 +43,20 @@ def health(p=None, timeout=1.5):
         return {}
 
 
-def skip_reason():
+def off_reason():
+    """Why this process must not use a host at all (None: it may): ELITRA_NO_TERMHOST, or a server on a test port without
+    ELITRA_TERMHOST_PORT (it must never start a Claude in the live host on 8791)."""
     if os.environ.get("ELITRA_NO_TERMHOST"):
         return "ELITRA_NO_TERMHOST"
     if (os.environ.get("ELITRA_PORT") or "8790") != "8790" and not os.environ.get("ELITRA_TERMHOST_PORT"):
         return "a server on a test port starts no host (set ELITRA_TERMHOST_PORT to have one)"
+    return None
+
+
+def skip_reason():
+    why = off_reason()
+    if why:
+        return why
     if not (HERE / "host.mjs").exists():
         return "no termhost/host.mjs"
     if not (HERE / "node_modules" / "node-pty").exists():
@@ -99,6 +111,49 @@ def ensure(wait=5.0):
         return {"ok": False, "error": f"the host did not answer in {wait:g} s; see {log}"}
     except Exception as e:  # noqa: BLE001 - the server must start even if this fails
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def call(method, path, body=None, timeout=10.0, p=None):
+    """One request to the host's API -> (http code, dict); (0, {"ok": False, "error"}) when nothing answers. POSTs carry
+    X-Claude-Page-Script (the host refuses a POST without it)."""
+    req = urllib.request.Request(f"http://127.0.0.1:{p or port()}{path}", method=method,
+                                 data=json.dumps(body).encode("utf-8") if body is not None else None,
+                                 headers={"Content-Type": "application/json", "X-Claude-Page-Script": "elitra-server"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8") or "{}")
+        except ValueError:
+            return e.code, {"ok": False, "error": f"HTTP {e.code}"}
+    except (OSError, ValueError) as e:
+        return 0, {"ok": False, "error": str(getattr(e, "reason", None) or e)}
+
+
+def launch(folder, mode="new", prompt="", title="", resume=None, cols=120, rows=32):
+    """A new Claude Code session in the host: a hidden terminal the Elitra console shows (no window). Starts the host
+    first when it does not answer. -> {"ok": True, "session": info} | {"ok": False, "error", "can_window"}: can_window
+    = a terminal window might still work (the host is unavailable or could not start claude), offered to the user as an
+    explicit choice, never taken by itself."""
+    body = {"folder": str(folder), "mode": mode, "prompt": prompt or "", "title": (title or "")[:80], "cols": cols, "rows": rows}
+    if resume:
+        body["resume"] = resume
+    why = off_reason()
+    if why:
+        return {"ok": False, "can_window": True, "error": f"хост терминальных сессий выключен: {why}"}
+    if health().get("app") != APP:
+        started = ensure()
+        if not (started.get("running") or started.get("started")):
+            why = started.get("skipped") or started.get("error") or "не отвечает"
+            return {"ok": False, "can_window": True,
+                    "error": f"хост терминальных сессий (termhost, 127.0.0.1:{port()}) недоступен: {why}"}
+    code, r = call("POST", "/api/sessions", body, timeout=15)
+    if code == 200 and r.get("ok"):
+        return {"ok": True, "session": r.get("session") or {}}
+    if code == 0:
+        return {"ok": False, "can_window": True, "error": f"хост терминальных сессий не ответил: {r.get('error')}"}
+    return {"ok": False, "can_window": code != 400, "error": f"хост терминальных сессий: {r.get('error') or 'HTTP ' + str(code)}"}
 
 
 if __name__ == "__main__":

@@ -798,19 +798,55 @@ class ScriptsTest(unittest.TestCase):
         t.stop = True
 
 
+class FakeTermhost:
+    """termhost/autostart.py as launch_claude uses it: records launch() calls, answers `answer`."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def launch(self, folder, **kw):
+        self.calls.append((folder, kw))
+        return self.answer
+
+
 class LauncherTest(unittest.TestCase):
-    """Folders bound to «▸ Claude» (no console is opened: Popen is replaced)."""
+    """Folders bound to «▸ Claude» (no console is opened: Popen is replaced; the terminal host is a fake)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.old = bb.LAUNCHERS, bb.subprocess.Popen
+        self.old = bb.LAUNCHERS, bb.subprocess.Popen, list(bb._TERMHOST)
         bb.LAUNCHERS = pathlib.Path(self.tmp.name) / "launchers.json"
         self.calls = []
         bb.subprocess.Popen = lambda args, **kw: self.calls.append((args, kw))
+        bb._TERMHOST[:] = [FakeTermhost({"ok": False, "can_window": True, "error": "test: no host"})]  # never the live 8791
 
     def tearDown(self):
-        bb.LAUNCHERS, bb.subprocess.Popen = self.old
+        bb.LAUNCHERS, bb.subprocess.Popen = self.old[:2]
+        bb._TERMHOST[:] = self.old[2]
         self.tmp.cleanup()
+
+    def test_launch_is_a_terminal_session(self):
+        """«▸ Claude» starts a session of the terminal host (no window): mode, prompt with the tab, the folder's label; the
+        `launch` event names it. The host unavailable: an error with can_window, and nothing opened by itself."""
+        lid = bb.bind_folder(self.tmp.name, "proj")["launcher"]["id"]
+        th = FakeTermhost({"ok": True, "session": {"id": "abcd1234", "state": "starting"}})
+        bb._TERMHOST[:] = [th]
+        res = bb.launch_claude(lid, "tabc12")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["term"]["id"], "abcd1234")
+        folder, kw = th.calls[-1]
+        self.assertEqual(pathlib.Path(folder), pathlib.Path(self.tmp.name).resolve())
+        self.assertEqual((kw["mode"], kw["title"]), ("new", "proj"))  # a temp folder has no conversation to --continue
+        self.assertIn("watch_tab(tabc12)", kw["prompt"])
+        self.assertEqual(self.calls, [], "no window")
+        with bb.cv:
+            ev = [e for e in bb.events if e.get("type") == "launch"][-1]
+        self.assertEqual(ev.get("term"), "abcd1234")
+        bb._TERMHOST[:] = [FakeTermhost({"ok": False, "can_window": True, "error": "хост недоступен"})]
+        res = bb.launch_claude(lid, "tabc12")
+        self.assertEqual((res["ok"], res["can_window"]), (False, True))
+        self.assertIn("хост недоступен", res["error"])
+        self.assertEqual(self.calls, [], "no silent fallback to a window")
 
     def test_bind_launch_unbind(self):
         self.assertFalse(bb.bind_folder("relative/path")["ok"])
@@ -823,7 +859,7 @@ class LauncherTest(unittest.TestCase):
         self.assertFalse(bb.launch_claude("nope", "tabc")["ok"])
         bb.os.environ.update(NO_COLOR="1", FORCE_COLOR="0", AI_AGENT="x")
         try:
-            res = bb.launch_claude(lid, "tabc12")
+            res = bb.launch_claude(lid, "tabc12", window=True)  # the explicit «open in a terminal window»
         finally:
             for k in ("NO_COLOR", "FORCE_COLOR", "AI_AGENT"):
                 bb.os.environ.pop(k, None)

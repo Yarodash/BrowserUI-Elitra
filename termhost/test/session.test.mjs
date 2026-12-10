@@ -83,6 +83,30 @@ test('input, named keys, resize; the registry gives the claude state (idle, busy
   assert.equal(s.kill(), false);
 });
 
+test('a start question (development channels / folder trust) shows as startPrompt until Enter; the host never answers it', async () => {
+  for (const kind of ['channels', 'trust']) {
+    const m = manager({ env: () => ({ ...scrubEnv(process.env), FAKE_CLAUDE_PROMPT: kind }) });
+    managers.push(m);
+    const s = m.create({ folder: work, cols: 80, rows: 24 });
+    await until(() => text(s).includes('Enter to confirm'), 'the question');
+    const rev = m.rev;
+    await until(async () => (await m.tick(), s.info().startPrompt === kind), `startPrompt ${kind}`);
+    assert.equal(s.state, 'starting', 'not registered while it asks');
+    assert.ok(m.rev > rev, 'a new start question is a list change (long polls wake up)');
+    await new Promise((r) => setTimeout(r, 300));
+    await m.tick();
+    assert.equal(s.info().startPrompt, kind, 'still asking: nothing pressed Enter');
+    s.keys(['enter']);
+    await until(async () => (await m.tick(), s.state === 'idle'), 'registered after Enter');
+    assert.equal(s.info().startPrompt, null);
+    s.write('q');
+  }
+  const { startPromptOf } = await import('../lib/session.mjs');
+  assert.equal(startPromptOf(['', ' WARNING: Loading development channels', '']), 'channels');
+  assert.equal(startPromptOf(['Do you trust the files in this folder?']), 'trust');
+  assert.equal(startPromptOf(['> ', '? for shortcuts']), null);
+});
+
 test('a snapshot rebuilds the same screen in a fresh terminal; output after its cursor continues it (reattach)', async () => {
   const m = manager();
   managers.push(m);
