@@ -64,6 +64,9 @@
 .ec-input:hover:not(:focus), .ecm-input:hover:not(:focus) { border: 0; }
 .ec-input::placeholder, .ecm-input::placeholder, .ec-field::placeholder { color: #9a8566; }
 .ec .ec-btns-col button { padding: 6px 12px; border-radius: 0; }
+/* icon buttons (photo / draw / send): 30px squares, the one-line field is as tall as they are */
+.ec .ec-form, .ec[data-size="S"] .ec-form { --ec-ib: 30px; --ec-ib-lift: 0px; }
+.ec .ec-form .ec-input { min-height: var(--ec-ib); }
 
 /* chips, tasks, persons: little raised panels */
 .ec-chip, .ec-q { border: 0; border-radius: 0; background: #d8c8a8;

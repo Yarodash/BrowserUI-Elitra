@@ -326,7 +326,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec[data-size="S"] .ec-post { padding: 4px 8px 6px; border-radius: 8px; min-width: 0; font-size: 12.5px; }
 .ec[data-size="S"] .ec-ph { margin-bottom: 1px; }
 .ec[data-size="S"] .ec-form { padding: 6px; gap: 6px; flex-wrap: nowrap; }
-.ec[data-size="S"] .ec-form { --ec-ib: 30px; --ec-ib-lift: 1px; }
+.ec[data-size="S"] .ec-form { --ec-ib: 30px; --ec-ib-lift: 2px; }
 .ec[data-size="S"] .ec-input { padding: 6px 8px; min-width: 0; }
 
 /* L: shelf and tasks side by side */

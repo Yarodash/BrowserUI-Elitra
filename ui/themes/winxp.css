@@ -161,6 +161,9 @@
 .ec .ec-btns-col { gap: 5px; }
 .ec .ec-btns-col button { padding: 5px 12px; border-radius: 3px; }
 .ec .ec-btns-col button.ec-primary { padding: 5px 16px 5px 12px; border-radius: 4px 10px 10px 4px; }
+/* icon buttons (photo / draw / send): 30px squares, the one-line field is as tall as they are */
+.ec .ec-form, .ec[data-size="S"] .ec-form { --ec-ib: 30px; --ec-ib-lift: 0px; }
+.ec .ec-form .ec-input { min-height: var(--ec-ib); }
 .ec .ec-thumb, .ecm .ec-thumb { background: #fff; border: 1px solid #7f9db9; border-radius: 0; color: #5a5a5a; }
 .ec .ec-thumb img, .ecm .ec-thumb img { border-radius: 0; }
 .ec .ec-thumb.err, .ecm .ec-thumb.err { color: var(--err); }
