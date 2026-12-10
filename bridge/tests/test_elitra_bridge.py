@@ -489,6 +489,35 @@ class ScriptsTest(unittest.TestCase):
         dup = [n for n, c in collections.Counter(names).items() if c > 1]
         self.assertEqual(dup, [], f"functions declared twice in browser-elitra.user.js: {dup}")
 
+    def test_userscript_action_glow(self):
+        """The action highlight: called by the read / write ops, a pointer-events:none Shadow DOM host under <html>
+        (not in <body>, so text / snapshot never contain it), hidden for screenshots, switchable; the file parses."""
+        import re
+        import subprocess
+        import tempfile
+        path = pathlib.Path(bb.__file__).parent / "browser-elitra.user.js"
+        src = path.read_text(encoding="utf-8")
+        run = src[src.index("  async function run(cmd) {"):]
+        for op in ("snapshot", "text", "fill", "click", "select", "scroll", "eval"):
+            seg = run[run.index(f"case '{op}'"):][:1600]
+            self.assertIn("actionGlow(", seg, f"op {op} does not light the page")
+        glow = src[src.index(" action glow\n"):src.index("  async function run(cmd) {")]
+        self.assertIn("pointer-events:none", glow)
+        self.assertIn("attachShadow", glow)
+        self.assertIn("de.appendChild(glowHost)", glow)
+        self.assertNotIn("document.body.append", glow)
+        self.assertIn("prefers-reduced-motion", glow)
+        self.assertIn("glowHide(true)", run)  # screenshots do not show it
+        self.assertIn("cbGlow", src)
+        ver = re.search(r"@version\s+(\S+)", src).group(1)
+        self.assertTrue(ver)
+        if bb.shutil.which("node"):
+            with tempfile.TemporaryDirectory() as d:
+                f = pathlib.Path(d) / "u.js"
+                f.write_text(src, encoding="utf-8")
+                r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_syntax_checked(self):
         if not bb.shutil.which("node"):
             self.skipTest("node not installed")

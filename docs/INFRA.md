@@ -141,6 +141,7 @@ shown in a terminal window). `—` = intentionally absent.
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |
 | Logs | — | — | server log, events log, route log, infra log, cron file, `/health` |
+| Подсветка действий Claude на странице: UI only, per browser | userscript badge / dock button «подсветка» (on / off, GM value `cbGlow`; each snapshot / text / fill / click / select / scroll / eval lights the place ~5 s) | — | — (a setting of the browser's userscript) |
 
 Phase-2 audit (2026-12-10): phase 1 wrongly said cron and infra requests had no browser UI; InfraMenu has «Открыть Claude…»,
 «Инфра-агент», «Cron», «Запросы к инфре». Closed gaps: projects, tasks, pins, infra agent (all three faces).

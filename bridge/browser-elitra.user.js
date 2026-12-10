@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.10
+// @version      3.11
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens the «Открыть Claude…» field of the ⋮ menu). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -585,10 +585,87 @@
     });
   }
 
+  // ------------------------------------------------------------------------------------------ action glow
+  // While Claude works in this tab, every action lights the place it acts on for ~5 s: a frame with a soft glow and a
+  // small caption («клик», «ввод», «читаю страницу»…). The overlay lives in its own closed Shadow DOM host under <html>
+  // (not in <body>: it never reaches innerText of text / snapshot), is position:fixed + pointer-events:none (clicks go
+  // through it), follows the element while it scrolls / resizes (requestAnimationFrame, only while a glow is visible)
+  // and is hidden during a screenshot. prefers-reduced-motion: no fade, it just shows and goes. Off switch: the
+  // «подсветка» button of the badge (GM value cbGlow, default on; per browser, UI only).
+  const GLOW_MS = 5000, GLOW_MAX = 5;
+  const GLOW_CSS = '.g{position:fixed;box-sizing:border-box;pointer-events:none;border:2px solid #2f81f7;border-radius:6px;'
+    + 'box-shadow:0 0 0 3px rgba(47,129,247,.25),0 0 18px 4px rgba(47,129,247,.55);opacity:0;animation:cbg 5s ease-in-out forwards}'
+    + '.l{position:absolute;left:-2px;white-space:nowrap;font:600 11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;'
+    + 'background:#2f81f7;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35)}'
+    + '@keyframes cbg{0%{opacity:0}8%{opacity:1}75%{opacity:1}100%{opacity:0}}'
+    + '@media (prefers-reduced-motion:reduce){.g{animation:none;opacity:1}}';
+  const glows = [];
+  let glowHost = null, glowRoot = null, glowRaf = 0, glowHidden = false;
+  const glowOn = () => { try { return GM_getValue('cbGlow', true) !== false; } catch (e) { return true; } };
+  function glowPlace(g) {
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    let r;
+    if (g.target && g.target.isConnected) { const b = g.target.getBoundingClientRect(); r = { l: b.left, t: b.top, w: b.width, h: b.height }; g.last = r; }
+    else r = g.last || { l: 3, t: 3, w: vw - 6, h: vh - 6 };
+    if (!g.target) r = { l: 3, t: 3, w: vw - 6, h: vh - 6 };
+    // outside the screen: a marker clamped to the nearest edge instead
+    const out = r.l + r.w < 0 || r.t + r.h < 0 || r.l > vw || r.t > vh;
+    if (out) {
+      r = { l: Math.min(Math.max(r.l, 6), vw - 46), t: Math.min(Math.max(r.t, 6), vh - 26), w: 40, h: 20 };
+    } else if (r.w < 8 || r.h < 8) r = { l: r.l - 2, t: r.t - 2, w: Math.max(r.w, 8) + 4, h: Math.max(r.h, 8) + 4 };
+    g.box.style.cssText = `left:${r.l - 2}px;top:${r.t - 2}px;width:${r.w + 4}px;height:${r.h + 4}px;`;
+    const above = r.t > 24;
+    g.tag.style.cssText = above ? 'bottom:100%;margin-bottom:3px;' : 'top:100%;margin-top:3px;';
+    g.tag.textContent = (out ? (r.t <= 6 ? '↑ ' : '↓ ') : '') + g.label;
+  }
+  function glowTick() {
+    glowRaf = 0;
+    for (const g of glows) glowPlace(g);
+    if (glows.length) glowRaf = requestAnimationFrame(glowTick);
+  }
+  function glowRemove(g) {
+    clearTimeout(g.timer);
+    const i = glows.indexOf(g); if (i >= 0) glows.splice(i, 1);
+    g.box.remove();
+  }
+  // target: an element, or null for the whole visible area
+  function actionGlow(target, label) {
+    try {
+      const de = document.documentElement;
+      if (!de || !glowOn() || document.visibilityState === 'hidden') return;
+      if (!glowHost || glowHost.parentNode !== de) {
+        if (!glowHost) {
+          glowHost = document.createElement('div');
+          glowHost.setAttribute('data-cb-glow', '');
+          glowHost.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483646;pointer-events:none;';
+          glowRoot = glowHost.attachShadow({ mode: 'closed' });
+          const st = document.createElement('style'); st.textContent = GLOW_CSS; glowRoot.appendChild(st);
+        }
+        de.appendChild(glowHost);
+      }
+      for (const g of glows.filter((x) => x.target === target)) glowRemove(g);  // the same place again: restart
+      while (glows.length >= GLOW_MAX) glowRemove(glows[0]);
+      const box = document.createElement('div'); box.className = 'g';
+      const tag = document.createElement('div'); tag.className = 'l';
+      box.appendChild(tag); glowRoot.appendChild(box);
+      const g = { target: target || null, label: String(label || ''), box, tag, last: null, timer: 0 };
+      g.timer = setTimeout(() => glowRemove(g), GLOW_MS);
+      glows.push(g);
+      glowHost.style.visibility = glowHidden ? 'hidden' : '';
+      glowPlace(g);
+      if (!glowRaf) glowRaf = requestAnimationFrame(glowTick);
+    } catch (e) { /* a highlight must never break an action */ }
+  }
+  function glowHide(on) { glowHidden = on; if (glowHost) glowHost.style.visibility = on ? 'hidden' : ''; }
+
   async function run(cmd) {
     switch (cmd.op) {
-      case 'snapshot': return snapshot();
-      case 'text': return { url: location.href, title: document.title, text: (cmd.selector ? find(cmd.selector) : document.body).innerText.slice(0, Number(cmd.max) || 20000) };
+      case 'snapshot': actionGlow(null, 'читаю страницу'); return snapshot();
+      case 'text': {
+        const tel = cmd.selector ? find(cmd.selector) : document.body;
+        actionGlow(cmd.selector ? tel : null, cmd.selector ? 'читаю' : 'читаю страницу');
+        return { url: location.href, title: document.title, text: tel.innerText.slice(0, Number(cmd.max) || 20000) };
+      }
       case 'navigate': return { navigating: cmd.url };  // done after the result is sent, see execute()
       case 'open':
         GM_setValue('cbOpenShare', { at: Date.now(), host: new URL(cmd.url, location.href).host });  // the new tab shares itself
@@ -596,6 +673,7 @@
         return { opened: cmd.url };
       case 'fill': case 'type': {
         const el = find(cmd.selector);
+        actionGlow(el, 'ввод');
         if (el.isContentEditable) return { value: clip(setEditable(el, cmd.value ?? ''), 80) };
         setValue(el, cmd.value ?? '');
         return { value: clip(el.value, 80) };
@@ -606,6 +684,7 @@
         const lab = (e) => ((e.labels && e.labels[0] ? e.labels[0].innerText : e.closest('label')?.innerText) || e.value || '').trim();
         const r = opts.find((e) => lab(e) === cmd.text) || opts.find((e) => lab(e).startsWith(cmd.text));
         if (!r) throw new Error('option not found: ' + cmd.text);
+        actionGlow(r.labels?.[0] || r, 'выбор');
         if (!r.checked) { (r.labels?.[0] || r).click(); if (!r.checked) r.click(); }
         return { checked: r.checked };
       }
@@ -621,12 +700,14 @@
         if (!el) throw new Error('not found: ' + (cmd.selector || cmd.text));
         if (looksLikeSend(el)) throw new Error('refused: "' + clip(squash(el.innerText || el.value), 40) + '" looks like a send / submit button; Yarik presses it himself');
         el.scrollIntoView({ block: 'center' });
+        actionGlow(el, 'клик');
         armChild(false);  // if this opens a tab, the tab shares itself
         el.click();
         return { clicked: clip(squash(el.innerText || el.value || el.tagName), 80) };
       }
       case 'select': {
         const el = find(cmd.selector);
+        actionGlow(el, 'выбор');
         if (el.tagName !== 'SELECT') return pickCombo(el, String(cmd.text ?? ''), as_bool(cmd.free));
         const want = String(cmd.text ?? '').toLowerCase();
         const opt = [...el.options].find((o) => (cmd.value != null && o.value === cmd.value) || (want && o.text.trim().toLowerCase() === want))
@@ -637,20 +718,24 @@
       }
       case 'check': {
         const el = find(cmd.selector);
+        actionGlow(el, 'выбор');
         const want = cmd.checked === undefined ? true : !!cmd.checked && cmd.checked !== 'false';
         if (el.checked !== want) { const l = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`); (l || el).click(); if (el.checked !== want) el.click(); }
         return { checked: el.checked };
       }
-      case 'upload': return upload(cmd.selector, cmd.path);
+      case 'upload': actionGlow(null, 'загружаю файл'); return upload(cmd.selector, cmd.path);
       case 'screenshot':  // the bridge answers with the saved file {path, width, height}; see extAsk
         if (!IS_TOP) throw new Error('screenshot: top page only');
-        return extAsk({ cmd: 'screenshot', cid: cmd.id, fullPage: !!cmd.fullPage, clip: cmd.clip || null }, 40000);
+        glowHide(true);  // the highlight is not part of the picture
+        return extAsk({ cmd: 'screenshot', cid: cmd.id, fullPage: !!cmd.fullPage, clip: cmd.clip || null }, 40000)
+          .finally(() => glowHide(false));
       case 'ext_reload':  // apply an update of the extension's files without chrome://extensions
         if (!IS_TOP) throw new Error('ext_reload: top page only');
         return extAsk({ cmd: 'ext_reload', cid: cmd.id }, 10000);
-      case 'scroll': (cmd.selector ? find(cmd.selector) : document.body).scrollIntoView({ block: 'center' }); return { ok: true };
+      case 'scroll': { const sel = cmd.selector ? find(cmd.selector) : document.body; sel.scrollIntoView({ block: 'center' }); actionGlow(cmd.selector ? sel : null, 'прокрутка'); return { ok: true }; }
       case 'wait': await sleep(Math.min(Number(cmd.ms || 1000), 15000)); return { waited: Number(cmd.ms || 1000) };
       case 'eval': {
+        actionGlow(null, 'скрипт');
         try { return { value: await (0, eval)(cmd.js) }; }  // eslint-disable-line no-eval
         catch (e) {
           // A strict Content-Security-Policy (LinkedIn: no 'unsafe-eval') blocks eval. Run the code as a <script>
@@ -663,6 +748,7 @@
         if (!IS_TOP) throw new Error('page scripts run in the top page only');
         await syncScripts();
         if (!myScripts().some((s) => s.id === cmd.script)) throw new Error(`no script ${cmd.script} for ${location.hostname}`);
+        actionGlow(null, 'скрипт');
         const m = await scriptAction(cmd.script, cmd.action === 'stop' ? 'stop' : 'run');
         if (m.state === 'error') throw new Error(m.error);
         return { script: cmd.script, state: m.state };
@@ -1515,6 +1601,17 @@ ${defs}
     // page scripts of this site: one group per script, its widgets (default: «▶ name» / «■ name» and «авто»);
     // the Elitra console has none (it is always on)
     const scriptBtns = (css) => { themed = false; return myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => scriptGroup(s, css)); };
+    const glowBtn = (css) => {
+      const on = glowOn();
+      const b = el('button', css + (on ? '' : 'opacity:.55;text-decoration:line-through;'), 'подсветка');
+      b.title = 'Подсветка действий Claude на странице (рамка и подпись ~5 с): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить');
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!ev.isTrusted) return;
+        GM_setValue('cbGlow', !on); render();
+      });
+      return b;
+    };
     const note = S.note ? el('span', 'background:#24292f;color:#fff;padding:1px 5px;border-radius:4px;', S.note) : null;
     const state = `${TEXTS[S.status] || S.status}${S.extra ? ' · ' + S.extra : ''}`;
     const copyId = (ev) => {
@@ -1547,6 +1644,7 @@ ${defs}
         b.addEventListener('click', toggleShare);
         sBox.appendChild(b);
       }
+      if (S.shared) sBox.appendChild(glowBtn(tcss));
       const upD = updateBtn(tcss + 'background:#8250df;color:#fff;border-color:#8250df;');
       if (upD) sBox.appendChild(upD);
       if (S.note) sBox.appendChild(el('span', 'border:1px solid currentColor;padding:1px 5px;border-radius:4px;', S.note));
@@ -1585,7 +1683,7 @@ ${defs}
     const b = el('button', btnCss, 'Забрать');
     b.title = 'Забрать доступ: Claude больше не видит эту вкладку';
     b.addEventListener('click', toggleShare);
-    pill.append(b, consoleBtn(btnCss), ...scriptBtns(btnCss));
+    pill.append(b, consoleBtn(btnCss), glowBtn(btnCss), ...scriptBtns(btnCss));
     box.appendChild(pill);
     const up = updateBtn(btnCss);
     if (up) box.appendChild(up);
