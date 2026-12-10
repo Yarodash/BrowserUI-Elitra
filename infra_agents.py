@@ -26,7 +26,7 @@ KEEP_DONE_S = 24 * 3600
 LIMIT = 30
 KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 PROMPT_KEY_RE = re.compile(r"agents[\\/]+([A-Za-z0-9_.-]+?)\.json")
-ORDER = {"running": 0, "stuck": 1, "done": 2, "stopped": 3, "interrupted": 4, "stale": 5}
+ORDER = {"running": 0, "stuck": 1, "interrupted": 2, "done": 3, "stopped": 4, "stale": 5}
 ACTIVE = ("running", "stuck")
 
 
@@ -87,6 +87,7 @@ def read_stream(items):
     """-> (entries in launch order, boundary ts). entry: {key, name, model, ts, id, tool_id, state: None|completed|stopped,
     text, last_ts}. boundary = last moment the infra agent process (and with it all its background agents) started or died."""
     started, boundary = [], 0
+    structured = {it.get("ts") for it in items if it.get("role") == "agent_start"}  # their launch ts is ~1 ms after the tool entry
     for it in items:
         role, text, ts = it.get("role"), str(it.get("text") or ""), it.get("ts") or 0
         if role == "system" and re.match(r"(запущен pid|остановлен pid|процесс агента завершился|agent process started)", text):
@@ -97,7 +98,7 @@ def read_stream(items):
                 continue
             started.append({"key": d.get("key"), "name": d.get("description") or "", "model": d.get("model") or "", "ts": ts,
                             "state": None, "tool_id": d.get("id"), "id": None, "text": "", "last_ts": ts})
-        elif role == "tool" and text.startswith("Agent {") and not any(s["ts"] == ts or abs(s["ts"] - ts) < 0.05 for s in started):
+        elif role == "tool" and text.startswith("Agent {") and not any(0 <= t - ts < 0.5 for t in structured):
             # legacy (truncated) entry written before agent_start existed
             m = re.search(r'"description":\s*"((?:[^"\\]|\\.)*)"', text)
             mm = re.search(r'"model":\s*"([^"]*)"', text)

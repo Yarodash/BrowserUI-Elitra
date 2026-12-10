@@ -87,6 +87,88 @@ class T(unittest.TestCase):
         ev = infra_agent.normalize({"type": "user", "message": {"content": "<task-notification>x</task-notification>"}})
         self.assertEqual(ev[0][0], "agent_event")
 
+    # --- gluing, completion, interrupted / stuck (request #8)
+    def marker(self, n, ts):
+        return {"n": n, "ts": ts, "role": "system", "text": "запущен pid 1, режим continue, модель opus, permission auto"}
+
+    def legacy(self, n, desc, ts, model="sonnet"):
+        return {"n": n, "ts": ts, "role": "tool", "text": 'Agent {"description": "%s", "subagent_type": "general-purpose", "model": "%s", "run_in_background": true, "prompt": "Ты агент про' % (desc, model)}
+
+    def note(self, n, ts, tid, status, summary="s"):
+        return {"n": n, "ts": ts, "role": "agent_event", "text": json.dumps({"task_id": tid, "status": status, "summary": summary, "raw": ""})}
+
+    def test_legacy_truncated_glued_to_json(self):
+        # (a) no key in the truncated prompt: matched by description words, one done row, no run:* duplicate
+        self.put("draw-voice", 300, percent=100, task="рисование + голос")
+        self.items = [self.legacy(1, "Draw + voice word binding", NOW - 900)]
+        r = self.rows()
+        self.assertEqual(list(r), ["draw-voice"])
+        self.assertEqual((r["draw-voice"]["status"], r["draw-voice"]["source"]), ("done", "stream+file"))
+
+    def test_glue_by_run_id_and_time(self):
+        self.put("zzz", 100, run_id="agentX", percent=100)
+        self.put("qqq", 50, percent=100)
+        self.items = [start(1, "Unrelated words", None, NOW - 900), {"n": 2, "ts": NOW - 899, "role": "agent_launch", "text": json.dumps({"id": "toolu_1", "agent_id": "agentX"})}]
+        r = self.rows()
+        self.assertEqual(r["zzz"]["source"], "stream+file")
+        self.assertEqual(sorted(r), ["qqq", "zzz"])
+
+    def test_notification_completed(self):
+        # (b) key + task-notification matched through agentId from the launch result
+        self.put("kk", 100)
+        self.items = [start(1, "K", "kk", NOW - 600), {"n": 2, "ts": NOW - 599, "role": "agent_launch", "text": json.dumps({"id": "toolu_1", "agent_id": "ag1"})},
+                      self.note(3, NOW - 50, "ag1", "completed")]
+        self.assertEqual(self.rows()["kk"]["status"], "done")
+
+    def test_interrupted_by_restart(self):
+        # (c) launched before the process start marker, no json, no completion
+        self.items = [start(1, "Old run", None, NOW - 3000), self.marker(2, NOW - 2000)]
+        r = self.rows()
+        self.assertEqual(r["run:old-run"]["status"], "interrupted")
+        self.assertEqual(sum(1 for x in infra_agents.build(self.items, self.dir, NOW) if x["status"] in infra_agents.ACTIVE), 0)
+
+    def test_live_stuck_vs_running(self):
+        # (d)
+        self.put("a6", 360)
+        self.put("a2", 120)
+        self.items = [self.marker(1, NOW - 4000), start(2, "A6", "a6", NOW - 3000), start(3, "A2", "a2", NOW - 3000)]
+        r = self.rows()
+        self.assertEqual((r["a6"]["status"], r["a2"]["status"]), ("stuck", "running"))
+
+    def test_stopped_then_resumed_completed(self):
+        # (e) the stop notification after a restart, SendMessage to the same agentId, then completed -> done
+        self.put("rr", 400, percent=60)
+        self.items = [start(1, "R", "rr", NOW - 5000), {"n": 2, "ts": NOW - 4999, "role": "agent_launch", "text": json.dumps({"id": "toolu_1", "agent_id": "ag9"})},
+                      self.marker(3, NOW - 3000), self.note(4, NOW - 2990, "ag9", "stopped", "didn't finish before the previous session ended")]
+        self.assertEqual(self.rows()["rr"]["status"], "stopped")
+        self.items += [{"n": 5, "ts": NOW - 2500, "role": "agent_resume", "text": json.dumps({"to": "ag9"})}]
+        self.assertEqual(self.rows()["rr"]["status"], "stuck")  # resumed after the restart, json 400 s old
+        self.items += [self.note(6, NOW - 100, "ag9", "completed")]
+        self.assertEqual(self.rows()["rr"]["status"], "done")
+
+    def test_normalize_launch_resume_notification(self):
+        out = infra_agent.normalize({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t7",
+                                     "content": "Async agent launched successfully.\nagentId: abc123 (internal)"}]}})
+        self.assertEqual([r for r, _ in out], ["tool", "agent_launch"])
+        self.assertEqual(json.loads(out[1][1]), {"id": "t7", "agent_id": "abc123"})
+        out = infra_agent.normalize({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t8", "name": "SendMessage", "input": {"to": "abc123", "message": "x"}}]}})
+        self.assertEqual([r for r, _ in out], ["tool", "agent_resume"])
+        ev = infra_agent.normalize({"type": "user", "message": {"content": "<task-notification><task-id>abc123</task-id><status>completed</status><summary>ok</summary></task-notification>"}})
+        d = json.loads(ev[0][1])
+        self.assertEqual((ev[0][0], d["task_id"], d["status"], d["summary"]), ("agent_event", "abc123", "completed", "ok"))
+
+    def test_real_transcript(self):
+        f = ROOT / "data" / "infra" / "transcript.jsonl"
+        if not f.exists():
+            self.skipTest("no real transcript")
+        items = [json.loads(x) for x in f.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+        rows = infra_agents.build(items, ROOT / "agents", None)
+        for r in rows:
+            print("  real:", r["key"], r["status"], r["source"])
+        self.assertEqual(len({r["key"] for r in rows}), len(rows))
+        runs = [r["key"] for r in rows if r["key"].startswith("run:")]
+        self.assertFalse([x for x in runs if x in ("run:highlight-claude-actions-in-tab", "run:draw-button-in-right-click-window", "run:draw-voice-word-binding")])
+
     def test_message_and_stop(self):
         self.put("fresh", 5)
         self.assertEqual(infra_agents.handle_post("/api/infra/agents/message", {"key": "fresh", "text": " привет "})[1], 200)
