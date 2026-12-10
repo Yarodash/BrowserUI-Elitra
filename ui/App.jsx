@@ -407,20 +407,20 @@ const CSS = /* css */ `/*@elitra-css*/
 /* the bottom-right cluster «✳ ⋮»: ONE look per button (themes may restyle it freely); the reveal only changes opacity / pointer-events.
    Hidden until the pointer is within 150px; then the outline is drawn and the button fades in. */
 .ec .ec-cluster { position: fixed; right: 12px; bottom: 12px; z-index: 2147483550; display: flex; align-items: center; gap: 6px; pointer-events: none; }
-.ec .ec-cbtn { --d: 0s; position: relative; flex: none; display: flex; width: 26px; height: 26px; }
+.ec .ec-cbtn { --d: 0s; position: relative; flex: none; display: flex; width: 34px; height: 34px; }
 .ec .ec-cbtn + .ec-cbtn { --d: .02s; }
-.ec .ec-cluster .ec-cbtn > button { width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%;
-  background: #161b22e6; border: 1px solid var(--line2); color: var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.35); font: 700 16px/1 var(--ui);
+.ec .ec-cluster .ec-cbtn > button { width: 34px; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: #161b22e6; border: 1px solid var(--line2); color: var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.35); font: 700 20px/1 var(--ui);
   opacity: 0 !important; pointer-events: none !important;
   transition: opacity .15s ease-in, background .12s, color .12s, transform .12s, box-shadow .12s !important; }
-.ec .ec-cluster .ec-open { font-size: 14px; }
+.ec .ec-cluster .ec-open { font-size: 18px; }
 .ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { opacity: 1 !important; pointer-events: auto !important;
   transition: opacity .12s ease-out calc(.12s + var(--d)), background .12s, color .12s, transform .12s, box-shadow .12s !important; }
 .ec .ec-cluster .ec-cbtn > button:hover, .ec .ec-cluster .ec-dots[aria-expanded="true"] { background: #232b38; color: var(--fg-strong); transform: scale(1.1); box-shadow: 0 3px 12px rgba(0,0,0,.5); }
 .ec .ec-cluster .ec-open.on { background: var(--accent-bg); border-color: #7aa2f780; color: #b4c9fb; }
 .ec .ec-cluster .ec-cbtn > button:active:not(:disabled) { transform: scale(.96); }
 .ec .ec-cluster .ec-cbtn > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ec .ec-cbtn > .ec-outline { position: absolute; left: 0; top: 0; width: 26px; height: 26px; pointer-events: none; overflow: visible; }
+.ec .ec-cbtn > .ec-outline { position: absolute; left: 0; top: 0; width: 34px; height: 34px; pointer-events: none; overflow: visible; }
 .ec .ec-outline rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; }
 .ec .ec-cluster.ec-near .ec-outline rect, .ec .ec-cluster:has(button:focus-visible) .ec-outline rect { animation: ec-draw .4s ease-out var(--d) both; }
 @keyframes ec-draw { 0% { stroke-dashoffset: 100; opacity: 1; } 45% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
@@ -430,7 +430,7 @@ const CSS = /* css */ `/*@elitra-css*/
 }
 .ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .ec .ec-dots[data-state="err"]::after { background: var(--err); }
-.ec .ec-dotsmenu { position: fixed; bottom: 50px; right: 12px; z-index: 2147483560; width: 420px; min-width: min(280px, calc(100vw - 16px)); max-width: calc(100vw - 24px); max-height: min(60vh, calc(100vh - 62px)); overflow: auto;
+.ec .ec-dotsmenu { position: fixed; bottom: 54px; right: 12px; z-index: 2147483560; width: 420px; min-width: min(280px, calc(100vw - 16px)); max-width: calc(100vw - 24px); max-height: min(60vh, calc(100vh - 66px)); overflow: auto;
   overscroll-behavior: contain; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.55);
   display: flex; flex-direction: column; gap: 6px; outline: none; scrollbar-width: thin; scrollbar-color: #ffffff30 transparent; }
 .ec .ec-dotsmenu[hidden] { display: none; }
@@ -849,7 +849,7 @@ function TaskRows({ s, store, tasks, onChat }) {
   );
 }
 
-const Outline = () => <svg className="ec-outline" viewBox="0 0 26 26" aria-hidden="true" focusable="false"><rect x="1" y="1" width="24" height="24" rx="12" pathLength="100" /></svg>;
+const Outline = () => <svg className="ec-outline" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="16" pathLength="100" /></svg>;
 // ------------------------------------------------------------------ the ⋮ button (page level, top right) and its panel
 // Rendered through a portal into <body> inside a `display: contents` .ec wrapper, so every console rule and theme applies.
 // aria-haspopup / aria-expanded on the button, Escape and an outside press close the panel, Escape returns the focus.
@@ -981,6 +981,25 @@ function Toasts({ s, store }) {
 function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
+  const hoverOpen = useRef(false);  // opened by hovering ⋮ (not pinned by a click): closes when the pointer leaves ⋮ and the menu
+  const hoverT = useRef(0);
+  const hoverIn = (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    clearTimeout(hoverT.current); hoverT.current = 0;
+    if (!open) { hoverOpen.current = true; setOpen(true); }
+  };
+  const hoverOut = (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (!hoverOpen.current) return;
+    clearTimeout(hoverT.current);
+    hoverT.current = setTimeout(() => { hoverT.current = 0; if (hoverOpen.current) { hoverOpen.current = false; setOpen(false); } }, 350);
+  };
+  const dotsClick = () => {
+    clearTimeout(hoverT.current); hoverT.current = 0;
+    if (open && hoverOpen.current) { hoverOpen.current = false; return; }  // a click on a hover-opened menu pins it
+    hoverOpen.current = false; setOpen((o) => !o);
+  };
+  useEffect(() => () => clearTimeout(hoverT.current), []);
   const btnRef = useRef(null);
   const panelRef = useRef(null);
   const clusterRef = useRef(null);
@@ -1008,7 +1027,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
     if (!open) return undefined;
     const dn = (e) => {
       if ((panelRef.current && panelRef.current.contains(e.target)) || (btnRef.current && btnRef.current.contains(e.target))) return;
-      setOpen(false);
+      hoverOpen.current = false; setOpen(false);
     };
     const k = (e) => {
       if (e.key !== 'Escape' || DOC.querySelector('.ecm, .ecm-light')) return;
@@ -1017,7 +1036,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
     };
     DOC.addEventListener('pointerdown', dn, true);
     DOC.addEventListener('keydown', k, true);
-    if (panelRef.current) panelRef.current.focus({ preventScroll: true });
+    if (panelRef.current && !hoverOpen.current) panelRef.current.focus({ preventScroll: true });  // hovering must not steal focus from the page
     return () => { DOC.removeEventListener('pointerdown', dn, true); DOC.removeEventListener('keydown', k, true); };
   }, [open]);
   useEffect(() => {  // the badge (bottom left) picked a session: the console connects to it too
@@ -1093,10 +1112,11 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
             onClick={() => store.setShown(shown === false)}>✳</button></span>
         ) : null}
         <span className="ec-cbtn"><Outline /><button ref={btnRef} className="ec-dots" data-state={dotState} title="Claude и скрипты сайта" aria-label="Claude и скрипты сайта"
-          aria-haspopup="true" aria-expanded={open} aria-controls="ec-dotsmenu" onClick={() => setOpen((o) => !o)}>⋮</button></span>
+          aria-haspopup="true" aria-expanded={open} aria-controls="ec-dotsmenu" onClick={dotsClick}
+          onPointerEnter={hoverIn} onPointerLeave={hoverOut}>⋮</button></span>
       </div>
       <div ref={panelRef} id="ec-dotsmenu" className="ec-dotsmenu" role="dialog" aria-label="Claude и скрипты сайта" tabIndex={-1} hidden={!open}
-        onKeyDown={(e) => e.stopPropagation()}>
+        onPointerEnter={hoverIn} onPointerLeave={hoverOut} onKeyDown={(e) => e.stopPropagation()}>
         {body}
         {onDraw ? (
           <section className="ec-dsec">
