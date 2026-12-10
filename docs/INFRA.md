@@ -133,6 +133,7 @@ shown in a terminal window). `—` = intentionally absent.
 | Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
 | Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
+| Рисование: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Install userscript | — | — | «userscript» button |
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |
