@@ -59,7 +59,7 @@ if after < 0:  # start after what is already there: old messages were answered b
     except OSError:
         after = 0
 if not args.no_tabs:  # only now: a session with a channel has already exited above
-    threading.Thread(target=tab_events.follow, args=(BRIDGE, WATCH, lambda tab, line: say(line)), daemon=True).start()
+    threading.Thread(target=tab_events.follow, args=(BRIDGE, WATCH, lambda tab, line: say(line)), kwargs={"who": args.origin or None}, daemon=True).start()
 down = False
 while True:
     try:

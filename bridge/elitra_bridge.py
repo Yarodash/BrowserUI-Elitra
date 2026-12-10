@@ -819,14 +819,60 @@ def reaper():
                 unshared.pop(t, None)
 
 
+# Who gets a tab's events: each live follower of /events (elitra_link's channel pushes, inbox_watch.py) says in its poll
+# which session it is and which tabs it watches (&sid=<session id>&tabs=t1,t2 | *). The answer to a tab's POST /event
+# then tells the userscript which of its events become `#tab …` lines (fwd: indices, tab_events.describe) and for which
+# sessions (to), so the agent cursor shows them flying into those sessions' cursors; «События в консоль» off: to = [].
+FOLLOWERS = {}  # sid -> {"tabs": None (all) | set, "at": last poll}
+FOLLOW_TTL = 60  # s; the followers long-poll for 25 s
+_describe = []
+
+
+def describe_event(ev):
+    """tab_events.describe (mcp/tab_events.py, what a follower turns into a line), None for the noise; loaded once."""
+    if not _describe:
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("elitra_tab_events", ROOT / "mcp" / "tab_events.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _describe.append(mod.describe)
+        except Exception:  # noqa: BLE001 - only the cursor's animation depends on it
+            _describe.append(lambda e: e.get("type") in ("click", "selection", "submit", "dialog", "page", "file") or None)
+    try:
+        return _describe[0](ev)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def follower_seen(sid, tabs):
+    if not SESSION_ID_RE.match(str(sid or "")):
+        return
+    with cv:
+        FOLLOWERS[sid] = {"tabs": None if tabs == "*" else {t for t in str(tabs or "").split(",") if t}, "at": time.time()}
+        if len(FOLLOWERS) > 64:
+            del FOLLOWERS[min(FOLLOWERS, key=lambda k: FOLLOWERS[k]["at"])]
+
+
+def receivers(tab, evs):
+    """The sessions that get these events of `tab` live (their followers polled lately and watch the tab)."""
+    if not user_events_on():
+        return []
+    now, froms = time.time(), {e.get("from") for e in evs if e.get("type") == "share"}
+    with cv:
+        return sorted(sid for sid, f in FOLLOWERS.items() if now - f["at"] < FOLLOW_TTL
+                      and (f["tabs"] is None or tab in f["tabs"] or froms & f["tabs"]))
+
+
 def handle_events(body):
-    """A batch of events from a shared tab or one of its frames."""
+    """A batch of events from a shared tab or one of its frames. -> {ok, fwd, to, on} (see FOLLOWERS)."""
     tab, frame = str(body.get("tab", "")), str(body.get("frame", "top"))
     if not tab:
         return {"ok": False, "error": "tab"}
     now = time.time()
+    fwd, outs = [], []
     with cv:
-        for ev in body.get("events", [])[:100]:
+        for i, ev in enumerate(body.get("events", [])[:100]):
             typ = ev.get("type")
             if typ not in EVENT_TYPES:
                 continue
@@ -850,7 +896,12 @@ def handle_events(body):
                 if k not in out:
                     out[k] = clip(v, 4000 if k in ("value", "text") else 1000) if isinstance(v, str) else v
             emit(out)
-    return {"ok": True}
+            outs.append((i, out))
+    for i, out in outs:
+        if describe_event(out):
+            fwd.append(i)
+    on = user_events_on()
+    return {"ok": True, "fwd": fwd, "to": receivers(tab, [o for _, o in outs]) if fwd else [], "on": on}
 
 
 def peer_closed(sock):
@@ -1144,6 +1195,8 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:  # the page went away meanwhile; a command was not handed out to a closed socket
                 return None
         if u.path == "/events":
+            if q.get("sid"):
+                follower_seen(q["sid"], q.get("tabs", ""))
             since, wait = int(q.get("since", 0) or 0), min(float(q.get("wait", 0) or 0), 25)
             end = time.time() + wait
             with cv:

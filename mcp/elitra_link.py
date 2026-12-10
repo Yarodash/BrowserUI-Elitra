@@ -151,7 +151,7 @@ def tab_loop():
     def emit(tab, line):
         STATE["push"]({"id": "", "text": line, "ts": "", "meta": {"via": "tab_event", "tab": tab}})
     try:
-        tab_events.follow(BRIDGE, WATCH, emit, STOP)
+        tab_events.follow(BRIDGE, WATCH, emit, STOP, who=lambda: STATE.get("session"))
     except Exception as e:  # a failed push must not kill the session's tab events for good
         log("tab events stopped:", e)
 

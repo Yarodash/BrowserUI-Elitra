@@ -10,6 +10,7 @@ import json
 import re
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 CHECK = re.compile(r"чекни вкладку (t[0-9a-z]{4,12})", re.I)
@@ -93,14 +94,20 @@ class Watch:
         return e["tab"], f"#tab {e['tab']} {str(e.get('ts', ''))[-8:]} {d}"
 
 
-def follow(bridge, watch, emit, stop=None, retry=5):
+def follow(bridge, watch, emit, stop=None, retry=5, who=None):
     """Long-poll the bridge's /events and call emit(tab, line) for each event `watch` selects. Starts after the events that
-    already exist (and after a bridge restart). Runs until `stop` (a threading.Event) is set."""
+    already exist (and after a bridge restart). Runs until `stop` (a threading.Event) is set. who: this session's id (or a
+    function giving it): the poll then tells the bridge which tabs it watches, so the page's agent cursor shows the user's
+    events flying into this session's cursor."""
     stop = stop or threading.Event()
     since, boot = None, None
     while not stop.is_set():
         try:
             q = "since=0&wait=0" if since is None else f"since={since}&wait=25"
+            sid = who() if callable(who) else who
+            if sid:
+                tabs = watch.listed()
+                q += "&" + urllib.parse.urlencode({"sid": sid, "tabs": "*" if tabs is None else ",".join(tabs)})
             req = urllib.request.Request(f"{bridge}/events?{q}", headers={"X-Claude-Bridge": "1"})
             r = json.load(urllib.request.urlopen(req, timeout=35))
         except (OSError, ValueError):
