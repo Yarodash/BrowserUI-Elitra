@@ -553,6 +553,8 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-stab i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6b7480; }
 .ec .ec-stab.live i { background: var(--ok); }
 .ec .ec-stab.on i { box-shadow: 0 0 0 2px var(--accent-bg); }
+.ec .ec-stab.live i.ag { background: hsl(var(--ah) 92% 58%); box-shadow: 0 0 5px hsl(var(--ah) 92% 58% / .75); }
+.ec .ec-stab.live.on i.ag { box-shadow: 0 0 0 2px var(--accent-bg), 0 0 5px hsl(var(--ah) 92% 58% / .75); }
 .ec-stab-t { white-space: nowrap; }
 /* renaming a tab (double click / F2): the label becomes a small field inside the tab */
 .ec .ec-stab.ec-stab-edit { font-weight: 500; }
@@ -1759,6 +1761,15 @@ const baseName = (x) => String(x || '').split(/[\\/]/).filter(Boolean).pop() || 
 const SEEN = 'elitra-seen';
 const seenLoad = () => { try { const v = JSON.parse(localStorage.getItem(SEEN) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } };
 
+// the session's colour = its agent cursor's on the page: the server's hue (/api/origins), else the same FNV-1a hash of the
+// session id as the userscript's acHue (an older server)
+function agentHue(id) {
+  if (!id) return 214;
+  let h = 2166136261;
+  for (const ch of String(id)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return h % 360;
+}
+
 function sessionTabs(s) {
   const tabs = [];
   const hasDefault = s.origins.some((o) => o.default);
@@ -1768,7 +1779,9 @@ function sessionTabs(s) {
     if (!(o.default || o.live || o.chat || on)) continue;  // sessions that ended stay out unless this console still shows one
     const base = o.folder || baseName(o.cwd) || o.id.slice(0, 8);
     tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), base, own: o.label || '', label: o.label || base, act: o.last_activity || 0,
-      tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') });
+      hue: Number.isInteger(o.hue) ? o.hue : agentHue(o.id),
+      tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена')
+        + (o.task ? '\nзадача: ' + o.task : '') });
   }
   for (const p of s.projects) {
     if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
@@ -1875,7 +1888,7 @@ function SessionTabs({ s, store }) {
             <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')} data-tab={t.key}
               title={t.tip + (unread ? '\nесть новое' : '') + '\nдвойной щелчок или F2 — переименовать'} onClick={() => pick(t)}
               onDoubleClick={() => startEdit(t)} onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); startEdit(t); } }}>
-              <i /><span className="ec-stab-t">{t.label}</span>
+              <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
               {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
             </button>
