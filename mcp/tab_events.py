@@ -2,8 +2,9 @@
 Used by mcp/elitra_link.py (pushes the lines as channel events: the normal path) and by inbox_watch.py (Monitor fallback for
 sessions started without the channel flag). Stdlib only.
 
-Selection: the main console (tabs=None) gets every tab; a session only its tabs: «чекни вкладку tXXXX» in its messages, tabs added
-by hand (watch_tab / --tab) and the tabs opened from those (`share` with `from` = a watched tab). Typing is not reported (only that
+Selection: the main console (tabs=None) gets every tab; a session only its tabs: «чекни вкладку tXXXX» in its messages and tabs
+added by hand (watch_tab / --tab). A tab opened from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
+its `share` line still tells the session that it was opened. Typing is not reported (only that
 a form was submitted), nor anything inside Elitra's own console / panels, nor the notices a page shows while it loads."""
 import json
 import re
@@ -79,14 +80,13 @@ class Watch:
     def feed(self, e):
         """-> (tab id, '#tab ...' line) for a bridge event this session should see, else None."""
         with self.lock:
-            if self.tabs is not None and e.get("type") == "share" and e.get("from") in self.tabs:
-                self.tabs.add(e.get("tab"))  # a tab opened from a watched tab is watched too
             if e.get("type") == "page":
                 self.loaded[e.get("tab")] = time.time()
             if e.get("type") == "dialog" and time.time() - self.loaded.get(e.get("tab"), 0) < 6:
                 return None
-            if self.tabs is not None and e.get("tab") not in self.tabs:
-                return None
+            opened_here = e.get("type") == "share" and self.tabs is not None and e.get("from") in self.tabs
+            if self.tabs is not None and e.get("tab") not in self.tabs and not opened_here:
+                return None  # only the share line of a tab opened from a watched tab, not its events
         d = describe(e)
         if not d:
             return None

@@ -31,7 +31,7 @@ Yarik presses Send / Submit himself: click refuses send / submit buttons; never 
 `events` returns what Yarik did in shared tabs (pages, clicks, typing, dialogs, selected text); pass `since` = the last `seq` you saw.
 A `selection` event means Yarik highlighted that text: usually he wants you to look at it (explain, use or answer it).
 If you were started with a prompt like «чекни вкладку tXXXX», call `tabs`, then `snapshot` / `text` for that tab, then
-call `watch_tab(tab)` (`unwatch_tab` stops): live events of that tab and of every tab opened from it (see `share` with reason child)
+call `watch_tab(tab)` (`unwatch_tab` stops): live events of that tab (a tab opened from it only shows up as one `share` line)
 then arrive as <channel source="browser-elitra" via="tab_event" tab="tXXXX"> events with `#tab <id> HH:MM:SS <what>` text. A «чекни вкладку
 tXXXX» message from the browser console subscribes you by itself. Only a session started WITHOUT the channel flag needs the Monitor
 tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <your session id> --tab tXXXX` (watch_tab returns

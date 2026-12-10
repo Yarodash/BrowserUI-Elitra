@@ -175,7 +175,7 @@ class TabEvents(unittest.TestCase):
             {"seq": 4, "type": "click", "tab": "tchild1", "ts": "2026-12-10T10:00:04", "el": {"tag": "a", "text": "inchild"}},
         ]
         for _ in range(50):
-            if len(got) >= 3:
+            if len(got) >= 2:
                 break
             time.sleep(0.1)
         stop.set()
@@ -183,7 +183,7 @@ class TabEvents(unittest.TestCase):
         lines = [l for _, l in got]
         self.assertTrue(any(l.startswith("#tab tmine1 10:00:02 клик button «Buy»") for l in lines), lines)
         self.assertTrue(any("tchild1" in l and "child" in l for l in lines), lines)
-        self.assertTrue(any("inchild" in l for l in lines), lines)
+        self.assertFalse(any("inchild" in l for l in lines), lines)  # a tab opened from a watched one is not followed
         self.assertFalse(any("foreign" in l for l in lines), lines)
 
     def test_link_pushes_with_meta(self):
