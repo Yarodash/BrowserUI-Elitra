@@ -141,6 +141,18 @@
         "console"
       ]
     },
+    "tab-events-on-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py events on --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "tab-events-off-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py events off --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
     "theme-claude": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set claude",
       "needs": [
@@ -404,6 +416,14 @@
         {
           "label": "События юзера: выкл",
           "do": "user-events-off"
+        },
+        {
+          "label": "События вкладки: вкл (id вкладки из буфера)",
+          "do": "tab-events-on-clip"
+        },
+        {
+          "label": "События вкладки: выкл (id вкладки из буфера)",
+          "do": "tab-events-off-clip"
         },
         {
           "label": "Тема: Claude",

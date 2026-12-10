@@ -3,7 +3,8 @@ Used by mcp/elitra_link.py (pushes the lines as channel events: the normal path)
 sessions started without the channel flag). Stdlib only.
 
 Selection: the main console (tabs=None) gets every tab; a session only its tabs: «чекни вкладку tXXXX» in its messages and tabs
-added by hand (watch_tab / --tab). A tab opened from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
+added by hand (watch_tab / --tab); «отпусти вкладку tXXXX» in its messages (the tab was bound to another session or unbound in
+the browser) drops the tab again, like unwatch_tab. A tab opened from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
 its `share` line still tells the session that it was opened. Typing is not reported (only that
 a form was submitted), nor anything inside Elitra's own console / panels, nor the notices a page shows while it loads."""
 import json
@@ -14,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 CHECK = re.compile(r"чекни вкладку (t[0-9a-z]{4,12})", re.I)
+RELEASE = re.compile(r"отпусти вкладку (t[0-9a-z]{4,12})", re.I)
 OWN_UI = ("Автозапись голоса", "Эта сессия (главная)", "Скрипты сайта", "Меню браузера")  # Elitra's own panels
 
 
@@ -70,8 +72,13 @@ class Watch:
                 self.tabs.discard(tab)
 
     def add_from_text(self, text):
+        """«чекни вкладку tX» adds tX, «отпусти вкладку tX» removes it (the userscript sends these when a tab is bound /
+        released); -> the tabs added."""
         found = CHECK.findall(text or "")
         self.add(*found)
+        for tab in RELEASE.findall(text or ""):
+            if tab not in found:
+                self.remove(tab)
         return found
 
     def listed(self):

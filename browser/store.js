@@ -11,8 +11,15 @@ const errText = (e) => String((e && e.message) || e);
 
 export function createStore(ctx) {
   const api = ctx.api;
+  // ONE console for all tabs (browser/mount.js): with a userscript that keeps the console's shared settings (ctx.prefs.on(),
+  // userscript 3.25+) the viewed session and project are the same in every tab and on every site (prefs origin / originLabel
+  // / proj); each browser tab has only its own binding (data-cb-bind, see `watcher`). Older userscript: per tab, as below.
+  const prefs = ctx.prefs && ctx.prefs.on() ? ctx.prefs : null;
+  const prefsOn = () => !!(ctx.prefs && ctx.prefs.on());
+  let applyingPrefs = false;  // following another tab's change: nothing is written back
   let projectId = 'elitra';  // the current project (global, not per site)
   try { projectId = localStorage.getItem('elitra-project') || 'elitra'; } catch (_) { /* storage off */ }
+  if (prefs && typeof prefs.get('proj') === 'string' && prefs.get('proj')) projectId = prefs.get('proj');
   let gen = 0;  // grows with every project switch: answers of the old project are dropped
   let originId = '';  // a chosen Claude session (the «Сессия» row of the ⋮ panel); '' = the default one of the project
   // the chosen session is kept PER TAB (sessionStorage: survives reloads and same-tab navigations); a fresh choice of the bridge
@@ -41,9 +48,14 @@ export function createStore(ctx) {
     if (fresh) { watcher = { id: fresh, label: sessionStorage.getItem(OLABEL) || fresh }; sessionStorage.setItem(WKEY, JSON.stringify(watcher)); }
     if (!watcher || typeof watcher !== 'object' || typeof watcher.id !== 'string') watcher = null;
   } catch (_) { watcher = null; /* storage off or a bad value */ }
-  // The TAB's share state decides everything (the bridge userscript sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date):
-  // unshared = only the ⋮ panel (dock + a session list to connect with); shared = the whole console, connected to the tab's session
-  // (this tab's choice, else the site's last choice elitra-last:<host>, else the main one). The standalone page is always shared.
+  // the tab's binding kept by the userscript (3.25+): <html data-cb-bind="{id, label}">, no attribute = not bound
+  const bindAttr = () => {
+    try { const b = JSON.parse(document.documentElement.getAttribute('data-cb-bind') || 'null'); return b && typeof b === 'object' && typeof b.id === 'string' ? { id: b.id, label: String(b.label || '') } : null; } catch (_) { return null; }
+  };
+  if (prefs) watcher = bindAttr();
+  // The tab's share state (the bridge userscript sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date) is
+  // `shared`; the console itself is connected in every tab (ctx.alwaysConnected: browser/mount.js and the standalone page), so it
+  // shows the chat also in a tab bound to no session. Without alwaysConnected an unshared tab would get only the ⋮ panel.
   const shareRoot = document.documentElement;  // the PAGE's root also for the Picture-in-Picture store
   const isShared = () => !!ctx.alwaysConnected || shareRoot.getAttribute('data-cb-shared') === '1';
   const LKEY = 'elitra-last:' + location.hostname;
@@ -53,8 +65,13 @@ export function createStore(ctx) {
     if (!originId && last && last !== 'main') originId = last;
     if (originId) originCheck = true;
   } catch (_) { /* storage off */ }
-  const saveOrigin = (id, label) => { try { if (id) { sessionStorage.setItem(OKEY, id); sessionStorage.setItem(OLABEL, label || id); } else { sessionStorage.removeItem(OKEY); sessionStorage.removeItem(OLABEL); } } catch (_) { /* storage off */ } };
-  const originLabel = () => { try { return sessionStorage.getItem(OLABEL) || originId; } catch (_) { return originId; } };
+  if (prefs && typeof prefs.get('origin') === 'string') { originId = prefs.get('origin'); originCheck = !!originId; }  // the one console's session
+  const saveOrigin = (id, label) => {
+    try { if (id) { sessionStorage.setItem(OKEY, id); sessionStorage.setItem(OLABEL, label || id); } else { sessionStorage.removeItem(OKEY); sessionStorage.removeItem(OLABEL); } } catch (_) { /* storage off */ }
+    if (prefsOn() && !applyingPrefs && (ctx.prefs.get('origin') !== (id || '') || (id && ctx.prefs.get('originLabel') !== (label || id)))) ctx.prefs.set({ origin: id || '', originLabel: id ? label || id : null });
+  };
+  const originLabel = () => (prefsOn() && originId && ctx.prefs.get('origin') === originId && ctx.prefs.get('originLabel')) || (() => { try { return sessionStorage.getItem(OLABEL) || originId; } catch (_) { return originId; } })();
+  if (prefs && prefs.get('origin') === undefined) { saveOrigin(originId, originLabel()); if (!prefs.get('proj')) prefs.set({ proj: projectId }); }  // the first tab with the shared console seeds it
   const P = (o) => (originId ? { ...o, origin: originId } : { ...o, project: projectId });
   // the page the user writes from goes with each message (Claude must know which site a request is about)
   // the page the user is on, for «где я»: a local PDF opened in the Elitra pdf.js viewer (127.0.0.1:<port>/pdf/web/viewer.html?file=/pdf/file?path=X)
@@ -82,7 +99,11 @@ export function createStore(ctx) {
     rec: (() => { try { return localStorage.getItem('elitra-autorec') === '1'; } catch (_) { return false; } })(),  // always-listening voice mode
     recLive: false,      // the microphone is on right now
     recNote: '',         // short notice (the mode switched itself off)
-    watcher,             // {id, label}: the session this browser tab is handed to (id '' = the main one), null = none; see WKEY
+    watcher,             // {id, label}: the session this browser tab is bound to (id '' = the main one), null = none; see WKEY / data-cb-bind
+    shared: shareRoot.getAttribute('data-cb-shared') === '1',  // the tab itself is shared with Claude (the userscript's switch)
+    tabEv: null,         // this tab's «События в консоль» (the 🔔 button): {on: global, tabOn: this tab (undefined: an old server)} | null
+    cprefs: prefs ? prefs.all() : null,  // the console's settings shared by all tabs (ctx.prefs), null = an older userscript
+    bindNote: '',        // a short note under the tab's 🔗 / 🔔 buttons
     ui: { title: '', pinned: [], task: null, questions: [], thread: null },
     tasks: [],
     inbox: [],           // [{id, ts, text}] the user's own messages from the server
@@ -122,6 +143,12 @@ export function createStore(ctx) {
     set({ note: text });
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => set({ note: '' }), 4000);
+  };
+  let bindNoteTimer = null;
+  const bindFlash = (text) => {  // a short note under the tab's 🔗 / 🔔 buttons (TabBind)
+    set({ bindNote: text });
+    clearTimeout(bindNoteTimer);
+    bindNoteTimer = setTimeout(() => set({ bindNote: '' }), 4000);
   };
 
   // ---------------------------------------------------------------- looks: live stylesheet
@@ -163,9 +190,13 @@ export function createStore(ctx) {
     }
     return [];
   }
+  // a hidden tab (another tab is in front: the same console is there) polls every 5 s; shown again, it polls at once
+  let polling = false;
+  const hiddenTab = () => doc.visibilityState === 'hidden' && !ctx.poppedOut;
   async function poll() {
     if (stopped || !state.connected) return;
     const g = gen;
+    polling = true;
     try {
       const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + pq());
       if (g !== gen) return;  // the project was switched meanwhile: a new poll loop is running
@@ -234,9 +265,14 @@ export function createStore(ctx) {
       if (g !== gen) return;
       if (originId && /404|origin|нет такого/i.test(errText(e))) { originNotice = 'сессия ' + originLabel() + ' закрыта — переключил на главную'; originCheck = false; originId = ''; saveOrigin(''); setLast('main'); resetFeed({ origin: '' }); return; }  // the chosen session is gone: back to the default one
       set({ net: errText(e) });
-    }
-    if (!stopped && g === gen) pollTimer = setTimeout(poll, 1000);
+    } finally { if (g === gen) polling = false; }
+    if (!stopped && g === gen) pollTimer = setTimeout(poll, hiddenTab() ? 5000 : 1000);
   }
+  const pollNow = () => {  // the tab is shown again: no waiting for the slow timer
+    if (stopped || !state.connected || polling || hiddenTab()) return;
+    clearTimeout(pollTimer);
+    poll();
+  };
 
   // ---------------------------------------------------------------- sending
   // photos: blob: URLs (GitHub's CSP allows blob: and data: images, not 127.0.0.1); all revoked in stop()
@@ -537,6 +573,7 @@ export function createStore(ctx) {
   const originOf = (id) => state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default)) || null;
   const labelOf = (id, o) => (o ? (o.label || (o.default ? 'главная' : (o.folder || o.name || id))) : id || 'главная');
   function setWatcher(w) {
+    if (prefsOn()) { w = bindAttr(); if (JSON.stringify(w) !== JSON.stringify(state.watcher)) { watcher = w; set({ watcher: w }); } return; }  // the userscript keeps the binding
     watcher = w;
     try { sessionStorage.setItem(WKEY, JSON.stringify(w || null)); } catch (_) { /* storage off */ }
     set({ watcher: w });
@@ -556,8 +593,9 @@ export function createStore(ctx) {
     setLast(id || 'main');
     if (was) resetFeed({ origin: id }); else set({ origin: id });
   }
-  // «Следить за вкладкой»: hand THIS browser tab to the viewed session (or `id`): cb-connect makes the userscript share the
-  // tab and send that session «чекни вкладку tXXXX (url)» (the main one: share only). The watcher is set when it answers ok.
+  // Bind THIS browser tab to the viewed session (or `id`; the console's bind button, the old «Следить за вкладкой»): cb-connect
+  // makes the userscript share the tab, send that session «чекни вкладку tXXXX (url)», release the one bound before
+  // («отпусти вкладку …») and keep the binding (data-cb-bind). An older userscript: the watcher is set here when it answers ok.
   let pendingWatch = null;
   function watchTab(id) {
     id = id == null ? originId : id || '';
@@ -565,7 +603,46 @@ export function createStore(ctx) {
     pendingWatch = { id, label: labelOf(id, o) };
     try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: id || (o && o.id) || '', label: pendingWatch.label }) })); } catch (_) { pendingWatch = null; }  // main included
   }
-  function applyShare() {  // data-cb-shared flipped
+  // «Отвязать»: no session is responsible for this tab any more; the userscript (3.25+) releases the session and takes the tab
+  // back (= «Забрать»). -> Promise<bool>
+  function unbindTab() {
+    return new Promise((resolve) => {
+      let done = false;
+      const fin = (ok, msg) => { if (done) return; done = true; recWin.removeEventListener('cb-unbind-result', on); clearTimeout(t); if (msg) bindFlash(msg); resolve(ok); };
+      const on = (e) => { let d = null; try { d = JSON.parse(e.detail); } catch (_) { /* bad detail */ } fin(!!(d && d.ok), d && d.ok ? 'вкладка отвязана' : 'не отвязалась: ' + ((d && d.error) || '?')); };
+      const t = setTimeout(() => fin(false, prefsOn() ? 'userscript не ответил' : 'обнови userscript моста (⋮ → «⬆ обновить мост»): нужен 3.25+'), prefsOn() ? 15000 : 2500);
+      recWin.addEventListener('cb-unbind-result', on);
+      try { recWin.dispatchEvent(new CustomEvent('cb-unbind', { detail: '{}' })); } catch (_) { fin(false, 'не вышло'); }
+    });
+  }
+  // the tab's own «События в консоль» (the 🔔 button next to the binding): GET / POST /api/user_events with the tab id
+  const tabId = () => shareRoot.getAttribute('data-cb-tab') || '';
+  async function refreshTabEvents() {
+    const tab = tabId();
+    if (!tab || stopped) return;
+    try {
+      const r = await api.get('/api/user_events?tab=' + encodeURIComponent(tab));
+      if (!stopped && tab === tabId()) set({ tabEv: { on: r.on !== false, tabOn: typeof r.tab_on === 'boolean' ? r.tab_on : undefined } });  // no tab_on: the server is older (restart it)
+    } catch (_) { /* the button keeps its last state */ }
+  }
+  async function setTabEvents(on) {  // -> the new state; failures flash
+    const tab = tabId();
+    if (!tab) return null;
+    try {
+      const r = await api.post('/api/user_events', { on: !!on, tab });
+      if (!r || typeof r.tab_on !== 'boolean') throw new Error((r && r.error) || 'перезапусти сервер консоли');
+      set({ tabEv: { on: r.on !== false, tabOn: r.tab_on } });
+      bindFlash('События этой вкладки: ' + (on ? 'вкл' : 'выкл') + (on && r.on === false ? ' (но «События в консоль» выключены для всех)' : ''));
+      return r.tab_on;
+    } catch (e) { bindFlash('не переключилось: ' + errText(e)); refreshTabEvents(); return null; }
+  }
+  function applyShare() {  // data-cb-shared / data-cb-bind flipped
+    const sh = shareRoot.getAttribute('data-cb-shared') === '1';
+    if (sh !== state.shared) {
+      set({ shared: sh });
+      if (!sh && !prefsOn()) setWatcher(null);  // an older userscript: the tab was taken back («Забрать»), nobody watches it
+    }
+    if (prefsOn()) setWatcher(null);  // re-read data-cb-bind
     const on = isShared();
     if (on === state.connected || stopped) return;
     if (on) { resetFeed({ connected: true }); recSync(); return; }
@@ -600,6 +677,7 @@ export function createStore(ctx) {
     if (id === projectId) return;
     projectId = id;
     try { localStorage.setItem('elitra-project', id); } catch (_) { /* storage off */ }
+    if (prefsOn() && !applyingPrefs && ctx.prefs.get('proj') !== id) ctx.prefs.set({ proj: id });
     saveOrigin(''); originCheck = false;
     originId = '';  // choosing a project leaves the chosen session
     gen++;
@@ -662,13 +740,31 @@ export function createStore(ctx) {
   const onConnectResult = (e) => {  // the userscript answers cb-connect
     try {
       const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
-      if (d && d.ok === false) flash('не удалось подключить вкладку к сессии');
+      if (d && d.ok === false) bindFlash('не удалось привязать вкладку к сессии' + (d.error === 'needs a click' ? ': нужен клик' : ''));
       else if (d && d.ok && pendingWatch) setWatcher(pendingWatch);
       pendingWatch = null;
     } catch (_) { /* bad detail */ }
   };
-  const shareObs = new MutationObserver(applyShare);
-  shareObs.observe(shareRoot, { attributes: true, attributeFilter: ['data-cb-shared'] });
+  // another tab changed the one console's session / project (or full screen: App reads cprefs): this one follows
+  function applyPrefs() {
+    if (!prefsOn() || stopped) return;
+    const all = ctx.prefs.all();
+    if (JSON.stringify(all) !== JSON.stringify(state.cprefs)) set({ cprefs: all });
+    const proj = typeof all.proj === 'string' && all.proj ? all.proj : null;
+    applyingPrefs = true;
+    try {
+      if (proj && proj !== projectId) switchProject(proj);
+      if (typeof all.origin === 'string' && all.origin !== originId) switchOrigin(all.origin);
+    } finally { applyingPrefs = false; }
+  }
+  const shareObs = new MutationObserver((recs) => {
+    if (recs.some((r) => r.attributeName === 'data-cb-console')) applyPrefs();
+    if (recs.some((r) => r.attributeName === 'data-cb-shared' || r.attributeName === 'data-cb-bind')) applyShare();
+    if (recs.some((r) => r.attributeName === 'data-cb-tab')) refreshTabEvents();
+  });
+  shareObs.observe(shareRoot, { attributes: true, attributeFilter: ['data-cb-shared', 'data-cb-bind', 'data-cb-console', 'data-cb-tab'] });
+  const onShown = () => { if (doc.visibilityState === 'visible') { pollNow(); refreshTabEvents(); } };
+  doc.addEventListener('visibilitychange', onShown);
   recWin.addEventListener('cb-connect-result', onConnectResult);
   doc.addEventListener('visibilitychange', syncRead);
   recWin.addEventListener('focus', syncRead);
@@ -676,13 +772,14 @@ export function createStore(ctx) {
   // ---------------------------------------------------------------- start / stop
   loadStyle(); if (state.connected) poll();  // not chained: a slow or hung /api/style must not hold back the first poll
   recSync();
+  refreshTabEvents();
   function stop() {
     stopped = true;
     if (recStop) { const f = recStop; recStop = null; f(false); }
     clearTimeout(recRetry); clearTimeout(recNoteT);
     doc.removeEventListener('visibilitychange', recSync); recWin.removeEventListener('focus', recSync); recWin.removeEventListener('storage', onStorage);
-    shareObs.disconnect(); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
-    clearTimeout(pollTimer); clearTimeout(readyTimer); clearTimeout(noteTimer);
+    shareObs.disconnect(); doc.removeEventListener('visibilitychange', onShown); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
+    clearTimeout(pollTimer); clearTimeout(readyTimer); clearTimeout(noteTimer); clearTimeout(bindNoteTimer);
     if (sheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
     urls.forEach((u) => URL.revokeObjectURL(u));
     urls.clear();
@@ -691,7 +788,8 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, userEvents, setUserEvents, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, refreshOrigins, pickFolder, addProject, removeProject, renameTab,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, removeProject, renameTab,
+    prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,
     draftKey: DRAFT_KEY,
   };
 }

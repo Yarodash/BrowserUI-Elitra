@@ -127,6 +127,9 @@ registered handlers or slots counts as running even without a stop function. Exa
 - v3.22: **agent cursor reworked** (see «Agent cursor» below): fills are typed letter by letter (fill `instant` to skip), frames slide field to field, flights retarget mid-air, parallel ops of one session show as one head + tethered satellites, «думает · 12 с» live tag and a top-right dock for long thinking, «готово ✓» from the bridge's `/agents` turn state, a hover card with the session's task, one colour per session shared with the console tab (server `hue`), noise (clocks, carousels) never «изменилось», top layer above modal dialogs.
 - v3.23: the cursor re-raises itself the moment a dialog / popover / fullscreen opens.
 - v3.24: the user's forwarded events fly as small white particles into the receiving session's cursor (see «Agent cursor»).
+- v3.25: **one Elitra console for all tabs, a binding per tab** (see «One console, a binding per tab» below): the userscript keeps
+  the console's shared settings in GM storage (`cbConsole`, published as `<html data-cb-console>`) and each tab's binding with the
+  tab (`GM_saveTab`, published as `<html data-cb-bind>`); `cb-unbind` / `cb-unbind-result`; «Забрать» also unbinds.
 - v3.2: `@run-at document-start`. A page script may have a static `css` (stored as `data/page-scripts/<id>.css`; `script_save` op / CLI `--css-file` / MCP `css`, `""` removes it; returned by `/scripts` and `script_get`). As the very first thing the userscript injects the `css` of every «авто» (or running) script matching the host from its GM storage copy (GM_addStyle), before the body exists, so a navigation never shows the page's default look. The rest of the boot waits for DOMContentLoaded. «авто» scripts run at once from the stored copy; the background sync then applies changes in place, never by a reload: css updates the early style; changed code of a running script goes to the runner as a second injection (`window.__cbRunner.update`) and the script is stopped and started again (a page that ignores a second injection, e.g. GitHub, gets a note to reload); a newly «авто» script starts. The early style goes when the script is stopped and not «авто». The prerender guard (`whenShown`) stays for everything but the early CSS. Test: `scenario.py --early`.
 - The userscript keeps a copy in Tampermonkey storage, so the buttons and auto-run work in unshared tabs and with
   the bridge down. A shared tab picks up changes at once (the bridge's `srev` in every `/next` answer); elsewhere
@@ -159,7 +162,8 @@ it declares the experimental capability `claude/channel`, so messages typed in t
 `inbox_watch.py --origin <id>` Monitor command). **One delivery path per session**: with the channel flag, `elitra_link`
 also pushes the `#tab <id> HH:MM:SS <what>` events (selection and formatting: `mcp/tab_events.py`, same as `inbox_watch.py`) of the
 session's shared tabs as channel events with `meta via="tab_event" tab=<id>`: the tabs named in «чекни вкладку tXXXX» messages from the
-console, tabs added with the tool `watch_tab(tab)` (`unwatch_tab` removes) and tabs opened from those. No Monitor is needed, and
+console (a later «отпусти вкладку tXXXX» drops it: the tab was bound to another session or unbound), tabs added with the tool
+`watch_tab(tab)` (`unwatch_tab` removes) and tabs opened from those. No Monitor is needed, and
 `bridge ... watch` is only for scripts. A session started without the flag keeps `inbox_watch.py --origin <id> [--tab tXXXX]` (it
 prints the same lines; for a session that has a channel it prints `#status: у сессии есть канал…` and exits). The hello of the link
 carries `proto: 2` and the real `channel_active` (is the claude process started with the flag): the server trusts only that; an old
@@ -174,6 +178,31 @@ the bridge still records every event (memory + `data/logs/bridge-events.jsonl`) 
 the CLI `events` — still returns them on an explicit request. Page ops by Claude are not affected. `/events` answers carry
 `user_events: true|false`. The followers' `since` moves on while it is off: switched on again, only new events are pushed
 (nothing from the muted time is replayed). It applies to running sessions at once (the filter is in the server, not in the link).
+**Per tab** (the console's 🔔 button next to the tab's binding, MCP `user_events(on, tab)`, `tools/elitra_api.py events on|off|status
+<tab>`, the panel menu «События вкладки: вкл / выкл (id вкладки из буфера)»): the same file lists the tabs switched off
+(`{"on": true, "off_tabs": ["t…"]}`, the newest 200; `GET /api/user_events?tab=tX` -> `{on, tab, tab_on}`, `POST {on, tab}`). Such a
+tab is treated as if the global switch were off for it alone: no `#tab …` line of it reaches anyone, `/event` answers `on: false`
+(no particle flies), `/events?all=1` still has its events. The global switch keeps the list.
+
+### One console, a binding per tab (userscript 3.25+)
+The Elitra console (page script `elitra-console`, `browser/mount.js` + `browser/store.js` + `ui/App.jsx`) is ONE console for all
+browser tabs: its window (place, size, open / closed, full screen) and the session / project it shows are the same in every tab and
+on every site, live (a change in one tab shows in the others). They live in the userscript's GM storage `cbConsole`
+(`{open, geo: {right, top, width, height}, full, origin, originLabel, proj}`), published on `<html data-cb-console>` (JSON) and changed
+by the page with the window event `cb-console-set` (detail: a JSON patch, `null` removes a key); another tab's change arrives
+through `GM_addValueChangeListener`. Without that attribute (an older userscript) the console keeps them per site / per tab as before.
+The console shows the chat in every tab, bound or not.
+What differs per tab is its **binding**: the Claude session responsible for the tab, `{id, label}` (id `''` = the main one) or none,
+kept with the tab (`GM_saveTab`: survives reloads and navigations to other sites) and published as `<html data-cb-bind>` (JSON; no
+attribute = not bound). Two icon buttons at the right end of the console's session tabs:
+- 🔗 (in the bound session's colour, the same as its tab dot and its agent cursor; the console's top edge gets a line in that colour):
+  a list of the sessions to bind the tab to, and «Отвязать». Binding = `cb-connect {id, label}`: the tab is shared, the session
+  gets «чекни вкладку tXXXX (url)» (its `elitra_link` watches the tab = `watch_tab`), the session bound before gets
+  «отпусти вкладку tXXXX (…)» (`mcp/tab_events.py` drops the tab = `unwatch_tab`). «Отвязать» = `cb-unbind`: the session is
+  released and the tab is taken back (= «Забрать», which also clears the binding). The badge menu «Консоль ▾» binds the same way.
+  Binding does not change what the console shows; a click on a session tab only views that session (in all tabs).
+- 🔔 this tab's «События в консоль» (above); the switch for all tabs stays the ⋮ tile.
+The right-click Elitra menu stays for shared / bound tabs. A hidden tab polls the console every 5 s (at once when shown again).
 
 ## CLI for Claude
 
@@ -362,6 +391,9 @@ Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value
 - Extension (fake chrome.* API, no browser): `node bridge/tests/test_extension_shot.js`.
 - Agent cursor helpers: `node tests/test_agent_cursor.mjs`; by eye: `bridge/tests/agent_cursor_demo.html`.
 - Scenes and concurrent page scripts in headless Chromium (Playwright): `python -I tests/test_scenes.py -v`.
+- One console for all tabs + a binding per tab, two tabs on two origins running the real userscript and console in headless
+  Chromium against a copy of the server: `python -I tests/test_console_shared.py` (`ELITRA_SHOTS=<dir>`: screenshots);
+  per-tab «События в консоль» and «чекни / отпусти вкладку»: `.venv\Scripts\python.exe -I tests/test_user_events.py`.
 - Browser: `bridge/tests/bridge_test/` has a test site (React inputs, contenteditable, file input, Send button, pushState,
   dialog, chat messages, cross-origin iframe) that runs the real userscript through a small GM_* shim. See
   `bridge/tests/bridge_test/serve_test.py` and `bridge/tests/bridge_test/scenario.py` (ops plus a series of navigations with a

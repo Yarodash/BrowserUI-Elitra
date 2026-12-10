@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.24
+// @version      3.25
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -73,6 +73,7 @@
     tab: '', shared: false, gen: 0, req: null, leaving: false, busy: false,
     frame: IS_TOP ? 'top' : 'f' + rand(), page: rand(), done: [], lastOk: 0, wasDown: false,
     status: 'off', extra: '', compact: false, note: '', noteTimer: null,
+    bind: null,  // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none (see «binding» below)
   };
 
   // ------------------------------------------------------------------------------------------ transport
@@ -2736,7 +2737,10 @@ ${defs}
     t.shared = !S.shared;
     GM_saveTab(t);
     if (t.shared) startShared('share');
-    else { emit({ type: 'unshare', url: location.href }); await flush(); stopShared(); }
+    else {
+      emit({ type: 'unshare', url: location.href }); await flush(); stopShared();
+      if (S.bind) { const prev = S.bind; await saveBind(null); releaseTab(prev, 'доступ к вкладке забран'); }  // «Забрать» = no session is bound any more
+    }
   }
 
   // ------------------------------------------------------------------------------------------ «▸ Claude»
@@ -2778,6 +2782,39 @@ ${defs}
       });
     } catch (e) { resolve(null); }
   });
+  // ------------------------------------------------------------------------------------------ binding: the tab's session
+  // Every browser tab has its own binding: the Claude session responsible for it, {id, label} (id '' = the main one), or none.
+  // Kept with the tab (GM_saveTab: survives reloads and navigations to other sites) and published on <html> as data-cb-bind
+  // (JSON; no attribute = not bound) for the Elitra console, whose bind button (cb-connect / cb-unbind) and the badge menu
+  // «Консоль ▾» (connectOrigin) set it. Bound = the tab is shared and that session got «чекни вкладку tXXXX» (its elitra_link
+  // then watches the tab: watch_tab). A session that loses the tab (another one bound, «Отвязать», «Забрать») gets
+  // «отпусти вкладку tXXXX» (mcp/tab_events.py: it stops watching it, = unwatch_tab).
+  async function saveBind(b) {
+    S.bind = b && typeof b === 'object' ? { id: String(b.id || ''), label: String(b.label || '') } : null;
+    const t = await getTab();
+    if (S.bind) t.bind = S.bind; else delete t.bind;
+    GM_saveTab(t);
+    publishState();
+  }
+  function releaseTab(prev, why) {  // the session that had this tab lets it go
+    if (!prev || !prev.id || !S.tab) return Promise.resolve(null);
+    return elitraApi('POST', '/api/send', { origin: prev.id, text: `отпусти вкладку ${S.tab} (${why})` }, 8000);
+  }
+  async function bindTo(id, label) {  // id '' = the main one (share only); -> false when the session was not told
+    if (!S.shared) await toggleShare();
+    await flush();
+    if (id && !(await elitraApi('POST', '/api/send', { origin: id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8000))) return false;
+    const prev = S.bind;
+    await saveBind({ id, label });
+    if (prev && prev.id !== id) releaseTab(prev, 'за неё теперь отвечает ' + (label || 'другая сессия'));
+    return true;
+  }
+  async function unbindTab() {  // «Отвязать»: no session is responsible and Claude no longer sees the tab (= «Забрать»)
+    if (S.shared) return toggleShare();
+    const prev = S.bind;
+    await saveBind(null);
+    releaseTab(prev, 'вкладку отвязали');
+  }
   async function connectOrigin(o) {  // a real click on the menu item: switch the console at once, share the tab, tell that session
     closeMenu();
     const label = o.label || o.folder || o.name || o.id;
@@ -2787,10 +2824,8 @@ ${defs}
     // a string detail (an object would not cross from this sandbox into the page)
     window.dispatchEvent(new CustomEvent('cb-origin', { detail: JSON.stringify({ id: o.id }) }));
     flash('подключаю к ' + clip(label, 24) + '…');
-    if (!S.shared) await toggleShare();
-    await flush();
-    const r = await elitraApi('POST', '/api/send', { origin: o.id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8000);
-    flash(r ? 'подключено к ' + clip(label, 24) : 'Elitra не ответил');
+    const ok = await bindTo(o.id, label);
+    flash(ok ? 'подключено к ' + clip(label, 24) : 'Elitra не ответил');
   }
   let menu = null;
   function closeMenu() { if (menu) { menu.remove(); menu = null; } }
@@ -2849,28 +2884,56 @@ ${defs}
     }
     }
   }
-  // «Подключить» from the Elitra console (cb-connect, detail = JSON {id, label}): what connectOrigin does, without the
-  // menu: share the tab, tell that session to check it. Answers with cb-connect-result {ok, tab}. Page JS can fire the
-  // event too, so it is honoured only within 5 s of a real click / key press (a page cannot fake those).
+  // «Привязать» from the Elitra console (cb-connect, detail = JSON {id, label}): what connectOrigin does, without the
+  // menu: share the tab, tell that session to check it, bind the tab to it. Answers with cb-connect-result {ok, tab}.
+  // cb-unbind (the console's «Отвязать»): release the session, take the tab back; answers cb-unbind-result {ok}.
+  // Page JS can fire these events too, so they are honoured only within 5 s of a real click / key press (a page cannot fake those).
   if (IS_TOP) {
     let lastTrusted = 0;
     for (const t of ['pointerdown', 'mousedown', 'click', 'keydown']) window.addEventListener(t, (e) => { if (e.isTrusted) lastTrusted = Date.now(); }, true);
+    const gesture = () => Date.now() - lastTrusted < 5000 || !!(navigator.userActivation && navigator.userActivation.isActive);
     const answer = (o) => window.dispatchEvent(new CustomEvent('cb-connect-result', { detail: JSON.stringify(o) }));
     window.addEventListener('cb-connect', async (e) => {
       let d; try { d = JSON.parse(e.detail); } catch (_) { d = null; }
       if (!d || typeof d !== 'object') return answer({ ok: false, error: 'bad request' });
       const id = d.id == null ? '' : String(d.id);
       const main = id === '' || id === 'main';  // the main session: only share the tab, send nothing
-      const gesture = Date.now() - lastTrusted < 5000 || !!(navigator.userActivation && navigator.userActivation.isActive);
-      if (!gesture) return answer({ ok: false, error: 'needs a click' });
+      if (!gesture()) return answer({ ok: false, error: 'needs a click' });
       try {
-        if (!S.shared) await toggleShare();
-        await flush();
-        if (main) return answer({ ok: true, tab: S.tab });
-        const r = await elitraApi('POST', '/api/send', { origin: id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8000);
-        answer({ ok: !!r, tab: S.tab });
+        const ok = await bindTo(main ? '' : id, clip(String(d.label || ''), 60));
+        answer({ ok, tab: S.tab });
       } catch (err) { answer({ ok: false, error: String((err && err.message) || err) }); }
     });
+    const answerU = (o) => window.dispatchEvent(new CustomEvent('cb-unbind-result', { detail: JSON.stringify(o) }));
+    window.addEventListener('cb-unbind', async () => {
+      if (!gesture()) return answerU({ ok: false, error: 'needs a click' });
+      try { await unbindTab(); answerU({ ok: true, tab: S.tab }); } catch (err) { answerU({ ok: false, error: String((err && err.message) || err) }); }
+    });
+  }
+  // ------------------------------------------------------------------------------------------ one console for all tabs
+  // What must be the same in every tab of the Elitra console (page script elitra-console) is kept here, in GM storage
+  // (cbConsole), not in a site's localStorage: one value across all sites. Its window (place and size, open / closed,
+  // full screen), the viewed session and project. Published on <html> as data-cb-console (JSON; the attribute is there =
+  // this userscript keeps them); the console asks for a change with the window event cb-console-set (detail: JSON patch,
+  // null deletes a key). A change made in another tab arrives through GM_addValueChangeListener.
+  // (function declarations, no consts: publishState may run before this point of boot)
+  function consolePrefs() { try { const v = GM_getValue('cbConsole', null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
+  function publishConsole() {
+    const de = document.documentElement, v = JSON.stringify(consolePrefs());
+    if (de.getAttribute('data-cb-console') !== v) de.setAttribute('data-cb-console', v);
+  }
+  if (IS_TOP) {
+    window.addEventListener('cb-console-set', (e) => {
+      let p; try { p = JSON.parse(e.detail); } catch (_) { return; }
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return;
+      const cur = consolePrefs(), next = Object.assign({}, cur);
+      for (const [k, v] of Object.entries(p)) if (/^[a-zA-Z]{1,24}$/.test(k)) { if (v === null) delete next[k]; else next[k] = v; }
+      const sig = JSON.stringify(next);
+      if (sig.length > 4000) return;
+      if (sig !== JSON.stringify(cur)) GM_setValue('cbConsole', next);
+      publishConsole();
+    });
+    try { GM_addValueChangeListener('cbConsole', () => publishConsole()); } catch (e) { /* older Tampermonkey: the next page load */ }
   }
   if (IS_TOP) {
     document.addEventListener('keydown', (e) => {  // Alt+Shift+C: open Claude in the last folder
@@ -3306,6 +3369,9 @@ ${defs}
     const t = S.tab || '', sh = S.shared ? '1' : '0';
     if (de.getAttribute('data-cb-tab') !== t) de.setAttribute('data-cb-tab', t);
     if (de.getAttribute('data-cb-shared') !== sh) de.setAttribute('data-cb-shared', sh);
+    const b = S.bind ? JSON.stringify(S.bind) : null;
+    if (b === null) { if (de.hasAttribute('data-cb-bind')) de.removeAttribute('data-cb-bind'); } else if (de.getAttribute('data-cb-bind') !== b) de.setAttribute('data-cb-bind', b);
+    publishConsole();
   }
   function render() {
     if (!IS_TOP || !document.documentElement) return;
@@ -3454,6 +3520,8 @@ ${defs}
       const fresh = !t.id;  // the first page of this tab the script runs on
       if (fresh) { t.id = 't' + rand(); GM_saveTab(t); }
       S.tab = t.id;
+      if (t.bind && !t.shared) { delete t.bind; GM_saveTab(t); }  // taken back in a way that left the binding behind
+      S.bind = t.bind && typeof t.bind === 'object' ? { id: String(t.bind.id || ''), label: String(t.bind.label || '') } : null;
       let reason = 'load', from = '';
       if (!t.shared) {  // a tab Claude opened with the "open" op shares itself
         const p = GM_getValue('cbOpenShare', null);

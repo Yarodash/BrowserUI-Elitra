@@ -104,35 +104,64 @@ AUTOFILL = DATA / "autofill.json"
 # live followers (mcp/tab_events.py in elitra_link and inbox_watch.py, `watch`) no events, so no `#tab …` line reaches any Claude
 # session or the console; the events are still recorded (deque + log) and /events?all=1 (the `events` MCP tool / CLI: an explicit
 # request) returns them. The followers' `since` moves on meanwhile: switched on again, they get only what happens from then on.
+# Per tab (the console's 🔔 button next to the tab's binding, MCP user_events(on, tab), CLI `events on|off <tab>`): the same file
+# lists the tabs switched off, {"on": true, "off_tabs": ["t…"]} (the newest 200): such a tab is treated as if the global switch
+# were off for it alone (no receivers, nothing of it in /events without all=1).
 USER_EVENTS = DATA / "user_events.json"
-_user_events = {"key": None, "on": True, "lock": threading.Lock()}
+_user_events = {"key": None, "on": True, "off": (), "lock": threading.Lock()}
 
 
-def user_events_on():
-    """Are the user's tab events pushed to the sessions? The file is re-read only when it changes (every /events asks)."""
+def _user_events_state():
+    """{"on", "off": tuple of tabs}; the file is re-read only when it changes (every /events asks)."""
     try:
         st = USER_EVENTS.stat()
     except OSError:
-        return True
+        return {"on": True, "off": ()}
     key = (str(USER_EVENTS), st.st_mtime_ns, st.st_size)
     if key != _user_events["key"]:
         try:
-            on = json.loads(USER_EVENTS.read_text(encoding="utf-8")).get("on") is not False
-        except (OSError, ValueError, AttributeError):
-            on = True
-        _user_events.update(key=key, on=on)
-    return _user_events["on"]
+            d = json.loads(USER_EVENTS.read_text(encoding="utf-8"))
+            on = d.get("on") is not False
+            off = tuple(t for t in d.get("off_tabs") or () if isinstance(t, str))
+        except (OSError, ValueError, AttributeError, TypeError):
+            on, off = True, ()
+        _user_events.update(key=key, on=on, off=off)
+    return {"on": _user_events["on"], "off": _user_events["off"]}
+
+
+def user_events_on():
+    """Are the user's tab events pushed to the sessions (the global switch)?"""
+    return _user_events_state()["on"]
+
+
+def tab_events_on(tab):
+    """Are this tab's events pushed: the global switch is on and the tab is not switched off?"""
+    d = _user_events_state()
+    return d["on"] and tab not in d["off"]
+
+
+def _write_user_events(on, off):
+    USER_EVENTS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = USER_EVENTS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict({"on": bool(on)}, **({"off_tabs": list(off)[-200:]} if off else {}))), encoding="utf-8")
+    os.replace(tmp, USER_EVENTS)
+    _user_events["key"] = None
 
 
 def set_user_events(on):
-    """Switch it (persisted); -> the state now."""
+    """Switch it (persisted; the tabs switched off stay so); -> the state now."""
     with _user_events["lock"]:
-        USER_EVENTS.parent.mkdir(parents=True, exist_ok=True)
-        tmp = USER_EVENTS.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"on": bool(on)}), encoding="utf-8")
-        os.replace(tmp, USER_EVENTS)
-        _user_events["key"] = None
+        _write_user_events(on, _user_events_state()["off"])
     return user_events_on()
+
+
+def set_tab_events(tab, on):
+    """Switch one tab (persisted); -> whether its events are pushed now (False also while the global switch is off)."""
+    with _user_events["lock"]:
+        d = _user_events_state()
+        off = [t for t in d["off"] if t != tab] + ([] if on else [tab])
+        _write_user_events(d["on"], off)
+    return tab_events_on(tab)
 
 
 def find_plan(url):
@@ -996,7 +1025,7 @@ def follower_seen(sid, tabs):
 
 def receivers(tab, evs):
     """The sessions that get these events of `tab` live (their followers polled lately and watch the tab)."""
-    if not user_events_on():
+    if not tab_events_on(tab):
         return []
     now, froms = time.time(), {e.get("from") for e in evs if e.get("type") == "share"}
     with cv:
@@ -1040,7 +1069,7 @@ def handle_events(body):
     for i, out in outs:
         if describe_event(out):
             fwd.append(i)
-    on = user_events_on()
+    on = tab_events_on(tab)
     return {"ok": True, "fwd": fwd, "to": receivers(tab, [o for _, o in outs]) if fwd else [], "on": on}
 
 
@@ -1380,9 +1409,12 @@ class Handler(BaseHTTPRequestHandler):
                     cv.wait(end - time.time())
                 evs = [e for e in events if e["seq"] > since]
                 last = seq
-            on = user_events_on()
+            ue = _user_events_state()
+            on = ue["on"]
             if not on and q.get("all") != "1":
                 evs = []  # «События в консоль» off: live followers get nothing (their `since` still moves on); all=1 = asked for the log
+            elif ue["off"] and q.get("all") != "1":
+                evs = [e for e in evs if e.get("tab") not in ue["off"]]  # the tabs switched off one by one
             return self._json(200, {"boot": BOOT, "last": last, "events": evs[-500:], "user_events": on})
         if u.path == "/agents":  # the turn state of Claude sessions (the agent cursor's «думает» / «готово»)
             ids = [i for i in q.get("ids", "").split(",") if i][:12]

@@ -3,7 +3,9 @@
 Starts a COPY of server.py hosting a copy of the bridge (own data dir, home and free ports; the live 8790/8766 are not touched).
 Switched off with the CLI (tools/elitra_api.py events off), a tab event posted to the bridge reaches neither the channel path
 (mcp/tab_events.follow, what elitra_link pushes as `#tab …` channel events) nor the inbox path (inbox_watch.py --origin, the
-Monitor fallback), while /events?all=1 (the `events` tool) still has it; switched on, the next event reaches both."""
+Monitor fallback), while /events?all=1 (the `events` tool) still has it; switched on, the next event reaches both.
+Per tab (the console's 🔔 button next to the tab's binding): one tab switched off is not pushed, the others are; the global
+switch keeps the per-tab list."""
 import json
 import os
 import shutil
@@ -96,13 +98,50 @@ class UserEvents(unittest.TestCase):
                            capture_output=True, timeout=60)
         return r.stdout.decode("utf-8").strip()
 
-    def tab_event(self, text):
+    def tab_event(self, text, tab=TAB):
         req = urllib.request.Request(f"{self.bridge}/event", method="POST",
                                      headers={"X-Claude-Bridge": "1", "Content-Type": "application/json"},
-                                     data=json.dumps({"tab": TAB, "frame": "top", "events": [
+                                     data=json.dumps({"tab": tab, "frame": "top", "events": [
                                          {"type": "click", "el": {"tag": "button", "text": text, "path": "body>button"}}]}).encode())
         with urllib.request.urlopen(req, timeout=10) as r:
-            self.assertTrue(json.loads(r.read())["ok"])
+            res = json.loads(r.read())
+            self.assertTrue(res["ok"])
+            return res
+
+    def test_per_tab_switch(self):
+        quiet, loud = "tuev02", TAB
+        self.cli("on")
+        self.assertEqual(self.call("POST", "/api/user_events", {"on": False, "tab": quiet}), {"ok": True, "on": True, "tab": quiet, "tab_on": False})
+        self.assertEqual(self.call("GET", f"/api/user_events?tab={quiet}"), {"on": True, "tab": quiet, "tab_on": False})
+        self.assertEqual(self.call("GET", f"/api/user_events?tab={loud}")["tab_on"], True)
+        self.assertEqual(self.call("GET", "/api/user_events"), {"on": True})  # the global switch is untouched
+        self.assertEqual(json.loads(self.cli("status", quiet))["tab_on"], False)
+        with self.assertRaises(urllib.error.HTTPError):
+            self.call("POST", "/api/user_events", {"on": True, "tab": "../x"})
+        got, stop = [], threading.Event()
+        threading.Thread(target=tab_events.follow, args=(self.bridge, tab_events.Watch({quiet, loud}), lambda tab, line: got.append(line), stop, 0.2),
+                         daemon=True).start()
+        try:
+            time.sleep(2.5)
+            self.assertIs(self.tab_event("quiet-click", quiet)["on"], False)
+            self.assertIs(self.tab_event("loud-click", loud)["on"], True)
+            self.assertTrue(wait_for(lambda: any("loud-click" in l for l in got), 10), got)
+            time.sleep(1)
+            self.assertFalse(any("quiet-click" in l for l in got), got)
+            log = self.get(f"{self.bridge}/events?since=0&all=1")["events"]
+            self.assertTrue(any((e.get("el") or {}).get("text") == "quiet-click" for e in log))  # still in the log
+            # the global switch off and on again keeps the tab's own switch
+            self.cli("off")
+            self.cli("on")
+            self.assertEqual(self.call("GET", f"/api/user_events?tab={quiet}")["tab_on"], False)
+            self.assertEqual(json.loads(self.cli("on", quiet)), {"ok": True, "on": True, "tab": quiet, "tab_on": True})
+            time.sleep(0.5)
+            self.tab_event("quiet-again", quiet)
+            self.assertTrue(wait_for(lambda: any("quiet-again" in l for l in got), 10), got)
+            self.assertFalse(any("quiet-click" in l for l in got), got)  # nothing replayed
+        finally:
+            stop.set()
+            self.call("POST", "/api/user_events", {"on": True, "tab": quiet})
 
     def test_off_not_delivered_on_delivered(self):
         # the switch: CLI (= the panel actions), the API the ⋮ tile and the MCP tool call, persisted in the server's data/
@@ -152,14 +191,30 @@ class UserEvents(unittest.TestCase):
 
 
 class Faces(unittest.TestCase):
+    def test_bind_and_release_text(self):
+        # the userscript binds a tab with «чекни вкладку tX (url)» and releases it with «отпусти вкладку tX (…)» (another session
+        # took it / it was unbound): the session's watch set follows both (elitra_link / inbox_watch call add_from_text)
+        w = tab_events.Watch(set())
+        self.assertEqual(w.add_from_text("чекни вкладку t0a1b2 (https://example.com/)"), ["t0a1b2"])
+        w.add_from_text("чекни вкладку tzz999 (https://e.org/)")
+        self.assertEqual(w.listed(), ["t0a1b2", "tzz999"])
+        w.add_from_text("отпусти вкладку t0a1b2 (за неё теперь отвечает elitra)")
+        self.assertEqual(w.listed(), ["tzz999"])
+        self.assertIsNone(w.feed({"type": "click", "tab": "t0a1b2", "el": {"tag": "a", "text": "x"}}))
+        self.assertIsNotNone(w.feed({"type": "click", "tab": "tzz999", "el": {"tag": "a", "text": "x"}}))
+        everything = tab_events.Watch(None)  # the main console (tabs=None) keeps every tab
+        everything.add_from_text("отпусти вкладку tzz999 (вкладку отвязали)")
+        self.assertIsNone(everything.listed())
+
     def test_mcp_tool_and_explicit_events(self):
         src = (ROOT / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
-        self.assertIn("async def user_events(on: bool | None = None)", src)
+        self.assertIn("async def user_events(on: bool | None = None, tab: str | None = None)", src)
         self.assertEqual(src.count("&all=1"), 2)  # the `events` tool asks for the log explicitly
         panel = json.loads((ROOT / ".explorer_components" / "panel.json").read_text(encoding="utf-8"))
         labels = [i["label"] for w in panel["widgets"] if w.get("type") == "menu" for i in w["items"]]
         self.assertIn("События юзера: вкл", labels)
         self.assertIn("События юзера: выкл", labels)
+        self.assertIn("События вкладки: выкл (id вкладки из буфера)", labels)
         self.assertIn("user_events", panel["values"])
 
 

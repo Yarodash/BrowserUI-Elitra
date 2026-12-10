@@ -539,9 +539,33 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-stabs-wrap { order: 1; flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ec-stabs-wrap > .ec-stabs { flex: 1 1 0; min-width: 0; }
 .ec-stabs-wrap > .ec-addpop { flex: 1 1 100%; }
-/* «👁»: hands this browser tab to the viewed session; hidden when that session already watches it (its tab has the blue mark) */
-.ec .ec-watch { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; margin: 3px 6px 4px 4px; padding: 3px 10px; font-size: 11.5px; line-height: 16px; border-radius: 7px; }
-.ec .ec-watch.on, .ec .ec-watch.on:disabled { opacity: 1; cursor: default; background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
+/* the tab's binding: two icon buttons at the right end of the session tabs — 🔗 which session is responsible for this browser
+   tab (in that session's colour; a list + «Отвязать»), 🔔 this tab's events on / off. The blue mark sits on the bound session's tab. */
+.ec-tabbind { flex: none; position: relative; align-self: center; display: flex; align-items: center; gap: 2px; margin: 2px 5px 2px 2px; }
+.ec .ec-tb { position: relative; width: 26px; height: 22px; min-width: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); }
+.ec .ec-tb svg { width: 14px; height: 14px; }
+.ec .ec-tb:hover:not(:disabled), .ec .ec-tb[aria-expanded="true"] { background: #ffffff14; color: var(--fg-strong); }
+.ec .ec-tb.bound { color: hsl(var(--bh) 92% 70%); border-color: hsl(var(--bh) 70% 55% / .55); background: hsl(var(--bh) 70% 50% / .16); }
+.ec .ec-tb.bound::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: hsl(var(--bh) 92% 60%); box-shadow: 0 0 4px hsl(var(--bh) 92% 58% / .8); }
+.ec .ec-tb.ev-on { color: var(--ok); }
+.ec .ec-tb.ev-off { opacity: .6; }
+.ec-bindpop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; min-width: 190px; max-width: 280px; max-height: 260px; overflow: auto;
+  display: flex; flex-direction: column; gap: 1px; padding: 5px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.ec-bindpop-title { padding: 2px 6px 4px; font-size: 11px; color: var(--muted); }
+.ec .ec-bindrow { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 5px 8px; text-align: left; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--fg); font-size: 12px; line-height: 16px; }
+.ec .ec-bindrow:hover:not(:disabled) { background: #ffffff14; color: var(--fg-strong); }
+.ec .ec-bindrow.on { background: var(--accent-bg); color: var(--fg-strong); font-weight: 600; }
+.ec .ec-bindrow i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--ah) 92% 58%); }
+.ec .ec-bindrow.dead i { background: #6b7480; }
+.ec-bindrow-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec .ec-bindrow.ec-unbind { color: var(--err); }
+.ec-bindsep { flex: none; height: 1px; background: var(--line); margin: 3px 2px; }
+.ec-bindnote { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; width: max-content; max-width: 260px; padding: 5px 9px; font-size: 11.5px; line-height: 15px;
+  color: var(--fg-strong); background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; box-shadow: 0 6px 18px rgba(0,0,0,.45); pointer-events: none; }
+/* a bound tab: a thin line in its session's colour along the console's top edge (the visible difference between tabs) */
+.ec.ec-bound > .ec-grip { box-shadow: inset 0 2px 0 hsl(var(--bh) 85% 58%); }
 .ec .ec-stab .ec-stab-w { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3b82f6; box-shadow: 0 0 0 1.5px #ffffffb0, 0 0 6px #3b82f6aa; }
 .ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
@@ -1111,7 +1135,7 @@ function UserEventsTile({ store }) {
   const flip = () => {
     if (on == null || busy) return;
     setBusy(true);
-    store.setUserEvents(!on).then((v) => { setBusy(false); setOn(v); }, () => setBusy(false));
+    store.setUserEvents(!on).then((v) => { setBusy(false); setOn(v); store.refreshTabEvents(); }, () => setBusy(false));
   };
   return (
     <Tile ico={on === false ? '🔕' : '🔔'} className="ec-switch" pressed={!!on} disabled={on == null || busy} state={on === null ? '…' : on === undefined ? 'нет связи' : on ? 'вкл' : 'выкл'} onClick={flip}
@@ -1241,12 +1265,6 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
   const pinnedSet = new Set(pinned.map((p) => p.href));
   const act = (fn) => () => { setOpen(false); fn(); };
   const shownRows = shownTasks(tasks);
-  useEffect(() => {  // not connected: the session list needs a light origins fetch while ⋮ is open
-    if (!open || s.connected) return undefined;
-    store.refreshOrigins();
-    const t = setInterval(() => store.refreshOrigins(), 4000);
-    return () => clearInterval(t);
-  }, [open, s.connected, store]);
   const body = open && sub ? <div className="ec-dstatus">{sub}</div> : null;
   const rest = open && s.connected ? (
     <>
@@ -1316,23 +1334,6 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           <div className="ec-dsec-title">Вкладка и скрипты</div>
           <div className="ec-dock" data-cb-badge-dock="" data-cb-scripts-dock="" />
         </section>
-        {open && !s.connected ? (  // not connected yet: connect the tab here; a connected console switches sessions with its own tabs (SessionTabs)
-          <section className="ec-dsec ec-sessions" aria-label="Сессии Claude">
-            <div className="ec-dsec-title"><span>Подключить вкладку к Claude</span></div>
-            {s.origins.length ? null : <div className="ec-note">Нет запущенных сессий Claude</div>}
-            {s.origins.map((o) => {
-              const on = s.origin === o.id || (o.default && !s.origin);  // unshared: the preselected (last) choice
-              const label = o.default ? 'Эта сессия (главная)' : (o.folder || o.name || o.id) + (o.title ? ' · ' + clip(o.title, 32) : '');
-              return (
-                <button key={o.id} className={'ec-sess' + (o.live || o.chat ? ' live' : '') + (o.chat ? ' chat' : '') + (on ? ' on' : '')} aria-pressed={on}
-                  title={label + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') + (o.cwd ? '\n' + o.cwd : '')}
-                  onClick={() => { const id = o.default ? '' : o.id; store.switchOrigin(id); store.watchTab(id); }}>
-                  <i /><span className="ec-sess-t">{label}</span>{o.chat ? <span className="ec-sess-chat">готова к чату</span> : null}
-                </button>
-              );
-            })}
-          </section>
-        ) : null}
         {rest}
         {open ? <ThemePicker store={store} /> : null}
       </div>
@@ -1716,7 +1717,8 @@ function ContextMenuHost({ s, store }) {
     const inside = (t) => !!(elRef.current && elRef.current.contains(t));
     const onContext = (e) => {
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
-      if (!store.getState().connected) return;  // not connected to a Claude session: the page's own right-click menu stays
+      const st = store.getState();
+      if (!st.connected || (!st.shared && !st.watcher && document.documentElement.hasAttribute('data-cb-tab'))) return;  // the tab is not shared / bound: the page's own right-click menu stays
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
       if (cur.current) {
         // right-click again within 100 px of the last one (or Shift+right-click): the browser's menu opens and ours goes away
@@ -1857,12 +1859,11 @@ function SessionTabs({ s, store }) {
     else store.switchOrigin(t.id);
   };
   const wheel = (e) => { if (!e.deltaX && e.deltaY && rowRef.current) rowRef.current.scrollLeft += e.deltaY; };
-  // a click on a tab only VIEWS that session; handing this browser tab to it (share + «чекни вкладку») is the separate
-  // «Следить за вкладкой» button. 👁 marks the session that watches the tab (store: watcher, per browser tab).
+  // a click on a tab only VIEWS that session (the same view in every browser tab); binding this browser tab to a session
+  // (share + «чекни вкладку») is the separate 🔗 button (TabBind). The blue mark sits on the bound session's tab (store: watcher).
   const w = s.watcher;
   const watches = (t) => !!w && t.kind === 'origin' && (w.id === t.id || (t.def && w.id === ''));
-  const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture)  // the userscript runs here: there is a browser tab to hand over
-  const watchCur = !!cur && watches(cur);
+  const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture): the userscript runs here, there is a browser tab to bind
   return (
     <div className="ec-stabs-wrap">
       <div className="ec-stabs" ref={rowRef} role="tablist" aria-label="Сессии Claude" onWheel={wheel}>
@@ -1897,14 +1898,95 @@ function SessionTabs({ s, store }) {
         <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
-      {hasTab && cur && cur.kind === 'origin' && !watchCur ? (
-        <button className="ec-watch" onClick={() => store.watchTab()} aria-label={'Следить за вкладкой: отдать её сессии «' + cur.label + '»'}
-          title={'Следить за вкладкой: отдать эту вкладку браузера сессии «' + cur.label + '» (она получит «чекни вкладку …» и будет видеть её события)'
-            + (w ? '\nСейчас следит: ' + (w.label || 'главная') + ' (синяя отметка на её вкладке)' : '\nСейчас не следит никто')}>
-          👁
-        </button>
-      ) : null}
+      {hasTab ? <TabBind s={s} store={store} /> : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ the tab's binding
+// One console for all browser tabs; each tab differs only by its binding: which Claude session is responsible for it (store:
+// watcher, kept by the userscript per tab) and whether its events go out. 🔗: the sessions to bind the tab to + «Отвязать»
+// (the button wears the bound session's colour, like its tab dot and its agent cursor); 🔔: this tab's «События в консоль»
+// (the switch for all tabs is the ⋮ tile).
+const ICO_LINK = 'M4.6 7.4l2.8-2.8 M5.2 3.6l.9-.9a2.1 2.1 0 0 1 3 3l-.9.9 M6.8 8.4l-.9.9a2.1 2.1 0 0 1-3-3l.9-.9';
+const ICO_BELL = 'M3 8.5V5.5a3 3 0 0 1 6 0v3l1 1H2z M5 10.5h2';
+const ICO_BELL_OFF = ICO_BELL + ' M1.5 1.5l9 9';
+const originName = (o) => (o.label || (o.default ? 'главная' : (o.folder || baseName(o.cwd) || o.name || o.id.slice(0, 8))));
+// the bound session: {hue, name, o} | null
+function boundInfo(s) {
+  const w = s.watcher;
+  if (!w) return null;
+  const o = s.origins.find((x) => x.id === w.id || (x.default && w.id === '')) || null;
+  const id = o ? o.id : w.id;
+  return { o, hue: o && Number.isInteger(o.hue) ? o.hue : agentHue(id), name: o ? originName(o) : (w.label || (w.id ? w.id.slice(0, 8) : 'главная')) };
+}
+function TabBind({ s, store }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const dn = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    DOC.addEventListener('pointerdown', dn, true);
+    DOC.addEventListener('keydown', k, true);
+    store.refreshOrigins();
+    return () => { DOC.removeEventListener('pointerdown', dn, true); DOC.removeEventListener('keydown', k, true); };
+  }, [open, store]);
+  const b = boundInfo(s);
+  const w = s.watcher;
+  const rows = s.origins.filter((o) => o.default || o.live || o.chat || (w && o.id === w.id));
+  const isBound = (o) => !!w && (w.id === o.id || (o.default && w.id === ''));
+  const ev = s.tabEv;
+  const evKnown = !!ev && typeof ev.tabOn === 'boolean';
+  const evOn = evKnown && ev.tabOn && ev.on && s.shared;  // green = this tab's events really go out (bell / crossed bell = its own switch)
+  const bindTip = (b ? 'Вкладка привязана к сессии «' + b.name + '»: она отвечает за эту вкладку и видит её'
+    : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана' : 'Вкладка ни к какой сессии не привязана (Claude её не видит)')
+    + '\nКлик: выбрать сессию' + (b || s.shared ? ' или отвязать' : '');
+  const evTip = !ev ? 'События этой вкладки: …'
+    : !evKnown ? 'События этой вкладки: сервер консоли старый, перезапусти его'
+      : 'События этой вкладки → Claude: ' + (ev.tabOn ? 'вкл' : 'выкл') + '\nКлики, переходы, выделения, диалоги уходят сессиям строками «#tab …»'
+        + (ev.on ? '' : '\nСейчас «События в консоль» выключены для всех вкладок (⋮)')
+        + (s.shared ? '' : '\nВкладка не привязана: событий нет')
+        + '\nКлик: ' + (ev.tabOn ? 'выключить' : 'включить');
+  return (
+    <div className="ec-tabbind" ref={boxRef}>
+      <button className={'ec-tb' + (b ? ' bound' : '')} style={b ? { '--bh': String(b.hue) } : undefined} aria-haspopup="true" aria-expanded={open}
+        title={bindTip} aria-label={b ? 'Привязка вкладки: ' + b.name : 'Привязать вкладку к сессии'} onClick={() => setOpen((v) => !v)}>
+        <Ico d={ICO_LINK} />
+      </button>
+      <button className={'ec-tb' + (evOn ? ' ev-on' : ' ev-off')} aria-pressed={evKnown ? !!ev.tabOn : undefined} disabled={!evKnown}
+        title={evTip} aria-label={'События этой вкладки: ' + (evKnown ? (ev.tabOn ? 'вкл' : 'выкл') : 'неизвестно')}
+        onClick={() => { if (evKnown) store.setTabEvents(!ev.tabOn); }}>
+        <Ico d={evKnown && !ev.tabOn ? ICO_BELL_OFF : ICO_BELL} />
+      </button>
+      {s.bindNote && !open ? <div className="ec-bindnote" role="status">{s.bindNote}</div> : null}
+      {open ? (
+        <div className="ec-bindpop" role="menu" aria-label="Привязать вкладку к сессии" onKeyDown={(e) => e.stopPropagation()}>
+          <div className="ec-bindpop-title">Эта вкладка → сессия Claude</div>
+          {rows.length ? null : <div className="ec-bindpop-title">Нет запущенных сессий Claude</div>}
+          {rows.map((o) => {
+            const on = isBound(o);
+            return (
+              <button key={o.id} role="menuitemradio" aria-checked={on} className={'ec-bindrow' + (on ? ' on' : '') + (o.live || o.chat || o.default ? '' : ' dead')}
+                style={{ '--ah': String(Number.isInteger(o.hue) ? o.hue : agentHue(o.id)) }}
+                title={(o.title || o.name || o.id) + (o.cwd ? '\n' + o.cwd : '') + (on ? '\nэта вкладка привязана к ней' : '\nклик: привязать эту вкладку к ней (она получит «чекни вкладку …»)')}
+                onClick={() => { setOpen(false); if (!on) store.watchTab(o.default ? '' : o.id); }}>
+                <i /><span className="ec-bindrow-t">{originName(o)}</span>{on ? <span aria-hidden="true">✓</span> : null}
+              </button>
+            );
+          })}
+          {w || s.shared ? (
+            <>
+              <div className="ec-bindsep" />
+              <button role="menuitem" className="ec-bindrow ec-unbind" title="Отвязать: ни одна сессия не отвечает за вкладку, Claude её больше не видит (как «Забрать»)"
+                onClick={() => { setOpen(false); store.unbindTab(); }}>
+                <span className="ec-bindrow-t">Отвязать</span>
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1961,7 +2043,8 @@ export default function App({ store }) {
   const host = location.hostname;
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage off */ } return null; };
   const rootRef = useRef(null);
-  const [full, setFullState] = useState(() => ls('elitra-full:' + host) === '1');
+  // full screen is one setting of the one console (store.prefs: every tab and site) with a userscript 3.25+, else per site
+  const [full, setFullState] = useState(() => (store.prefs && typeof store.prefs.get('full') === 'boolean' ? store.prefs.get('full') : ls('elitra-full:' + host) === '1'));
   const [draw, setDraw] = useState(false);  // the pen-drawing overlay (ui/Draw.jsx)
   const [peek, setPeek] = useState(false);  // XS «Claude» button without ctx.expand: the console opens over the whole window
   const isFull = full || peek;
@@ -1970,7 +2053,9 @@ export default function App({ store }) {
   const [seen, setSeen] = useState(s.next);
   const [custom, setCustom] = useState(() => { const n = parseInt(ls('elitra-height:' + host), 10); return n >= 240 ? n : null; });
   const drag = useRef(null);
-  const setFull = useCallback((v) => { setFullState(v); setPeek(false); ls('elitra-full:' + host, v ? '1' : '0'); }, [host]);
+  const setFull = useCallback((v) => { setFullState(v); setPeek(false); if (store.prefs) store.prefs.set({ full: !!v }); else ls('elitra-full:' + host, v ? '1' : '0'); }, [host, store]);
+  const fullPref = s.cprefs && typeof s.cprefs.full === 'boolean' ? s.cprefs.full : null;
+  useEffect(() => { if (fullPref !== null && !store.poppedOut) setFullState(fullPref); }, [fullPref, store]);  // another tab switched it
   useEffect(() => {  // Escape leaves the full-window mode (unless a menu, the ⋮ panel or the picture viewer is open)
     if (!isFull) return undefined;
     const k = (e) => { if (e.key === 'Escape' && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden]), .ec-stab-in')) { setFull(false); setPeek(false); } };
@@ -2053,10 +2138,11 @@ export default function App({ store }) {
   const unread = size === 'XS' && s.next > seen;
   const compact = size === 'S';
   const qn = (s.ui.questions || []).filter((q) => !s.answered[q.id]).length;
+  const bound = boundInfo(s);  // the one visible difference between tabs: a line in the bound session's colour
   return (
     <div ref={rootRef} data-size={size}
-      className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '')}
-      style={{ visibility: s.ready ? 'visible' : 'hidden', '--h': height }}>
+      className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '') + (bound ? ' ec-bound' : '')}
+      style={{ visibility: s.ready ? 'visible' : 'hidden', '--h': height, ...(bound ? { '--bh': String(bound.hue) } : {}) }}>
       <div className={'ec-grip' + (store.startMove || store.setWindowHeight ? ' ec-grip-drag' : '')} title={store.startMove || store.setWindowHeight ? 'потяни, чтобы переместить консоль' : undefined}>
         {store.poppedOut
           ? (store.popBack ? <button className="ec-pop ec-back" onClick={store.popBack} title="Вернуть на страницу" aria-label="Вернуть на страницу"><Ico d={ICO_BACK} /></button> : null)

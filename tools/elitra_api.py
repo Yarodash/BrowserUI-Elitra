@@ -9,6 +9,7 @@ and the MCP tools (docs/PARITY.md). stdlib only.
                                                «id=name» or «folder=name»)
   events on | off | status | summary          («События в консоль»: the user's actions in shared tabs pushed to the Claude
                                                sessions / the console as `#tab …` lines, global; summary = one short line)
+  events on | off | status <tab>              (the same for one tab, tXXXX: the console's 🔔 button next to the tab's binding)
 Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `project remove` and
 `task stop|restart` the clipboard holds «<id>»). Env: ELITRA_PORT."""
 import json
@@ -16,6 +17,7 @@ import os
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = "http://127.0.0.1:" + os.environ.get("ELITRA_PORT", "8790")
@@ -134,10 +136,14 @@ def main(argv):
                        else {"ok": False, "error": "need session id / project id / folder"})
     if cmd == "events":
         sub = a.pop(0) if a else "status"
+        from_clip = "--clipboard" in a
+        tab = (text_arg(a) if from_clip else (a[0] if a else "")).strip()
+        if from_clip and not (tab.startswith("t") and 5 <= len(tab) <= 13 and tab.isalnum()):  # never the global switch by mistake
+            return out({"ok": False, "error": f"в буфере не id вкладки (tXXXX): {tab[:40]!r}"})
         if sub in ("on", "off"):
-            return out(api("POST", "/api/user_events", {"on": sub == "on"}, timeout=30))
+            return out(api("POST", "/api/user_events", dict({"on": sub == "on"}, **({"tab": tab} if tab else {})), timeout=30))
         if sub == "status":
-            return out(api("GET", "/api/user_events", timeout=30))
+            return out(api("GET", "/api/user_events" + ("?tab=" + urllib.parse.quote(tab) if tab else ""), timeout=30))
         if sub == "summary":  # Explorer Panels value
             r = api("GET", "/api/user_events", timeout=10)
             print("события: " + ("вкл" if r["on"] else "выкл") if isinstance(r.get("on"), bool) else "события: ?")

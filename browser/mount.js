@@ -2,7 +2,11 @@
 // the script is saved for (build.py SCRIPT["match"]).
 //  - github.com dashboard: the React console (ui/App.jsx) at the top of the feed (#dashboard).
 //  - every other page: a round «Claude» button fixed at the right edge; a click opens the console as a floating
-//    window («Свернуть» turns it back into the button). Open/closed is remembered per host (elitra-open:<host>).
+//    window («Свернуть» turns it back into the button).
+// ONE console for all tabs: the window's place and size, open / closed (and in the UI: full screen, the viewed session and
+// project) are kept by the userscript (3.25+) in its GM storage, the same on every site (`prefs` below); each tab differs
+// only by its own binding (which session is responsible for it, data-cb-bind). The console shows the chat in every tab,
+// bound or not. An older userscript (no data-cb-console): per host in localStorage (elitra-open:<host>, elitra-win:<host>).
 // A new build (server.py reports browser/build.json) reloads the page once, keeping the draft you were typing.
 // Only DOM APIs that Trusted Types allow are used here (createElement / textContent / style), no innerHTML.
 // Docking the console into page containers (GitHub #dashboard, drag-and-drop into any block) is switched off: the console is
@@ -19,6 +23,21 @@ const call = async (p, opt) => {
 const api = { get: (p) => call(p), post: (p, obj) => call(p, { method: 'POST', body: obj }) };
 const RELOADED_KEY = 'elitra-reloaded-for';
 const OPEN_KEY = 'elitra-open:' + location.host;
+// the console's settings shared by all tabs: <html data-cb-console="{json}"> (written by the userscript, also when another tab
+// changes them), changed with the window event cb-console-set (detail: JSON patch, null removes a key)
+const PREFS_ATTR = 'data-cb-console';
+const prefs = {
+  on: () => document.documentElement.hasAttribute(PREFS_ATTR),
+  all: () => { try { const v = JSON.parse(document.documentElement.getAttribute(PREFS_ATTR) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } },
+  get: (k) => prefs.all()[k],
+  set: (patch) => { try { window.dispatchEvent(new CustomEvent('cb-console-set', { detail: JSON.stringify(patch) })); } catch (e) { /* ignore */ } },
+  attr: PREFS_ATTR,
+};
+const getOpen = () => {
+  const v = prefs.on() ? prefs.get('open') : undefined;
+  return v !== undefined ? v === true : localStorage.getItem(OPEN_KEY) === '1';  // not shared yet: this site's old value
+};
+const setOpen = (v) => { if (prefs.on()) { if (prefs.get('open') !== !!v) prefs.set({ open: !!v }); } else localStorage.setItem(OPEN_KEY, v ? '1' : '0'); };
 const Z = 2147483520;  // Elitra owns z-index 2147483000+ (always above the page and its page scripts, which stay below 2147483000); window 2147483520 < toasts 2147483540 < ✳/⋮ 2147483550 < menus
 const IS_GITHUB = location.hostname === 'github.com' || location.hostname.endsWith('.github.com');
 const isFull = () => !!document.querySelector('.ec.ec-full');  // full-window mode: position:fixed inside a transformed box would break
@@ -36,6 +55,11 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
 const clampH = (px) => clamp(px, MIN_H, innerHeight - 40);
 // saved window geometry {right, top, width, height} (any subset, px); the old height-only key is migrated
 function loadGeo() {
+  if (prefs.on()) {
+    const g = prefs.get('geo');
+    if (g && typeof g === 'object') return Object.assign({}, g);
+    if (prefs.get('open') !== undefined) return {};  // the shared value exists: no geometry = the default place
+  }  // else the first start with the new userscript: this site's old value seeds the shared one (saved with the next move)
   try {
     const g = JSON.parse(localStorage.getItem(WIN_KEY) || 'null');
     if (g && typeof g === 'object') return g;
@@ -44,6 +68,7 @@ function loadGeo() {
   return h > 0 ? { height: h } : {};
 }
 function saveGeo(g) {
+  if (prefs.on()) { prefs.set({ geo: Object.keys(g).length ? g : null }); return; }
   if (Object.keys(g).length) localStorage.setItem(WIN_KEY, JSON.stringify(g)); else localStorage.removeItem(WIN_KEY);
   localStorage.removeItem(HEIGHT_KEY);
 }
@@ -82,8 +107,9 @@ function installSheet() {
 const MODE_KEY = 'elitra-mode:' + location.host;  // 'window' = the console lives in the Document PiP window on this site, else in the page
 const pipSupported = () => !!(window.documentPictureInPicture && window.documentPictureInPicture.requestWindow);
 const windowMode = () => localStorage.getItem(MODE_KEY) === 'window' && pipSupported();
-const connected = () => document.documentElement.getAttribute('data-cb-shared') === '1';  // the tab is shared with Claude (set by the bridge userscript); unshared = only the ⋮ panel
-const isOpen = () => localStorage.getItem(OPEN_KEY) === '1' && !windowMode() && connected();  // window mode: the page copy is only the closed ✳ (a PiP window needs a click to open)
+// the console is open in every tab when it is open (shared, bound to a session or not); window mode: the page copy is only the
+// closed ✳ (a PiP window needs a click to open)
+const isOpen = () => getOpen() && !windowMode();
 const typingNow = () => Date.now() - (window.__elitraTyping || 0) < 3000 ||
   !!(float && isOpen() && float.win.contains(document.activeElement));
 
@@ -338,10 +364,10 @@ function applyDrop(drop, x, y) {
     saveDock({ sel: selFor(drop.el), h: drop.h });
   } else if (drop.kind === 'button') {
     saveDock({ off: true });
-    localStorage.setItem(OPEN_KEY, '0');
+    setOpen(false);
   } else {
     saveDock({ off: true });
-    localStorage.setItem(OPEN_KEY, '1');
+    setOpen(true);
     const g = loadGeo(), w = g.width > 0 ? g.width : 420;
     g.right = clamp(Math.round(innerWidth - x - w / 2), 0, innerWidth - w); g.top = clamp(Math.round(y - 14), 0, innerHeight - 60);
     saveGeo(g);
@@ -353,7 +379,6 @@ function applyDrop(drop, x, y) {
 // the ⋮ panel's «Скрыть / Показать консоль»: the docked box is hidden with display:none, the floating window with its open flag
 const isShown = () => (dash ? localStorage.getItem(HIDE_KEY) !== '1' : float ? isOpen() : true);
 function setShown(v) {
-  if (v && !connected()) return;  // not connected: ✳ opens the ⋮ session list instead
   if (v && !dash && windowMode()) { popOut(); return; }  // ✳ / a card clicked: this site's mode is «окно», and the click is the gesture the window needs
   if (dash) { localStorage.setItem(HIDE_KEY, v ? '0' : '1'); dash.box.style.display = v ? '' : 'none'; return; }
   if (!float) return;
@@ -362,12 +387,13 @@ function setShown(v) {
 }
 const resetDock = () => { localStorage.removeItem(DOCK_KEY); localStorage.removeItem(HIDE_KEY); expanded = false; setTimeout(() => { unmountDash(); unmountFloat(); ensure(); }, 0); };
 function expand() {
-  localStorage.setItem(OPEN_KEY, '1');
+  setOpen(true);
   expanded = !!dash;
   setTimeout(() => { if (expanded) unmountDash(); ensure(); if (float) float.show(true); }, 0);
 }
 function mkCtx(height, extra) {
-  return Object.assign({ api, onPoll, height, sized: true, state, startMove, resetDock, expand, isShown, setShown }, extra);
+  // alwaysConnected: the chat works in every tab; the tab's share / binding is the store's `shared` / `watcher`
+  return Object.assign({ api, onPoll, height, sized: true, state, startMove, resetDock, expand, isShown, setShown, prefs, alwaysConnected: true }, extra);
 }
 
 // ---------------------------------------------------------------- out of the browser: Document Picture-in-Picture
@@ -413,13 +439,13 @@ function teardownPip() {  // the window goes away, nothing else changes; false i
 }
 function closePip() {  // ✕ or the window's own close: the console is closed; the site's mode stays «окно», ✳ reopens the window
   if (!teardownPip()) return;
-  localStorage.setItem(OPEN_KEY, '0');
+  setOpen(false);
   ensure();
 }
 function popBack() {  // «вернуть на страницу»: the mode of this site becomes «на странице»
   if (!teardownPip()) return;
   localStorage.setItem(MODE_KEY, 'page');
-  localStorage.setItem(OPEN_KEY, '1');
+  setOpen(true);
   ensure();
 }
 
@@ -456,9 +482,8 @@ function mountFloat() {
   for (const t of ['keydown', 'keypress', 'keyup']) win.addEventListener(t, (e) => e.stopPropagation());
   float = { root, win, btn, dot, stop: null, show: null };
   const show = (open) => {
-    if (open && !connected()) open = false;
     if (open && windowMode()) { popOut(); return; }
-    localStorage.setItem(OPEN_KEY, open ? '1' : '0');
+    setOpen(open);
     win.style.display = open ? 'flex' : 'none';
     btn.style.display = 'none';  // no round button any more: the ⋮ panel opens and hides the console
   };
@@ -526,6 +551,13 @@ function mountFloat() {
   win.addEventListener('click', (e) => { if (gesture.moved) { gesture.moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
   on(window, 'resize', () => applyGeo(win, loadGeo()));
+  // another tab moved / resized / opened / closed the console: this one follows (not in the middle of its own drag)
+  float.sync = () => {
+    if (gesture.mode) return;
+    applyGeo(win, loadGeo());
+    const open = isOpen();
+    if ((win.style.display !== 'none') !== open) { win.style.display = open ? 'flex' : 'none'; }
+  };
   float.stop = stopUI;
   paintDot();
 }
@@ -556,6 +588,9 @@ function ensure() {
 }
 ensure();
 watcher = setInterval(ensure, 1500);
+const prefsObs = new MutationObserver(() => { if (float && float.sync) float.sync(); });
+prefsObs.observe(document.documentElement, { attributes: true, attributeFilter: [PREFS_ATTR] });
+listeners.push(() => prefsObs.disconnect());
 for (const t of ['yt-navigate-finish', 'turbo:render', 'turbo:load', 'popstate']) on(document, t, () => { navAt = Date.now(); ensure(); });
 on(document, 'fullscreenchange', ensure);
 let stopped = false;

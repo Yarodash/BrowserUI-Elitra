@@ -33,7 +33,8 @@ A `selection` event means Yarik highlighted that text: usually he wants you to l
 If you were started with a prompt like «чекни вкладку tXXXX», call `tabs`, then `snapshot` / `text` for that tab, then
 call `watch_tab(tab)` (`unwatch_tab` stops): live events of that tab (a tab opened from it only shows up as one `share` line)
 then arrive as <channel source="browser-elitra" via="tab_event" tab="tXXXX"> events with `#tab <id> HH:MM:SS <what>` text. A «чекни вкладку
-tXXXX» message from the browser console subscribes you by itself. Only a session started WITHOUT the channel flag needs the Monitor
+tXXXX» message from the browser console subscribes you by itself; «отпусти вкладку tXXXX» (Yarik bound the tab to another session
+or unbound it) unsubscribes you by itself: stop working on that tab. Only a session started WITHOUT the channel flag needs the Monitor
 tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <your session id> --tab tXXXX` (watch_tab returns
 the exact line).
 `screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
@@ -481,13 +482,16 @@ async def theme_set(theme: str) -> str:
 # ---- «События в консоль»: same as the ⋮ menu tile and the panel menu «Консоль» → «События юзера: вкл / выкл» (docs/PARITY.md)
 
 @mcp.tool()
-async def user_events(on: bool | None = None) -> str:
-    """Get (on omitted) or set the global switch «События в консоль»: whether Yarik's actions in shared tabs (pages, clicks,
+async def user_events(on: bool | None = None, tab: str | None = None) -> str:
+    """Get (on omitted) or set the switch «События в консоль»: whether Yarik's actions in shared tabs (pages, clicks,
     selections, dialogs, submits…) are pushed live to Claude sessions and the console as `#tab …` lines. Off: nothing is pushed
-    to any session; the `events` tool still returns the log on request. Same for all tabs and sessions, kept by the server."""
+    to any session; the `events` tool still returns the log on request. Without `tab`: the global switch (all tabs and sessions);
+    with `tab` (tXXXX): that one tab's switch (the 🔔 button next to the tab's binding in the console), -> tab_on = its events
+    are pushed (its switch and the global one are on). Kept by the server."""
+    q = f"?tab={urllib.parse.quote(tab)}" if tab else ""
     if on is None:
-        return await api("GET", "/api/user_events")
-    return await api("POST", "/api/user_events", {"on": bool(on)})
+        return await api("GET", "/api/user_events" + q)
+    return await api("POST", "/api/user_events", dict({"on": bool(on)}, **({"tab": tab} if tab else {})))
 
 
 # ---- session tab names: same as a double click / F2 on a console tab and the panel item «Переименовать вкладку» (docs/PARITY.md)
