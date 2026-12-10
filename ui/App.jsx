@@ -486,10 +486,18 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-tile-s { display: block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 15px; background: #ffffff14; color: var(--muted); }
 .ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #ffffff33; color: #fff; }
 .ec-tgroup { margin: 3px 0 1px; font-size: 10.5px; font-weight: 600; color: var(--muted); }
-/* «Тема» has many tiles: smaller ones, 4 per row in the usual menu width */
-.ec .ec-themes .ec-dlist { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 5px; }
-.ec .ec-themes .ec-dlist button { min-height: 50px; padding: 6px 4px 5px; gap: 2px; font-size: 11px; line-height: 1.2; }
-.ec .ec-themes .ec-tile-s { font-size: 10px; line-height: 13px; }
+/* «Тема»: compact — one row of colour swatches per group, the name in the tooltip and next to the title */
+.ec .ec-themes .ec-dsec-title b { font-weight: 600; margin-left: 6px; color: var(--accent); }
+.ec .ec-themes .ec-trow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 1px 2px; }
+.ec .ec-themes .ec-trow > span { flex: none; width: 54px; font-size: 10.5px; color: var(--muted); }
+.ec .ec-themes button.ec-tsw { flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; margin: 0; border-radius: 7px; border: 1px solid #00000059;
+  box-shadow: inset 0 0 0 1px #ffffff2e; color: #fff; font: 700 12px/1 var(--ui); text-shadow: 0 1px 2px #000c; cursor: pointer;
+  transition: transform .12s, box-shadow .12s; }
+.ec .ec-themes button.ec-tsw:hover:not(:disabled) { transform: translateY(-1px) scale(1.12); box-shadow: inset 0 0 0 1px #ffffff40, 0 2px 8px #0008; border-color: #00000059; }
+.ec .ec-themes button.ec-tsw:active:not(:disabled) { transform: scale(.94); }
+.ec .ec-themes button.ec-tsw.on { box-shadow: 0 0 0 2px var(--panel, #161b22), 0 0 0 4px var(--accent); }
+.ec .ec-themes button.ec-tsw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ec .ec-themes button.ec-tsw, .ec .ec-themes button.ec-tsw:hover:not(:disabled), .ec .ec-themes button.ec-tsw:active:not(:disabled) { transform: none; transition: none; } }
 .ec .ec-swatch { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff55;
   color: #fff; font: 700 12px/1 var(--ui); font-style: normal; text-shadow: 0 1px 2px #000; }
 @media (prefers-reduced-motion: reduce) { .ec .ec-dlist button:hover:not(:disabled), .ec .ec-dlist button:active:not(:disabled) { transform: none !important; } }
@@ -1164,21 +1172,19 @@ function ThemePicker({ store }) {
     .concat([['Другие', list.filter((t) => !grouped.has(t))]]).filter(([, ts]) => ts.length);
   return (
     <section className="ec-dsec ec-themes" aria-label="Тема">
-      <div className="ec-dsec-title"><span>Тема</span></div>
+      <div className="ec-dsec-title"><span>Тема{info ? <b>{THEME_NAMES[info.theme || ''] || info.theme}</b> : null}</span></div>
       {groups.map(([g, ts]) => (
-        <Fragment key={g}>
-          <div className="ec-tgroup">{g}</div>
-          <div className="ec-dlist" role="group" aria-label={g}>
-            {ts.map((t) => {
-              const on = (info.theme || '') === t;
-              return (
-                <Tile key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
-                  ico={<i className="ec-swatch" style={{ background: THEME_SWATCH[t] || '#8b949e' }}>{on ? '✓' : ''}</i>} state={on ? 'выбрана' : null}
-                  onClick={() => { if (!on) pick(t); }}>{THEME_NAMES[t] || t}</Tile>
-              );
-            })}
-          </div>
-        </Fragment>
+        <div key={g} className="ec-trow" role="group" aria-label={g}>
+          <span>{g}</span>
+          {ts.map((t) => {
+            const on = (info.theme || '') === t, name = THEME_NAMES[t] || t;
+            return (
+              <button key={t || 'claude'} className={'ec-tsw' + (on ? ' on' : '')} aria-pressed={on} aria-label={name} disabled={busy}
+                title={name + (on ? ' (выбрана)' : '')} style={{ background: THEME_SWATCH[t] || '#8b949e' }}
+                onClick={() => { if (!on) pick(t); }}>{on ? '✓' : ''}</button>
+            );
+          })}
+        </div>
       ))}
       {msg ? <div className="ec-note" role="status">{msg}</div> : null}
     </section>
