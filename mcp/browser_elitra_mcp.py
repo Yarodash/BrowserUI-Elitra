@@ -10,6 +10,8 @@ import json
 import os
 import pathlib
 import sys
+import urllib.error
+import urllib.parse
 
 import anyio
 from mcp import types
@@ -47,7 +49,16 @@ console", call the tool `connect_browser` right away (no questions) and follow w
 undoes it. Messages typed in that console arrive as <channel source="browser-elitra" via="browser_console" ...> events
 when the session was started with --dangerously-load-development-channels server:browser-elitra: treat each as a
 message from the user and answer in plain text (the console shows the transcript, no reply tool needed). Lines
-'[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page."""
+'[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page.
+
+Infra: `route_prompt` sends a prompt to the best session (router), `infra_request(task)` asks the infra session (the main
+Elitra session) to do work for another folder, `infra_requests` / `infra_update` list / answer such requests, `cron_*` manage
+scheduled prompts (`cron_add` takes free text like «каждый будний день в 9:00 …»).
+Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
+http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and `-I tests/test_infra.py`
+in D:/BrowserUI-Elitra. You may fix Elitra there and commit a focused fix (`git add <files>`, never -A / amend / reset), then call
+`infra_request("review commit <sha>: <what/why>")`; the infra session reviews commits periodically. Work for other folders:
+`infra_request`. Never kill processes by name or take ports 8790/8766. Details: D:/BrowserUI-Elitra/docs/INFRA.md."""
 
 mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
@@ -309,6 +320,99 @@ async def disconnect_browser() -> str:
 async def console_status() -> str:
     """Is the Elitra browser console reachable, and under which session id this session is registered."""
     return json.dumps(elitra.status(), ensure_ascii=False)
+
+
+def _api(method, path, body=None, timeout=90):
+    """One call to the Elitra console HTTP API; errors come back as {ok: false, error}."""
+    try:
+        return elitra.http(method, path, body, timeout)
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "error": f"HTTP {e.code} {path}" + (" (endpoint missing: server not restarted?)" if e.code == 404 else "")}
+    except (OSError, ValueError) as e:
+        return {"ok": False, "error": f"Elitra console not reachable ({elitra.BASE}): {e}"}
+
+
+async def api(method, path, body=None, timeout=90):
+    res = await anyio.to_thread.run_sync(_api, method, path, body, timeout)
+    return json.dumps(res, ensure_ascii=False, indent=1)
+
+
+def _identity():
+    sid, _pid, info = elitra.identity()
+    return sid, (info.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+
+
+@mcp.tool()
+async def route_prompt(prompt: str, tab: str = "") -> str:
+    """Router («Открыть Claude» from the browser menu): Sonnet picks where `prompt` goes: a live session, a folder
+    (claude --continue / a new session) or the infra session. `tab` (optional, tXXXX) is shared and added to the prompt.
+    Returns {ok, decision, delivered_to | spawned_pid}."""
+    return await api("POST", "/api/route", {"prompt": prompt, **({"tab": tab} if tab else {})})
+
+
+@mcp.tool()
+async def infra_request(task: str, priority: str = "normal") -> str:
+    """Ask the infra session (the main Elitra session, D:\\BrowserUI-Elitra) to do `task` for this session's folder, or
+    to review an Elitra fix («review commit <sha>: ...»). priority: normal | urgent. Origin and folder are filled in
+    from this session. The answer arrives later as «[infra #id] status: note» in this session."""
+    sid, cwd = await anyio.to_thread.run_sync(_identity)
+    return await api("POST", "/api/infra/request", {"from_origin": sid, "from_folder": cwd, "task": task, "priority": priority})
+
+
+@mcp.tool()
+async def infra_requests(status: str = "") -> str:
+    """List infra requests (new | accepted | in_progress | done | rejected); empty status = all."""
+    return await api("GET", "/api/infra/requests" + (f"?status={urllib.parse.quote(status)}" if status else ""))
+
+
+@mcp.tool()
+async def infra_update(id: str, status: str, note: str = "", agent: str = "") -> str:
+    """Infra session: set a request's status (accepted | in_progress | done | rejected) with a note and optionally the
+    agent id working on it. The requester gets «[infra #id] status: note»."""
+    return await api("POST", "/api/infra/update", {"id": id, "status": status, "note": note, **({"agent": agent} if agent else {})})
+
+
+@mcp.tool()
+async def cron_add(text: str) -> str:
+    """Create a scheduled job from free text (Haiku parses it once into a 5-field cron, local time), e.g.
+    «каждый будний день в 9:00 проверь почту и напиши в сессию job». Returns the stored job."""
+    return await api("POST", "/api/cron/add", {"text": text}, 120)
+
+
+@mcp.tool()
+async def cron_list() -> str:
+    """All cron jobs: id, cron, title, prompt, target, enabled, last_run, next_run, last_result."""
+    return await api("GET", "/api/cron")
+
+
+@mcp.tool()
+async def cron_update(id: str, enabled: bool | None = None, cron: str = "", prompt: str = "", target: str = "") -> str:
+    """Change a cron job: enabled, cron (5 fields), prompt, target (JSON like {"kind":"folder","folder":"D:\\x"})."""
+    body = {"id": id}
+    if enabled is not None:
+        body["enabled"] = enabled
+    if cron:
+        body["cron"] = cron
+    if prompt:
+        body["prompt"] = prompt
+    if target:
+        try:
+            body["target"] = json.loads(target)
+        except ValueError:
+            return json.dumps({"ok": False, "error": "target must be JSON"})
+    return await api("POST", "/api/cron/update", body)
+
+
+@mcp.tool()
+async def cron_remove(id: str) -> str:
+    """Delete a cron job."""
+    return await api("POST", "/api/cron/remove", {"id": id})
+
+
+@mcp.tool()
+async def cron_run(id: str) -> str:
+    """Run a cron job now (does not change its schedule)."""
+    return await api("POST", "/api/cron/run", {"id": id})
 
 
 async def serve():

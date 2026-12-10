@@ -95,3 +95,41 @@ The infra session is a **managed Claude process owned by server.py**, not a manu
 - Same functions in Explorer Panels (status value + actions) and MCP (`infra_agent_status`, `infra_agent_send`,
   `infra_restart`, `infra_prompt_get/set`).
 - All agent work is dispatched through the infra agent: `/api/infra/request` items are fed to it; it runs Agents.
+
+## Parity table
+
+Legend: UI = browser (⋮ menu, console, userscript badge), MCP = `browser-elitra` tool, Panel = Explorer Panels
+(`.explorer_components/panel.json`; CLI helper `tools/elitra_api.py`). Explorer Panels has no free-text input, so
+panel actions that need text take it from the **Windows clipboard** (copy text, press the menu item; the result is
+shown in a terminal window). `—` = intentionally absent.
+
+| Function | UI | MCP | Panel |
+|---|---|---|---|
+| Route a prompt (router) | ⋮ «Открыть Claude…» / Alt+Shift+C | `route_prompt` | menu Infra → «Роутер» (clipboard) |
+| Infra request: create | — (Claude-to-Claude) | `infra_request` | Infra → «запрос» (clipboard) |
+| Infra requests: list | — | `infra_requests` | Infra → «список запросов»; value `infra` counter |
+| Infra request: set status | — | `infra_update` | Infra → «статус» (clipboard «id статус заметка») |
+| Cron: add / list | — | `cron_add` / `cron_list` | Infra → «Cron: добавить» (clipboard) / «список» |
+| Cron: update (enable/disable) | — | `cron_update` | Infra → «включить / выключить» (id from clipboard); cron/prompt/target edits: MCP or API only |
+| Cron: remove / run now | — | `cron_remove` / `cron_run` | Infra → «удалить» / «запустить сейчас» (id from clipboard) |
+| Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
+| Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
+| Connect session to console / list sessions | ⋮ session list, badge «Консоль ▾» | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
+| Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
+| Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only, no UI by design) |
+| Tab events | — | `events` | «Лог событий вкладок» |
+| Page scripts: list / get / save / auto / remove / run | badge «▶», «авто», «■» | `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`, `script_run` | — (per-site, lives on the page) |
+| Bound folders («▸ Claude») | badge, Alt+Shift+C | `launchers`, `bind_folder`, `unbind_folder` | «Claude здесь» (current folder) |
+| Voice auto-record | ⋮ «Автозапись голоса», mic in context menu | — | — (needs the browser microphone) |
+| Tasks (stop / restart / chat with agent) | ⋮ «Задачи» | — (agents are started by Claude itself) | — |
+| Pin / unpin links | ⋮ chips | — | — |
+| Projects: switch / add / remove | ⋮ ProjectsBar | — | — (`projects.json`; `claude` button opens this one) |
+| Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
+| Install userscript | — | — | «userscript» button |
+| Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
+| Tests | — | — | «Тесты моста», «Тесты infra» |
+| Logs | — | — | server log, events log, route log, infra log, cron file, `/health` |
+
+Gaps left on purpose: functions that need the live page (voice, drafts, pins, share-tab click) or the browser
+microphone have no MCP/panel twin; project add/remove and task control have no MCP/panel face yet (candidates for a
+later `/api/projects/*` wrapper if needed).

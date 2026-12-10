@@ -48,3 +48,11 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
   корень React (компоненты в shadow DOM, у каждого свой ErrorBoundary).
 - `inbox_watch.py` — запускается в сессии Claude под Monitor: каждая строка — сообщение из окна.
 - Связь со страницей — через `panel.fetch` userscript Browser Elitra (мост, userscript 2.14+).
+
+## Роутер, infra-сессия, cron, автозапуск
+Подробно: [docs/INFRA.md](docs/INFRA.md) (там же таблица паритета «кнопка ⋮ = панель Проводника = MCP-инструмент»).
+- **Роутер:** промпт с любого сайта (⋮ «Открыть Claude…») → Sonnet решает, в какую сессию/папку он пойдёт. MCP `route_prompt`.
+- **Infra-запросы:** любая сессия просит главную сессию Elitra сделать работу (`infra_request`), исправления Elitra коммитятся с запросом на ревью.
+- **Cron:** `cron_add("каждый будний день в 9:00 …")` → расписание хранится в `data/cron.json`.
+- **Автозапуск:** сервер стартует при входе в Windows (скрытый ярлык в Startup → `elitra_bridge.py start`).
+- **Из Проводника / командной строки:** `python -I tools/elitra_api.py route|infra|cron|summary ...`; в панели — меню «Infra» (текст берётся из буфера обмена).
