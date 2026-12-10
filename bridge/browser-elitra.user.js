@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.14
+// @version      3.15
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1394,11 +1394,7 @@ ${defs}
     if (!vids.length) return answer({ error: 'no video in this frame' });
     const v = vids.map((x) => [x, x.getBoundingClientRect()]).sort((a, b) => (b[1].width * b[1].height) - (a[1].width * a[1].height))[0][0];
     const vis = (x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const press = (x) => {
-      const r = x.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
-      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) x.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, o));
-      x.click();
-    };
+    const press = (x) => x.click();  // a plain click: extra synthetic mouse/pointer events close some players' menus first
     try {
       const a = d.arg;
       switch (d.op) {
