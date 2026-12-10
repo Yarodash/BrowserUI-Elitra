@@ -26,6 +26,33 @@
     },
     "gitlog": {
       "run": "wt -d . cmd /k git log --oneline -20"
+    },
+    "desk": {
+      "run": "start \"Elitra браузер\" /D desk cmd /c npm start",
+      "needs": [
+        "console"
+      ]
+    },
+    "ext": {
+      "open": "D:\\BrowserUI-Elitra\\extension"
+    },
+    "userscript": {
+      "open": "http://127.0.0.1:8766/browser-elitra.user.js",
+      "needs": [
+        "console"
+      ]
+    },
+    "bridge-log": {
+      "open": "data\\logs\\elitra-server.log"
+    },
+    "events-log": {
+      "open": "data\\logs\\bridge-events.jsonl"
+    },
+    "docs": {
+      "open": "README.md"
+    },
+    "tests": {
+      "run": ".venv\\Scripts\\python.exe -I bridge\\tests\\test_elitra_bridge.py"
     }
   },
   "values": {
@@ -40,6 +67,10 @@
     "last": {
       "run": "git log -1 --oneline",
       "every": 30
+    },
+    "tabs": {
+      "run": ".venv\\Scripts\\python.exe -I bridge\\elitra_bridge.py summary",
+      "every": 10
     }
   },
   "widgets": [
@@ -58,7 +89,13 @@
     {
       "type": "status",
       "service": "console",
-      "label": "консоль"
+      "label": "Elitra"
+    },
+    {
+      "type": "text",
+      "icon": "app-window",
+      "text": "{tabs}",
+      "tooltip": "Вкладки, которыми поделились с Claude"
     },
     {
       "type": "separator"
@@ -82,6 +119,19 @@
       "icon": "layout-dashboard",
       "tooltip": "Консоль на GitHub-дашборде",
       "do": "github"
+    },
+    {
+      "type": "button",
+      "icon": "download",
+      "tooltip": "Установить / обновить userscript Browser Elitra в Tampermonkey",
+      "do": "userscript"
+    },
+    {
+      "type": "button",
+      "icon": "app-window",
+      "tooltip": "Свой браузер Elitra (вкладки + консоль, F11)",
+      "do": "desk",
+      "pin": true
     },
     {
       "type": "button",
@@ -119,16 +169,36 @@
       "tooltip": "Ещё",
       "items": [
         {
+          "label": "Папка расширения Chrome (Загрузить распакованное)",
+          "do": "ext"
+        },
+        {
           "label": "Собрать и отправить в мост (build.py --deploy)",
           "do": "build"
         },
         {
-          "label": "Логи сервера",
-          "do": "logs"
+          "label": "Лог сервера (Elitra + мост)",
+          "do": "bridge-log"
+        },
+        {
+          "label": "Лог событий вкладок",
+          "do": "events-log"
+        },
+        {
+          "label": "Тесты моста",
+          "do": "tests"
+        },
+        {
+          "label": "Документация (README)",
+          "do": "docs"
         },
         {
           "label": "История коммитов",
           "do": "gitlog"
+        },
+        {
+          "label": "Логи сервиса (Проводник)",
+          "do": "logs"
         }
       ]
     }

@@ -1,0 +1,252 @@
+# Browser Elitra: bridge (Claude in Yarik's Chrome)
+
+Part of Browser Elitra (see ../README.md). Yarik browses LinkedIn, Djinni, DOU, NoFluffJobs, JustJoin and career
+pages himself. In a tab he shares, Claude sees what happens (pages, clicks, typing, dialogs, new messages) and can
+read the page, fill fields and attach a CV. **Yarik presses Send / Submit himself**; the script refuses to click
+send / submit buttons and never touches captchas.
+
+Parts (all in this one project):
+- `server.py`: THE server process. It hosts the Elitra console (`127.0.0.1:8790`) and, in a thread, the bridge HTTP
+  API (`127.0.0.1:8766`, `bridge/elitra_bridge.py`).
+- `bridge/elitra_bridge.py`: the bridge server code plus the CLI Claude uses (`tabs`, `snapshot`, `watch`, ...).
+- `bridge/browser-elitra.user.js`: the Tampermonkey script «Browser Elitra» (thin: share switch, event stream,
+  generic commands, page scripts, the badge with «Консоль ▾»).
+- `mcp/browser_elitra_mcp.py` + `mcp/elitra_link.py`: the MCP server `browser-elitra`.
+- `data/` (gitignored): `page-scripts/`, `launchers.json`, `logs/`, `data/cv/`, optional `autofill.json`.
+
+## Start
+
+```
+python -I bridge/elitra_bridge.py start     # starts server.py in the background if not running, prints status
+```
+or double-click `start-elitra.bat`, or press ▶ in the Explorer Panels panel of this folder (service «console» =
+`python -u server.py`). `status` checks it. `stop` over HTTP is refused: stop the one server from the panel (■).
+Server log: `data/logs/elitra-server.log` (when started by `start`). After a reboot start it again; open tabs
+reconnect by themselves. Ports: `ELITRA_PORT` (8790), `ELITRA_BRIDGE_PORT` (8766; tests use other ports).
+
+## Install / update the userscript
+
+1. Start the server (above).
+2. In Chrome open **http://127.0.0.1:8766/browser-elitra.user.js** (the old address `/claude-bridge.user.js` serves
+   the same file: installed v2.x scripts update from it). Tampermonkey shows its install page.
+3. Upgrading from «Claude browser bridge (Yarik)» 2.x: do NOT press the old badge's «обновить» (it opens the install
+   page, which can add a second script). Use Tampermonkey Dashboard → Utilities → «Check for userscript updates»:
+   the update keeps the same `@namespace` (`yarik-job-search`) and renames the installed script to «Browser Elitra»
+   in place (Tampermonkey maintainer: an update from the script's update URL renames it). If a second «Browser
+   Elitra» appears anyway, delete the old «Claude browser bridge (Yarik)» entry.
+4. Later versions: Tampermonkey picks them up from the same address.
+
+## Use
+
+Bottom-left on every page: a small grey button **«Elitra: раздать доступ к вкладке»**. Nothing is sent from a
+tab until it is pressed. A shared tab shows the status, (v2.9) its id (`t…`, the id Claude uses with `--tab`; a
+click copies it) (подключена / выполняю / мост выключен / подключаюсь…) and
+**«Забрать доступ»**. Access stays with the tab through reloads, links, SPA navigation, other domains and
+back/forward, until the tab is closed or access is taken back. Frames inside a shared tab (Greenhouse, Lever,
+Workable forms) work too; they have no badge of their own. Passwords and card fields are always sent as `***`.
+
+(v2.6) A tab opened **from** a shared tab is shared at once, on any domain: a `target=_blank` link, a middle /
+Ctrl / Shift click, "Open link in new tab", or a button that calls `window.open` (an ATS "Apply"). Tampermonkey
+cannot see a tab's opener (and `rel=noopener` hides it), so each click in a shared tab leaves a token in GM
+storage for 20 s; a brand-new tab that loads in that time takes it (one token per tab that opened). A tab
+Yarik opens himself (Ctrl+T, then a URL or bookmark) does not. Its event is `share` with `reason: child` and
+`from: <opener tab id>`.
+
+## «▸ Claude»: open Claude Code in a folder to check the tab (v2.7)
+
+Next to «раздать доступ» the badge has **«▸ Claude: <папка>»** and **«▾»**. The button (or **Alt+Shift+C** on the page)
+shares the tab and has the bridge open a new console in the bound folder with
+`claude --continue "Чекни вкладку браузера <tab id> ..., потом включи Monitor: ... watch --tab <tab id>"` (without `--continue` if that folder has no conversation in
+`~/.claude/projects` yet). «▾» lists the bound folders: pick one, «×» unbinds, «+ привязать папку…» asks for a path.
+Bindings live in `data/launchers.json`. From any Claude session: the MCP tool `bind_folder` (default: that
+session's folder), or `python -I bridge/elitra_bridge.py bind <folder> [label]` / `unbind <id>` / `launchers` /
+`launch <id> [--tab ID]`. Only the fixed prompt and the tab id go on the command line, never the page's url or title.
+
+## Page scripts: «▶ name» and «авто» on the badge (v2.10)
+
+Claude can save JavaScript for a site; every page of that site then shows, next to the other badge buttons, one
+pair per script: **«▶ name»** runs it on this page (**«■ name»** while it runs: stops it) and **«авто»** (green
+**«авто ✓»** when on) makes it run by itself on every load of the site's pages. The buttons stay after reloads and
+also show in tabs that are not shared. Example: `bridge/page_scripts/aquarium.js` (the page becomes an aquarium:
+WebGL water, rippling page, fish, bubbles), saved for github.com.
+
+- Stored by the bridge: `data/page-scripts/<id>.js` (the code) and `data/page-scripts/index.json`
+  (`id`, `name`, `match` hosts, `auto`, `widgets`). `match`: `github.com` also covers its subdomains, `*` is every
+  site.
+- The code is the **body of `async function (panel)`** run in the page (top frame only). It may `return` a function
+  that undoes it (the ■ button and a re-run call it); without one, «▶» just runs it again.
+
+### The script's panel (v2.11): widgets, like Explorer Panels
+
+Each script declares its own controls on the badge (`widgets`, left to right); the userscript only draws them and
+passes values, so a script is not tied to the badge's code. Without `widgets`: `[{"type":"run"},{"type":"auto"}]`.
+
+| `type` | keys | |
+|---|---|---|
+| `run` | `label` | ▶ name / ■ name |
+| `auto` | `label` | the auto-run switch |
+| `button` | `label`, `do` | `do`: `run`, `stop`, `toggle`, `auto` or the script's own action (`panel.on(do, fn)`; a stopped script is started first) |
+| `toggle` | `value`, `label`, `default` | a true/false setting |
+| `slider` | `value`, `min`, `max`, `step`, `default`, `label`, `width`, `unit` | a number setting |
+| `select` | `value`, `options` (values or `{label, value}`), `label`, `default` | |
+| `text` | `text` | `{name}` puts in a value: `"💨 {wind}"` |
+| `status` | `value`, `label` | a dot: running / ok green, starting yellow, failed / error red, else grey |
+| `slot` | `name` | free space: the script fills `panel.slot(name)` with any HTML (projected into the badge) |
+| `separator` | — | |
+
+Every widget: `tooltip`, `when: "running" | "stopped"` (shown only then). Labels and tooltips take `{name}` too.
+Settings (`slider`, `toggle`, `select`) are kept per script in Tampermonkey storage, across reloads.
+
+In the script: `panel.get(name)` (current setting), `panel.values`, `panel.on(name, fn)` (`fn(value)` when a
+setting changes, `fn()` for a button's action; returns an unsubscribe), `panel.set(name, value)` (show a value in
+text / status widgets; for a setting it also moves the control and saves it), `panel.slot(name)` (an element in the
+badge for anything the widgets do not cover; removed when the script stops), `panel.flash(text)`,
+`panel.fetch(url, {method, body})` (GET or POST with a JSON body to a local server `http://127.0.0.1:<port>/…` past
+the site's CSP, through `GM_xmlhttpRequest`, with the header `X-Claude-Page-Script: <script id>` that a plain web page
+cannot send there: a local server that acts on POSTs should require it; resolves to `{status, text, json()}`; only
+while the script runs, never to the bridge's port;
+the site's own JavaScript could send the same request, so serve nothing secret to sites you do not trust). A script that
+registered handlers or slots counts as running even without a stop function. Example: `bridge/page_scripts/winter.js`
+(volume slider, wind text):
+
+```json
+[{"type":"run"},{"type":"auto"},
+ {"type":"slider","value":"volume","label":"🔊","min":0,"max":100,"default":60,"width":70,"when":"running"},
+ {"type":"text","text":"💨 {wind} {sound}","when":"running"}]
+```
+- MCP: `script_save` (name, match, code or file, auto; checked with `node --check`), `scripts`, `script_get`,
+  `script_auto`, `script_remove`, `script_run` (run / stop in a shared tab). CLI: `scripts`,
+  `script_save <name> <match> --code-file f.js [--auto true] [--widgets-file w.json]`, `script_get <id>`, `script_auto <id> true|false`,
+  `script_remove <id>`, `script <id> run|stop`.
+- v2.18: the badge menu (▾) has «⚡ Подключить BrowserUI Elitra к <сайт>» / «✕ Отключить BrowserUI Elitra на <сайт>» (shown when the bridge has the page script `elitra-console`): it adds the site's registrable domain to that script's `match` (or removes it), then starts the script on the page at once (reloads the page if the page's runner was already built without it). `BrowserUI-Elitra/build.py --deploy` keeps the hosts already stored.
+- v3.0: merged into Browser Elitra: @name «Browser Elitra», badge texts «Elitra: ...», served at `/browser-elitra.user.js` (old `/claude-bridge.user.js` kept); the bridge API is hosted by `server.py` (one process); data lives in `data/`; MCP `browser-elitra`. Behaviour unchanged.
+- v2.20: the badge always stays fixed at the bottom left and is small: «Раздать вкладку» ↔ tab id chip (click copies) + «Забрать», and «Консоль ▾». The menu lists the live Claude sessions of BrowserUI Elitra (`GET 127.0.0.1:8790/api/origins`, green pulsing dot = live; a real click shares the tab, POSTs `/api/send {origin, text: "чекни вкладку <id> (<url>)"}` with `X-Claude-Page-Script: 1` and fires `cb-origin` on `window`), then the folder launcher (new Claude --continue, bind / unbind; Alt+Shift+C still opens the last folder). Page-script widgets (▶ / выкл вкл авто / sliders / slots) render into a second host inside `[data-cb-scripts-dock]` when the page has one (themed: `currentColor`, transparent), else stay on the badge. Contract for a page: put an element `[data-cb-scripts-dock]` somewhere; listen to `cb-origin` on `window`: `detail` is a JSON **string** `{"id": "<origin id>"}` (an object cannot cross from the userscript sandbox), and `<html data-cb-origin>` holds the id. `[data-cb-dock]`, `data-cb-hide-launch` and `cb-launch` (2.19) are gone / ignored. Every share / launch / send action needs `isTrusted`. Test: `bridge/tests/bridge_test/serve_bridge.py` + `serve_test.py`, then `scenario.py --badge`.
+- v3.2: `@run-at document-start`. A page script may have a static `css` (stored as `data/page-scripts/<id>.css`; `script_save` op / CLI `--css-file` / MCP `css`, `""` removes it; returned by `/scripts` and `script_get`). As the very first thing the userscript injects the `css` of every «авто» (or running) script matching the host from its GM storage copy (GM_addStyle), before the body exists, so a navigation never shows the page's default look. The rest of the boot waits for DOMContentLoaded. «авто» scripts run at once from the stored copy; the background sync then applies changes in place, never by a reload: css updates the early style; changed code of a running script goes to the runner as a second injection (`window.__cbRunner.update`) and the script is stopped and started again (a page that ignores a second injection, e.g. GitHub, gets a note to reload); a newly «авто» script starts. The early style goes when the script is stopped and not «авто». The prerender guard (`whenShown`) stays for everything but the early CSS. Test: `scenario.py --early`.
+- The userscript keeps a copy in Tampermonkey storage, so the buttons and auto-run work in unshared tabs and with
+  the bridge down. A shared tab picks up changes at once (the bridge's `srev` in every `/next` answer); elsewhere
+  «▾ → ⟳ обновить скрипты страниц с моста» does it. A page already open runs a changed script after a reload.
+- Why one runner: on some sites (GitHub) Tampermonkey runs only the **first** `<script>` that `GM_addElement`
+  adds to a page (later ones are attached but never run, and no CSP violation is reported). So the first «▶» or
+  auto-run injects one runner that holds all of this site's scripts, and the buttons talk to it with CustomEvents.
+  The same limit hits `eval`: after a page script (or one `eval`) on such a site, `eval` needs a reload first
+  (its error says so).
+
+## MCP server
+
+`mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`,
+`select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `eval_js`, `css`, `screenshot`, `command`, `status`,
+`launchers`, `bind_folder`, `unbind_folder`, `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`,
+`script_run`); every tool starts the Browser Elitra server if it is down. It runs from the project's
+own venv (`.venv`, package `mcp==1.30.0`, see requirements.txt). Registered for all projects:
+
+```
+claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py
+```
+
+### Elitra browser console (`mcp/elitra_link.py`)
+The same MCP server also links the session to the Elitra browser console (127.0.0.1:8790, same server process):
+tools `connect_browser` / `disconnect_browser` / `console_status` («используй browser elitra» → `connect_browser`), and
+it declares the experimental capability `claude/channel`, so messages typed in the console arrive as
+`<channel source="browser-elitra">` events in a session started with
+`claude --dangerously-load-development-channels server:browser-elitra` (otherwise `connect_browser` returns an
+`inbox_watch.py --origin <id>` Monitor command). It is stdlib-only, best effort and silent while Elitra is down;
+the browser tools keep working without it. Session id: `CLAUDE_CODE_SESSION_ID`, corrected by `~/.claude/sessions/<claude pid>.json`.
+
+## CLI for Claude
+
+All commands: `python -I bridge/elitra_bridge.py <command> [args] [--tab ID] [--frame top|ID|url-part] [--timeout S]`.
+Without `--tab`, a command goes to the shared tab Yarik used last. Results are JSON.
+
+| Command | What |
+|---|---|
+| `start`, `status`, `stop`, `ping` | the server |
+| `tabs` | shared tabs: url, title, frames |
+| `watch [--level all\|key] [--tab ID]` | endless, one JSON line per event, flushed at once; run it under Monitor; `--tab`: only that tab **and every tab opened from it** (its `share` with `reason: child`, `from` = a watched tab; grandchildren too, also those opened shortly before the watch started: it prints `{"type":"bridge","state":"following","tabs":[...]}`) |
+| `events [--since N] [--level key]` | recent events (the last 5,000 are kept in memory) |
+| `snapshot` | form elements with refs (`[data-cb-ref=r12]`), dialogs, frames (each frame's elements too), page text |
+| `text [selector]` | visible text of the page or an element (`--max 50000`) |
+| `fill <selector> <value>` | inputs, textareas, React-controlled and Knockout (Oracle) fields, contenteditable editors (LinkedIn) |
+| `select <selector> <text> [--free true]` | a `<select>` or a combobox (react-select, Oracle picklist, `[role=combobox]`): types the text, waits for the list, clicks the matching option; `--free true` picks only an exact match and otherwise keeps the typed text |
+| `check <selector>`, `radio <name> <text>` | choices |
+| `upload [selector] <cv/...pdf>` | attaches a file from `data/cv/` to a file input (without a selector: the CV-looking one) |
+| `click <selector or text>` | refused for send / submit buttons; buttons that add an item to the form («Add skill», «Додати») are allowed |
+| `scroll [selector]`, `wait <ms>`, `eval <js>` | misc |
+| `navigate <url>` | answers first, then leaves; the next command reaches the new page |
+| `open <url>` | new tab, shared automatically (if it opens on the same host) |
+| `autofill-plan <url>` | the plan for that URL from `data/autofill.json` (Claude runs its steps as commands) |
+| `cmd '<json>'` | any op as JSON, e.g. `cmd '{"op":"radio","name":"lvl","text":"B2"}'` |
+| `cmd '{"op":"css","css":"...","persist":true}'` | (v2.5) add CSS to the page; `persist` keeps it for this site on every load, `"css":""` with persist clears it |
+| `screenshot [--full_page 1]` | (v3.8) PNG of the tab, also a background one → `uploads/shots/<tab>-<YYYYmmdd-HHMMSS>.png`, answers `{path, width, height, method, truncated?}`; needs the Chrome extension 1.1.0+ (see «Screenshots») |
+| `ext_reload` | (v3.8) reload the Chrome extension (applies changed files in `extension/`; it re-injects its content script into open tabs) |
+
+Long values from a file (no quoting trouble in PowerShell): `--value-file path` (also `--js-file`), e.g.
+`python -I bridge/elitra_bridge.py fill "[data-cb-ref=r7]" --value-file outreach-style/drafts/<id>/post.txt`.
+
+Element ops without `--frame` try the top page first, then each frame of the tab. A result carries `frame`.
+
+### Events (`watch`)
+
+One JSON per line: `seq`, `ts`, `type`, `tab`, `frame` (`top` or a frame id plus `frame_url`), and:
+
+| type | level | fields |
+|---|---|---|
+| `share` / `page` | key | `url`, `title`, `summary` (h1 + start of the main text, ≤500 chars), `reason`: share, child (+ `from`), load, spa, bfcache, reconnect, frame |
+| `active` | key | Yarik came back to this tab after at least a minute away: `away_s` |
+| `unshare`, `gone` | key | access taken back; tab closed (no requests for 75 s) |
+| `submit` | key | a form was submitted: `form`, `button` |
+| `file` | key | Yarik chose a file: `field`, `files` |
+| `dialog` | key | a visible modal, alert, error or toast appeared: `kind`, `text`. Not reported: hidden modals, media-player notices (Play, Mute), and "alerts" whose box is a page wrapper (longer than 500 chars or holding main / nav) |
+| `selection` | key | (v2.8) Yarik selected text (sent 0.7 s after the selection stops changing): `text`, `context` (the paragraph / block around it), `path`, or `field` when selected inside an input; never from password fields |
+| `click` | all | `el`: tag, text, name, href, short CSS path; only clickable things (links, buttons, inputs, roles, pointer cursor), not empty space |
+| `input` | all | `field` (label, name, path) and the final `value`, after a 1.5 s pause or on leaving the field |
+| `change` | all | select / checkbox / radio: `field`, `value`, `checked` |
+| `mutation` | all | `kind: messages`, `text`: new messages in an open chat (at most one batch per 3 s) |
+
+`watch` also prints `{"type": "bridge", "state": "down" | "up" | "restarted"}` when the bridge goes away or
+comes back. Events and Claude's commands are appended to `data/logs/bridge-events.jsonl` (gitignored,
+rotated at 20 MB).
+
+### Errors
+
+- `no shared tab`: Yarik has not pressed «раздать доступ» (or the tab was closed).
+- `did not take the command ... NOT executed`: safe to send again.
+- `took the command but sent no result ... may have run`: check with `tabs` / `text` first; never repeat a navigate.
+- `not found: <selector>`: no such element in the top page or any frame.
+- `refused: ... looks like a send / submit button`: by design.
+
+Timeouts are short (20 s by default). Commands never run twice and a timed-out command never runs later.
+
+## Screenshots (v3.8, extension 1.1.0)
+
+`screenshot {fullPage?, clip?: {x, y, width, height, scale?}}` (CLI `screenshot`, MCP `screenshot(tab, full_page)`).
+A userscript cannot capture a tab, so it hands the command to the Chrome extension `extension/` (BrowserUI Elitra)
+through its content script (`window.postMessage {__elitra:'req', cmd:'screenshot', cid: <bridge command id>}`):
+1. the extension's service worker asks the bridge `POST /ext/check {id, op}`: is this a command the bridge has just
+   delivered? (a page could post the same message; the bridge answers once per id, only for `screenshot` / `ext_reload`);
+2. it captures the sender's own tab: the visible tab of the focused window via `chrome.tabs.captureVisibleTab`
+   (no debugger), anything else via `chrome.debugger` + CDP `Page.captureScreenshot`;
+3. it uploads the PNG itself, `POST /ext/shot {id, data}`; the bridge saves it under `uploads/shots/` and the
+   command's answer carries `{path, width, height}` from what the bridge saved (the page never sees the pixels and
+   cannot choose the path).
+`/ext/*` take only `Origin: chrome-extension://...` (a web page cannot forge it), plain `text/plain` POSTs (no
+preflight), bodies up to 80 MB.
+
+Background tabs: a tab that is not the visible one of its window (or whose window is behind other windows) produces
+no compositor frames on Windows, so a plain `Page.captureScreenshot` waits forever, and `fromSurface:false` is refused
+for extensions. The fix used here: a tiny `Page.startScreencast {maxWidth: 32, maxHeight: 32}` (every frame acked)
+for the length of the capture keeps the tab painting without activating it or focusing its window (0.1–1 s per
+capture in the reports: Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251, yetone/magpie#9008).
+Limits: a **minimized** window: one report captured it with the cast (5/5), another says it does not paint; if the
+capture times out there, the error says to restore the window (no need to open the tab);
+while the debugger is attached (well under a second) Chrome shows «BrowserUI Elitra started debugging this browser»
+across its windows, which can nudge the visible page; full page (`captureBeyondViewport`) may fire a `resize` in the
+page and is cut at 16384 device px (`truncated: true`); another extension debugging the same tab makes the attach fail.
+
+## Tests
+
+- Python side: `python -I bridge/tests/test_elitra_bridge.py -v`.
+- Extension (fake chrome.* API, no browser): `node bridge/tests/test_extension_shot.js`.
+- Browser: `bridge/tests/bridge_test/` has a test site (React inputs, contenteditable, file input, Send button, pushState,
+  dialog, chat messages, cross-origin iframe) that runs the real userscript through a small GM_* shim. See
+  `bridge/tests/bridge_test/serve_test.py` and `bridge/tests/bridge_test/scenario.py` (ops plus a series of navigations with a
+  command right after each).

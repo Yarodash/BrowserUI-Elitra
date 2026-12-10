@@ -1,0 +1,1629 @@
+// ==UserScript==
+// @name         Browser Elitra
+// @namespace    yarik-job-search
+// @version      3.8
+// @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
+// @match        *://*/*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_addElement
+// @grant        GM_addStyle
+// @grant        GM_getTab
+// @grant        GM_saveTab
+// @grant        GM_openInTab
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
+// @grant        window.onurlchange
+// @connect      127.0.0.1
+// @run-at       document-end
+// @sandbox      DOM
+// @downloadURL  http://127.0.0.1:8766/claude-bridge.user.js
+// @updateURL    http://127.0.0.1:8766/claude-bridge.user.js
+// ==/UserScript==
+
+// Thin client: no business logic here. It (1) keeps the per-tab share switch, (2) reports what happens in a shared
+// tab, (3) runs generic commands. Everything else lives in the bridge and in Claude.
+// Unshared tabs send nothing. Frames of a shared tab work too (they learn the share state from the top page).
+
+(function () {
+  'use strict';
+  const API = 'http://127.0.0.1:8766';
+  // ---------------------------------------------------------------------------------------- before the first paint
+  // The early part (CSS from the stored copy) runs first; the rest is boot(), started at DOMContentLoaded or at once.
+  // @run-at is document-end (the timing that worked in the user's Tampermonkey); document-start (3.2) left the badge
+  // missing there, so it is not used until it is proven in the real Tampermonkey.
+  // CSS that Claude saved for this site with the `css` op (e.g. a taller LinkedIn message box); applied on every load.
+  try { const css = (GM_getValue('cbCss', {}) || {})[location.host]; if (css) GM_addStyle(css); } catch (e) { /* ignore */ }
+  // Page scripts: the copy in GM storage (refreshed from the bridge by syncScripts). A script's static `css` (saved
+  // next to its code) is injected here while the script is «авто» (or running), from that copy, so a page never shows
+  // its default look before the script has restyled it. Removed when the script stops and is not «авто».
+  const SCRIPTS_KEY = 'cbScripts';
+  const hostMatches = (p, h) => p === '*' || h === p || h.endsWith('.' + p);
+  const scriptCache = () => GM_getValue(SCRIPTS_KEY, null) || { rev: '', scripts: [] };
+  // BrowserUI Elitra = the page script elitra-console: on every site, always running, whatever its stored match / auto
+  // say; it has no controls of its own on the badge (no выкл / вкл / авто) and nothing here stops it
+  const ELITRA_ID = 'elitra-console';
+  const myScripts = () => (scriptCache().scripts || []).map((s) => (s.id === ELITRA_ID ? Object.assign({}, s, { match: ['*'], auto: true }) : s))
+    .filter((s) => (s.match || []).some((p) => hostMatches(p, location.hostname.toLowerCase())));
+  const EARLY = new Map();  // script id -> its <style> element
+  function syncEarlyCss(running) {  // running: (id) => bool
+    const want = new Map();
+    for (const s of myScripts()) if (s.css && (s.auto || (running && running(s.id)))) want.set(s.id, s.css);
+    for (const [id, st] of EARLY) if (!want.has(id)) { try { st.remove(); } catch (e) { /* ignore */ } EARLY.delete(id); }
+    for (const [id, css] of want) {
+      const st = EARLY.get(id);
+      if (st && st.isConnected) { if (st.textContent !== css) st.textContent = css; continue; }
+      try { const e = GM_addStyle(css); if (e) EARLY.set(id, e); } catch (err) { /* ignore */ }
+    }
+  }
+  try { syncEarlyCss(null); } catch (e) { /* the early part never stops the boot */ }
+  const boot = () => {
+  const IS_TOP = (() => { try { return window.top === window.self; } catch (e) { return false; } })();
+  const rand = () => Math.random().toString(36).slice(2, 8);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+  const S = {
+    tab: '', shared: false, gen: 0, req: null, leaving: false, busy: false,
+    frame: IS_TOP ? 'top' : 'f' + rand(), page: rand(), done: [], lastOk: 0, wasDown: false,
+    status: 'off', extra: '', compact: false, note: '', noteTimer: null,
+  };
+
+  // ------------------------------------------------------------------------------------------ transport
+  // GM_xmlhttpRequest is not bound by the page's CORS / CSP. Every call carries X-Claude-Bridge, which the
+  // bridge requires (a web page cannot send it to 127.0.0.1 without a CORS preflight, which the bridge refuses).
+  // redirect: 'manual': without it Tampermonkey (Chrome MV3) runs GM_xhr one at a time until response headers
+  // arrive (github.com/Tampermonkey/tampermonkey/issues/2215), so the held long poll would delay every event by up
+  // to 10 s. The bridge never redirects, so nothing is lost.
+  function api(method, path, data, timeout = 15000, responseType) {
+    let ctl = null;
+    const p = new Promise((resolve) => {
+      try {
+        ctl = GM_xmlhttpRequest({
+          method, url: API + path, timeout, responseType, redirect: 'manual',
+          headers: Object.assign({ 'X-Claude-Bridge': '1' }, data ? { 'Content-Type': 'application/json' } : {}),
+          data: data ? JSON.stringify(data) : undefined,
+          onload: resolve, onerror: () => resolve(null), ontimeout: () => resolve(null), onabort: () => resolve(null),
+        });
+      } catch (e) { resolve(null); }
+    });
+    p.abort = () => { try { if (ctl) ctl.abort(); } catch (e) { /* ignore */ } };
+    return p;
+  }
+  const json = (r) => { try { return JSON.parse(r.responseText); } catch (e) { return null; } };
+
+  // ------------------------------------------------------------------------------------------ events
+  let outbox = [], flushTimer = null, lastSig = '', lastSigAt = 0;
+  function emit(ev) {
+    if (!S.shared || !S.tab) return;
+    const sig = JSON.stringify(ev);
+    if (sig === lastSig && Date.now() - lastSigAt < 2000) return;  // dedupe repeats
+    lastSig = sig; lastSigAt = Date.now();
+    outbox.push(ev);
+    if (outbox.length > 100) outbox = outbox.slice(-100);
+    if (!flushTimer) flushTimer = setTimeout(flush, 300);
+  }
+  function flush() {
+    clearTimeout(flushTimer); flushTimer = null;
+    if (!outbox.length || !S.tab) return Promise.resolve();
+    const batch = outbox; outbox = [];
+    return api('POST', '/event', { tab: S.tab, frame: S.frame, url: location.href, title: document.title, events: batch }, 10000);
+  }
+
+  function labelOf(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const l = el.labels && el.labels[0] ? el.labels[0].innerText : '';
+    const by = (el.getAttribute('aria-labelledby') || '').split(' ').map((id) => (id && document.getElementById(id)?.innerText) || '').join(' ');
+    const near = el.closest('label')?.innerText || '';
+    return clip(squash(l || el.getAttribute('aria-label') || by || el.placeholder || el.title || near || el.name || ''), 100);
+  }
+  function cssPath(el) {
+    const parts = [];
+    for (let e = el, i = 0; e && e.nodeType === 1 && i < 4; e = e.parentElement, i++) {
+      let s = e.tagName.toLowerCase();
+      if (e.id) { parts.unshift(s + '#' + CSS.escape(e.id)); break; }
+      const cls = [...e.classList].filter((c) => !/\d{3,}|^ember|^_/.test(c)).slice(0, 2);
+      if (cls.length) s += '.' + cls.map((c) => CSS.escape(c)).join('.');
+      parts.unshift(s);
+    }
+    return parts.join('>');
+  }
+  function describe(el) {
+    const d = { tag: el.tagName.toLowerCase() };
+    const isBox = el.tagName === 'INPUT' && /^(checkbox|radio)$/i.test(el.type);
+    const text = squash(isBox ? labelOf(el) : el.innerText || el.value || el.getAttribute('aria-label') || el.title || el.alt || '');
+    if (text) d.text = clip(text, 80);
+    if (el.name) d.name = el.name;
+    if (el.type && el.tagName !== 'BUTTON') d.type = el.type;
+    if (el.href) d.href = clip(el.href, 150);
+    d.path = cssPath(el);
+    return d;
+  }
+  const SECRET = /pass|pwd|card.?(num|no)|cc-|cvc|cvv|ccv|iban|\bpin\b|secret|otp|token|security.?code|ssn|pesel/i;
+  function fieldOf(el) {
+    return { label: labelOf(el), name: el.name || el.id || '', tag: el.tagName.toLowerCase(), path: cssPath(el) };
+  }
+  function valueOf(el) {
+    const secret = el.type === 'password' || SECRET.test([el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label'), labelOf(el)].join(' '));
+    if (secret) return '***';
+    return clip(el.isContentEditable ? el.innerText.trim() : el.value, 4000);
+  }
+  const isText = (el) => el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+    (el.tagName === 'INPUT' && !/^(checkbox|radio|file|submit|button|image|reset|hidden|range|color)$/i.test(el.type)));
+  const ours = (e) => { const p = e.composedPath(); return (host && p.includes(host)) || (sHost && p.includes(sHost)); };
+  const origin = (e) => { const p = e.composedPath(); return p[0] && p[0].nodeType === 1 ? p[0] : e.target; };
+
+  // typing: one event per field after a 1.5 s pause or on leaving the field, not per key
+  const typing = new Map(), reported = new WeakMap();
+  function reportInput(el) {
+    clearTimeout(typing.get(el)); typing.delete(el);
+    if (!el.isConnected) return;
+    const v = valueOf(el);
+    if (reported.get(el) === v) return;
+    reported.set(el, v);
+    emit({ type: 'input', field: fieldOf(el), value: v });
+  }
+  function flushTyping() { for (const el of [...typing.keys()]) reportInput(el); }
+
+  document.addEventListener('input', (e) => {
+    if (!S.shared || S.busy || !e.isTrusted || ours(e)) return;
+    const el = origin(e).closest ? (origin(e).closest('[contenteditable=""],[contenteditable=true]') || origin(e)) : origin(e);
+    if (!isText(el)) return;
+    clearTimeout(typing.get(el));
+    typing.set(el, setTimeout(() => reportInput(el), 1500));
+  }, true);
+  document.addEventListener('focusout', (e) => {
+    if (S.shared && typing.has(origin(e))) reportInput(origin(e));
+  }, true);
+  document.addEventListener('change', (e) => {
+    if (!S.shared || S.busy || !e.isTrusted || ours(e)) return;
+    const el = origin(e);
+    if (el.tagName === 'SELECT') emit({ type: 'change', field: fieldOf(el), value: [...el.selectedOptions].map((o) => o.text.trim()).join(', ') });
+    else if (el.type === 'checkbox' || el.type === 'radio') emit({ type: 'change', field: fieldOf(el), checked: el.checked, value: clip(el.value, 100) });
+    else if (el.type === 'file') emit({ type: 'file', field: fieldOf(el), files: [...(el.files || [])].map((f) => f.name) });
+    else if (isText(el)) reportInput(el);
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (!S.shared || S.busy || !e.isTrusted || ours(e)) return;
+    const t = origin(e);
+    if (!t.closest) return;
+    // a click on empty space (a plain div / body with no pointer cursor) is noise: report only clickable things
+    const el = t.closest('a,button,select,label,summary,input,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[onclick]') ||
+      (getComputedStyle(t).cursor === 'pointer' ? t : null);
+    if (!el || isText(el)) return;  // clicking into a text field: its value comes with the "input" event
+    emit({ type: 'click', el: describe(el) });
+  }, true);
+  document.addEventListener('submit', (e) => {
+    if (!S.shared || !e.isTrusted) return;
+    flushTyping();
+    const f = e.target;
+    emit({ type: 'submit', form: { action: clip(f.action || '', 150), name: f.name || f.id || '', path: cssPath(f) }, button: e.submitter ? describe(e.submitter) : null });
+  }, true);
+
+  // selected text: one event once the selection has stopped changing for 700 ms (dragging changes it many times).
+  // Inside an input / textarea the page's selection is empty, so the field's own selectionStart/End is read.
+  // Password and other secret fields are never reported. The same text is not sent twice in a row.
+  let selTimer = null, lastSel = '';
+  function readSelection() {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && isText(a))) && a.selectionStart !== a.selectionEnd) {
+      if (valueOf(a) === '***') return null;
+      return { text: String(a.value || '').slice(a.selectionStart, a.selectionEnd), field: fieldOf(a) };
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return { text: '' };
+    const box = sel.getRangeAt(0).commonAncestorContainer;
+    const el = box.nodeType === 1 ? box : box.parentElement;
+    if (el && el.closest && el.closest('input,textarea,[contenteditable=""],[contenteditable=true]') && valueOf(el.closest('input,textarea,[contenteditable=""],[contenteditable=true]')) === '***') return null;
+    const block = el && el.closest ? el.closest('p,li,td,th,pre,blockquote,h1,h2,h3,h4,h5,h6,article,section,div') : null;
+    return { text: sel.toString(), path: el ? cssPath(el) : '', context: block ? clip(squash(block.innerText), 300) : '' };
+  }
+  function reportSelection() {
+    selTimer = null;
+    if (!S.shared || S.busy) return;
+    const r = readSelection();
+    if (!r) return;
+    const text = r.text.trim();
+    if (text.length < 2) { lastSel = ''; return; }  // cleared: the same text selected again is news again
+    if (text === lastSel) return;
+    lastSel = text;
+    const ev = { type: 'selection', text: clip(text, 4000), url: location.href };
+    if (r.field) ev.field = r.field;
+    if (r.path) ev.path = r.path;
+    if (r.context && r.context !== squash(text)) ev.context = r.context;
+    emit(ev);
+  }
+  document.addEventListener('selectionchange', () => {
+    if (!S.shared || S.busy) return;
+    clearTimeout(selTimer);
+    selTimer = setTimeout(reportSelection, 700);
+  });
+
+  // tabs opened from a shared tab (target=_blank, middle / ctrl / shift click, "open in new tab", window.open from a
+  // button) share themselves. Tampermonkey has no API for a tab's opener and rel=noopener hides window.opener, so a
+  // click in a shared tab arms a short-lived token in GM storage (common to every site for this script); a brand-new
+  // tab that loads within CHILD_TTL takes one (see start). `left`: how many new tabs may still take it.
+  const CHILD_KEY = 'cbChildShare', CHILD_TTL = 20000;
+  const newWindow = (t) => !!t && !/^_(self|top|parent)$/i.test(t);
+  function armChild(sure) {  // sure: this click opens a tab; else it may (window.open in a click handler)
+    if (!(S.shared || frameWanted) || !S.tab) return;
+    const now = Date.now(), p = GM_getValue(CHILD_KEY, null);
+    const left = p && now - p.at < CHILD_TTL ? p.left : 0;
+    GM_setValue(CHILD_KEY, { at: now, from: S.tab, left: sure ? Math.min(left + 1, 5) : Math.max(left, 1) });
+  }
+  for (const type of ['click', 'auxclick']) {
+    document.addEventListener(type, (e) => {
+      if (!e.isTrusted || ours(e) || (type === 'auxclick' && e.button !== 1)) return;
+      const a = origin(e).closest ? origin(e).closest('a[href]') : null;
+      const target = a && (a.getAttribute('target') || document.querySelector('base[target]')?.getAttribute('target'));
+      armChild(!!a && (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey || newWindow(target)));
+    }, true);
+  }
+  document.addEventListener('contextmenu', (e) => {  // "Open link in new tab" from the menu
+    if (e.isTrusted && origin(e).closest && origin(e).closest('a[href]')) armChild(false);
+  }, true);
+  document.addEventListener('submit', (e) => {
+    if (e.isTrusted && newWindow(e.submitter?.getAttribute('formtarget') || e.target.getAttribute('target'))) armChild(true);
+  }, true);
+
+  // page changes worth knowing: dialogs, alerts / errors / toasts, new messages; at most one batch per 3 s
+  const NOTICE = '[role=dialog],[role=alertdialog],dialog[open],[aria-modal=true]';
+  const ALERT = '[role=alert],[role=status],[aria-live=assertive],[aria-live=polite],[class*=toast],[class*=error],[class*=alert],[class*=snackbar],[class*=notification]';
+  const MESSAGES = '[role=log],[class*=message],[class*=chat],[class*=conversation],[class*=thread]';
+  let changed = new Map(), moTimer = null, lastMo = 0;
+  const recent = new Map();
+  // media players (video.js and the like) announce Play / Mute and keep a hidden caption-settings modal: noise
+  const PLAYER = 'video-js,.video-js,[class*=vjs-],[class*=media-player],[class*=video-player]';
+  // an alert is short: a class like "notification" on a page wrapper must not turn the whole page into an alert
+  const ALERT_MAX = 500;
+  function alertBox(el) {
+    for (let b = el.closest(ALERT); b; b = b.parentElement && b.parentElement.closest(ALERT)) {
+      if (b.querySelector('main,nav,header,[role=main],[role=navigation]')) return null;
+      if (squash(b.innerText || b.textContent).length <= ALERT_MAX) return b;
+    }
+    return null;
+  }
+  function considerNode(n, textOnly) {
+    const el = n.nodeType === 1 ? n : n.parentElement;
+    if (!el || el === host || !el.closest || el.closest('script,style,noscript')) return;
+    if (el.closest(PLAYER)) return;
+    let kind = null, box = el;
+    const dlg = el.closest(NOTICE);
+    if (dlg) { kind = 'dialog'; box = dlg; } else if (el.closest(ALERT)) { kind = 'alert'; box = alertBox(el); if (!box) return; } else if (el.closest(MESSAGES)) kind = 'messages';
+    if (!kind) return;
+    // a new message is a new element; text-only changes there are mostly ticking timestamps
+    if (kind === 'messages' && (textOnly || n.nodeType !== 1 || squash(n.textContent).length < 10)) return;
+    if (!changed.has(box)) changed.set(box, kind);
+    if (!moTimer) moTimer = setTimeout(flushChanges, Math.max(300, 3000 - (Date.now() - lastMo)));
+  }
+  function flushChanges() {
+    moTimer = null; lastMo = Date.now();
+    const items = [...changed.entries()].slice(0, 20); changed = new Map();
+    const now = Date.now();
+    for (const [k, t] of recent) if (now - t > 30000) recent.delete(k);
+    const byKind = {};
+    for (const [box, kind] of items) {
+      if (!box.isConnected) continue;
+      // a dialog nobody can see (display:none, visibility:hidden) is not shown to Yarik; screen-reader-only
+      // alerts (1 px live regions) still are: they carry real notices like «Message saved»
+      if (kind === 'dialog' && (!visible(box) || (box.checkVisibility && !box.checkVisibility({ visibilityProperty: true })))) continue;
+      const text = clip(squash(box.innerText || box.textContent), kind === 'messages' ? 300 : 400);
+      if (text.length < 3 || recent.has(text)) continue;
+      recent.set(text, now);
+      (byKind[kind] = byKind[kind] || []).push(text);
+    }
+    for (const kind of Object.keys(byKind)) {
+      const text = clip(byKind[kind].join(' | '), 600);
+      emit(kind === 'messages' ? { type: 'mutation', kind, text } : { type: 'dialog', kind, text });
+    }
+  }
+  const observer = new MutationObserver((muts) => {
+    if (!S.shared) return;
+    for (const m of muts) {
+      if (m.type === 'characterData') considerNode(m.target, true);
+      else for (const n of m.addedNodes) considerNode(n);
+      if (m.type === 'attributes') considerNode(m.target, true);
+    }
+  });
+
+  // page summary: heading plus the start of the main content
+  function summary() {
+    const h1 = squash(document.querySelector('h1')?.innerText);
+    const main = document.querySelector('main,[role=main],article') || document.body;
+    const body = squash(main ? main.innerText : '');
+    return clip((h1 ? h1 + ' — ' : '') + body.slice(0, 600), 500);
+  }
+  let lastUrl = location.href, urlTimer = null;
+  function urlMaybeChanged(reason) {
+    if (location.href === lastUrl) return;
+    lastUrl = location.href;
+    flushTyping();
+    clearTimeout(urlTimer);  // SPA pages update the title and content a moment after the URL
+    urlTimer = setTimeout(() => emit({ type: 'page', reason, url: location.href, title: document.title, summary: summary() }), 900);
+  }
+  if (IS_TOP) {
+    if (window.onurlchange === null) window.addEventListener('urlchange', () => urlMaybeChanged('spa'));  // Tampermonkey
+    window.addEventListener('popstate', () => urlMaybeChanged('spa'));
+    window.addEventListener('hashchange', () => urlMaybeChanged('spa'));
+    setInterval(() => urlMaybeChanged('spa'), 1000);  // any other history change
+    // «Yarik came back to this tab»: only after a real absence, not after every alt-tab
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt >= 60000) emit({ type: 'active', url: location.href, title: document.title, away_s: Math.round((Date.now() - hiddenAt) / 1000) });
+      hiddenAt = 0;
+    });
+  }
+  window.addEventListener('beforeunload', () => {  // navigation starts: take no more commands on this page
+    S.leaving = true;
+    if (S.req) S.req.abort();
+    setTimeout(() => { S.leaving = false; }, 3000);  // runs only if the page stayed (navigation cancelled)
+  });
+  window.addEventListener('pagehide', () => {
+    flushTyping(); flush();
+    S.leaving = true;
+    if (S.req) S.req.abort();
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;  // back/forward cache: the page is alive again
+    S.leaving = false; S.page = rand();
+    if (S.shared && IS_TOP) emit({ type: 'page', reason: 'bfcache', url: location.href, title: document.title, summary: summary() });
+  });
+
+  // ------------------------------------------------------------------------------------------ commands
+  let refCounter = 0;
+  const refPrefix = IS_TOP ? 'r' : S.frame + 'r';
+  const visible = (el) => !!(el && (el.offsetParent !== null || el.getClientRects().length));
+  function ref(el) {
+    if (!el.dataset.cbRef) el.dataset.cbRef = refPrefix + (++refCounter);
+    return el.dataset.cbRef;
+  }
+  function find(selector) {
+    const el = document.querySelector(selector);
+    if (!el) throw new Error('not found: ' + selector);
+    return el;
+  }
+  // React and similar frameworks track the value on the element: set it through the prototype's native setter,
+  // then fire what a real keyboard would. Knockout (Oracle Recruiting) binds to keyup / textInput and reads the
+  // value on change / focusout, so a bare input+change is not enough there. keepFocus: a combobox must stay open.
+  function setValue(el, value, keepFocus) {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const key = (type) => el.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, key: 'Unidentified' }));
+    el.focus();
+    if (el.tagName !== 'SELECT') key('keydown');
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    el.dispatchEvent(el.tagName === 'SELECT' ? new Event('input', { bubbles: true })
+      : new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: value }));
+    if (el.tagName !== 'SELECT') key('keyup');
+    if (keepFocus) return;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('blur'));
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  }
+  // Rich editors (LinkedIn, Draft.js, ProseMirror) listen for beforeinput/input: select the content and use
+  // insertText; if the editor ignores it, offer the text as a paste; last resort: plain text.
+  function setEditable(el, value) {
+    el.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges(); sel.addRange(range);
+    const probe = squash(value).slice(0, 30);
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, value); } catch (e) { ok = false; }
+    if (!ok || !squash(el.innerText).includes(probe)) {
+      const dt = new DataTransfer(); dt.setData('text/plain', value);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }
+    if (!squash(el.innerText).includes(probe)) { el.textContent = value; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value })); }
+    return el.innerText;
+  }
+  // A combobox (react-select, Oracle picklist, MUI Autocomplete, any [role=combobox]): type the text, wait for the
+  // list, click the matching option. free: no matching option → keep the typed text as the value (Escape + change,
+  // the way Oracle commits free text).
+  const as_bool = (v) => v === true || v === 1 || /^(1|true|yes)$/i.test(String(v ?? ''));
+  const norm = (s) => squash(s).toLowerCase();
+  function comboOptions(input) {
+    const opts = [];
+    const ids = [input.getAttribute('aria-controls'), input.getAttribute('aria-owns')].filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
+    for (const id of ids) { const box = document.getElementById(id); if (box) opts.push(...box.querySelectorAll('[role=option]')); }
+    if (input.id) {
+      opts.push(...document.querySelectorAll(`[id^="${CSS.escape(input.id)}-listitem"]`));  // Oracle cx-select
+      if (/-input$/.test(input.id)) opts.push(...document.querySelectorAll(`[id^="${CSS.escape(input.id.slice(0, -6))}-option"]`));  // react-select
+    }
+    if (!opts.length) opts.push(...document.querySelectorAll('[role=listbox] [role=option],[role=option]'));
+    return [...new Set(opts)].filter((o) => visible(o) && !(host && host.contains(o)));
+  }
+  // exact: only an option with exactly this text (free mode: «Python» must not become «Python in Azure»)
+  function bestOption(opts, want, exact) {
+    const w = norm(want);
+    return opts.find((o) => norm(o.innerText) === w) ||
+      (exact ? null : opts.find((o) => norm(o.innerText).startsWith(w)) || opts.find((o) => norm(o.innerText).includes(w)));
+  }
+  async function waitOptions(input, want, ms, exact) {
+    let last = '', still = 0;
+    for (let t = 0; t < ms; t += 200) {
+      const opts = comboOptions(input);
+      const o = want ? bestOption(opts, want, exact) : opts[0];
+      if (o) return { opts, o };
+      const sig = opts.map((x) => x.innerText).join('|');
+      still = sig && sig === last ? still + 1 : 0; last = sig;
+      if (still >= 5) break;  // the list is shown and stopped changing: the option is not coming
+      await sleep(200);
+    }
+    return { opts: comboOptions(input), o: null };
+  }
+  function press(o) {
+    o.scrollIntoView({ block: 'nearest' });
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) o.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+    o.click();
+  }
+  async function pickCombo(el, want, free) {
+    const input = el.matches('input,textarea') ? el : el.querySelector('input:not([type=hidden]),textarea');
+    if (!input) {  // a button-like combobox: open it, then pick from the list
+      press(el);
+      const { opts, o } = await waitOptions(el, want, 4000);
+      if (!o) throw new Error('option not found: ' + want + (opts.length ? '; options: ' + opts.slice(0, 10).map((x) => squash(x.innerText)).join(' | ') : ''));
+      const text = squash(o.innerText); press(o); await sleep(300);
+      return { selected: text };
+    }
+    input.scrollIntoView({ block: 'center' });
+    press(input);
+    setValue(input, want, true);
+    let { opts, o } = await waitOptions(input, want, 4000, free);
+    if (!o && !opts.length && input.id) {  // some pickers show nothing until their toggle opened the list
+      const toggle = document.getElementById(input.id + '-toggle-button');
+      if (toggle) { toggle.click(); ({ opts, o } = await waitOptions(input, want, 3000, free)); }
+    }
+    const key = (k) => input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: k, keyCode: k === 'Escape' ? 27 : 0 }));
+    if (o) {
+      const text = squash(o.innerText); press(o); await sleep(400);
+      return { selected: text, value: clip(input.value, 80) };
+    }
+    if (!free) {
+      key('Escape');
+      throw new Error('option not found: ' + want + (opts.length ? '; options: ' + opts.slice(0, 10).map((x) => squash(x.innerText)).join(' | ') : '; no options shown') + ' (free=true keeps the typed text)');
+    }
+    key('Escape'); await sleep(200);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await sleep(300);
+    return { free: true, value: clip(input.value, 80) };
+  }
+
+  // Claude never sends or submits for Yarik.
+  function looksLikeSend(el) {
+    const t = squash(el.innerText || el.value || el.getAttribute('aria-label') || '').toLowerCase();
+    if (/^(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|apply now|submit application|send application|send message)\b/.test(t)) return true;
+    // «Add skill», «Add education», «+ Додати»: a submit button that adds an item to the form, the form stays unsent
+    if (/^\+?\s*(add|додати|добавить|dodaj)\b/.test(t) && !/\b(application|cart|to basket|do koszyka)\b/.test(t)) return false;
+    const submit = (el.tagName === 'BUTTON' && (el.getAttribute('type') || 'submit').toLowerCase() === 'submit' && el.form) ||
+      (el.tagName === 'INPUT' && /^(submit|image)$/i.test(el.type));
+    return !!submit && !/(next|continue|далі|далее|dalej|продовжити|продолжить|dalej)/.test(t);
+  }
+
+  function snapshot() {
+    const items = [];
+    for (const el of document.querySelectorAll('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
+      if (!visible(el) && !(el.type === 'file' || el.type === 'checkbox' || el.type === 'radio')) continue;
+      if (el.type === 'hidden') continue;
+      const tag = el.tagName.toLowerCase();
+      const it = { ref: ref(el), tag };
+      if (el.type && tag !== 'button') it.type = el.type;
+      if (el.name) it.name = el.name;
+      if (el.id) it.id = el.id;
+      if (el.required) it.required = true;
+      const text = (tag === 'a' || tag === 'button' || tag === 'label' || el.getAttribute('role')) ? clip(squash(el.innerText), 100) : '';
+      if (text) it.text = text;
+      if (['input', 'textarea', 'select'].includes(tag) || el.isContentEditable) {
+        it.label = labelOf(el);
+        if (el.type === 'checkbox' || el.type === 'radio') it.checked = el.checked;
+        else if (el.type === 'file') it.files = el.files ? el.files.length : 0;
+        else it.value = clip(valueOf(el), 80);
+        if (tag === 'select') it.options = [...el.options].slice(0, 40).map((o) => o.text.trim());
+        if (el.isContentEditable) it.editable = true;
+      }
+      if (tag === 'a') it.href = clip(el.href, 160);
+      items.push(it);
+      if (items.length >= 250) break;
+    }
+    const dialogs = [...document.querySelectorAll(NOTICE)].filter(visible).map((d) => clip(squash(d.innerText), 300));
+    const frames = [...document.querySelectorAll('iframe')].filter(visible).map((f) => clip(f.src, 150));
+    return { url: location.href, title: document.title, dialogs, frames, elements: items, text: document.body.innerText.replace(/\n{2,}/g, '\n').slice(0, 3000) };
+  }
+
+  async function upload(selector, path) {
+    if (!/^cv[\\/]/.test(path || '')) throw new Error('upload: path must be under cv/');
+    let el;
+    if (selector) el = find(selector);
+    else {
+      const all = [...document.querySelectorAll('input[type=file]')];
+      el = all.find((e) => /cv|resume|résumé|резюме|curriculum/i.test([e.name, e.id, e.accept, labelOf(e)].join(' '))) || all[0];
+      if (!el) throw new Error('not found: input[type=file]');
+    }
+    const r = await api('GET', '/file?path=' + encodeURIComponent(path), null, 30000, 'blob');
+    if (!r || r.status !== 200) throw new Error('file not served: ' + path);
+    const name = path.split(/[\\/]/).pop();
+    const dt = new DataTransfer();
+    dt.items.add(new File([r.response], name, { type: name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream' }));
+    el.files = dt.files;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return { files: el.files.length, name, field: labelOf(el) };
+  }
+
+  // The Chrome extension BrowserUI Elitra (D:\BrowserUI-Elitra\extension, 1.1.0+) takes screenshots of this tab (also
+  // when it is in the background) and reloads itself. We post the bridge command id to its content script; the
+  // extension checks that id with the bridge and uploads the PNG to the bridge itself (the pixels never come back
+  // through the page). The content script acks at once, so a missing extension is told apart from a slow capture.
+  const NO_EXT = 'нет расширения BrowserUI Elitra 1.1.0+ в этой вкладке: chrome://extensions → «Загрузить распакованное» → '
+    + 'D:\\BrowserUI-Elitra\\extension (или кнопка ⟳ «Обновить» у карточки, если оно уже стоит), затем F5 в этой вкладке';
+  function extAsk(msg, timeout) {
+    return new Promise((resolve, reject) => {
+      const id = 'cbx-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      let acked = false, t1 = 0, t2 = 0;
+      const end = (fn, v) => { window.removeEventListener('message', on); clearTimeout(t1); clearTimeout(t2); fn(v); };
+      // no e.source check: Tampermonkey's sandbox window is not the page's window; the random id is the filter, and a
+      // forged answer gains nothing (the bridge takes the image only from the extension)
+      const on = (e) => {
+        const d = e.data;
+        if (!d || d.id !== id) return;
+        if (d.__elitra === 'ack') { acked = true; return; }
+        if (d.__elitra === 'res') end(d.ok ? resolve : reject, d.ok ? d.data : new Error(d.error || 'ошибка расширения'));
+      };
+      window.addEventListener('message', on);
+      t1 = setTimeout(() => { if (!acked) end(reject, new Error(NO_EXT)); }, 3000);
+      t2 = setTimeout(() => end(reject, new Error('расширение не ответило за ' + Math.round(timeout / 1000) + ' с')), timeout);
+      const origin = location.origin && location.origin !== 'null' ? location.origin : '*';
+      window.postMessage(Object.assign({ __elitra: 'req', id, port: Number(new URL(API).port) }, msg), origin);
+    });
+  }
+
+  async function run(cmd) {
+    switch (cmd.op) {
+      case 'snapshot': return snapshot();
+      case 'text': return { url: location.href, title: document.title, text: (cmd.selector ? find(cmd.selector) : document.body).innerText.slice(0, Number(cmd.max) || 20000) };
+      case 'navigate': return { navigating: cmd.url };  // done after the result is sent, see execute()
+      case 'open':
+        GM_setValue('cbOpenShare', { at: Date.now(), host: new URL(cmd.url, location.href).host });  // the new tab shares itself
+        GM_openInTab(cmd.url, { active: true, setParent: true });
+        return { opened: cmd.url };
+      case 'fill': case 'type': {
+        const el = find(cmd.selector);
+        if (el.isContentEditable) return { value: clip(setEditable(el, cmd.value ?? ''), 80) };
+        setValue(el, cmd.value ?? '');
+        return { value: clip(el.value, 80) };
+      }
+      case 'radio': {  // the radio / checkbox in group `name` whose label equals (or starts with) `text`
+        const opts = [...document.querySelectorAll(`input[name="${CSS.escape(cmd.name)}"]`)];
+        if (!opts.length) throw new Error('not found: radio group ' + cmd.name);
+        const lab = (e) => ((e.labels && e.labels[0] ? e.labels[0].innerText : e.closest('label')?.innerText) || e.value || '').trim();
+        const r = opts.find((e) => lab(e) === cmd.text) || opts.find((e) => lab(e).startsWith(cmd.text));
+        if (!r) throw new Error('option not found: ' + cmd.text);
+        if (!r.checked) { (r.labels?.[0] || r).click(); if (!r.checked) r.click(); }
+        return { checked: r.checked };
+      }
+      case 'click': {
+        let el = null;
+        try { el = cmd.selector ? document.querySelector(cmd.selector) : null; } catch (e) { el = null; }  // text, not a selector
+        if (!el && (cmd.text || cmd.selector)) {
+          const t = String(cmd.text || cmd.selector).toLowerCase();
+          const cands = [...document.querySelectorAll('button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary')].filter(visible);
+          const txt = (e) => squash(e.innerText || e.value || e.getAttribute('aria-label')).toLowerCase();
+          el = cands.find((e) => txt(e) === t) || cands.find((e) => txt(e).includes(t));
+        }
+        if (!el) throw new Error('not found: ' + (cmd.selector || cmd.text));
+        if (looksLikeSend(el)) throw new Error('refused: "' + clip(squash(el.innerText || el.value), 40) + '" looks like a send / submit button; Yarik presses it himself');
+        el.scrollIntoView({ block: 'center' });
+        armChild(false);  // if this opens a tab, the tab shares itself
+        el.click();
+        return { clicked: clip(squash(el.innerText || el.value || el.tagName), 80) };
+      }
+      case 'select': {
+        const el = find(cmd.selector);
+        if (el.tagName !== 'SELECT') return pickCombo(el, String(cmd.text ?? ''), as_bool(cmd.free));
+        const want = String(cmd.text ?? '').toLowerCase();
+        const opt = [...el.options].find((o) => (cmd.value != null && o.value === cmd.value) || (want && o.text.trim().toLowerCase() === want))
+          || [...el.options].find((o) => want && o.text.toLowerCase().includes(want));
+        if (!opt) throw new Error('option not found: ' + (cmd.text ?? cmd.value));
+        setValue(el, opt.value);
+        return { selected: opt.text.trim() };
+      }
+      case 'check': {
+        const el = find(cmd.selector);
+        const want = cmd.checked === undefined ? true : !!cmd.checked && cmd.checked !== 'false';
+        if (el.checked !== want) { const l = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`); (l || el).click(); if (el.checked !== want) el.click(); }
+        return { checked: el.checked };
+      }
+      case 'upload': return upload(cmd.selector, cmd.path);
+      case 'screenshot':  // the bridge answers with the saved file {path, width, height}; see extAsk
+        if (!IS_TOP) throw new Error('screenshot: top page only');
+        return extAsk({ cmd: 'screenshot', cid: cmd.id, fullPage: !!cmd.fullPage, clip: cmd.clip || null }, 40000);
+      case 'ext_reload':  // apply an update of the extension's files without chrome://extensions
+        if (!IS_TOP) throw new Error('ext_reload: top page only');
+        return extAsk({ cmd: 'ext_reload', cid: cmd.id }, 10000);
+      case 'scroll': (cmd.selector ? find(cmd.selector) : document.body).scrollIntoView({ block: 'center' }); return { ok: true };
+      case 'wait': await sleep(Math.min(Number(cmd.ms || 1000), 15000)); return { waited: Number(cmd.ms || 1000) };
+      case 'eval': {
+        try { return { value: await (0, eval)(cmd.js) }; }  // eslint-disable-line no-eval
+        catch (e) {
+          // A strict Content-Security-Policy (LinkedIn: no 'unsafe-eval') blocks eval. Run the code as a <script>
+          // added by GM_addElement instead, the Tampermonkey way past such a CSP.
+          if (!/Content Security Policy|unsafe-eval|EvalError/i.test(String(e && e.message) + (e && e.name))) throw e;
+          return { value: await evalViaScript(cmd.js), via: 'GM_addElement' };
+        }
+      }
+      case 'script': {  // run / stop a page script of this site ({script: id, action: run|stop}), see «page scripts»
+        if (!IS_TOP) throw new Error('page scripts run in the top page only');
+        await syncScripts();
+        if (!myScripts().some((s) => s.id === cmd.script)) throw new Error(`no script ${cmd.script} for ${location.hostname}`);
+        const m = await scriptAction(cmd.script, cmd.action === 'stop' ? 'stop' : 'run');
+        if (m.state === 'error') throw new Error(m.error);
+        return { script: cmd.script, state: m.state };
+      }
+      case 'css': {  // add CSS to the page; persist: keep it for this host on every load ('' clears it)
+        const all = GM_getValue('cbCss', {}) || {};
+        if (cmd.persist) { if (cmd.css) all[location.host] = cmd.css; else delete all[location.host]; GM_setValue('cbCss', all); }
+        if (cmd.css) GM_addStyle(cmd.css);
+        return { host: location.host, saved: !!all[location.host] };
+      }
+      default: throw new Error('unknown op: ' + cmd.op);
+    }
+  }
+
+  // Runs code in the page as an injected <script> and gets its value back through a CustomEvent (a string detail
+  // crosses from the page world to the userscript). The code is first tried as an expression, so `(() => {...})()`
+  // returns its value; code that is not an expression (statements) runs as a plain script and returns null.
+  // The answer comes back both as a CustomEvent and as an attribute on <html> (polled), whichever is seen first.
+  // On no answer, the error carries diagnostics: what GM_addElement returned and whether the script ever started.
+  function evalViaScript(js) {
+    return new Promise((resolve, reject) => {
+      const id = 'cbr' + Math.random().toString(36).slice(2);
+      const root = document.documentElement;
+      const mark = 'data-' + id + '-started', resAttr = 'data-' + id + '-res';
+      const t0 = Date.now(), diag = {};
+      let finished = false;
+      const finish = (detail) => {
+        if (finished) return; finished = true;
+        document.removeEventListener(id, onEvent); clearInterval(poll); clearTimeout(timer);
+        root.removeAttribute(mark); root.removeAttribute(resAttr);
+        let r; try { r = JSON.parse(detail); } catch (_) { r = { ok: true, value: String(detail) }; }
+        r.ok ? resolve(r.value) : reject(new Error(r.error));
+      };
+      const onEvent = (ev) => finish(ev.detail);
+      document.addEventListener(id, onEvent);
+      const poll = setInterval(() => { const v = root.getAttribute(resAttr); if (v != null) finish(v); }, 100);
+      const earlier = injections;
+      const timer = setTimeout(() => {
+        if (finished) return; finished = true;
+        document.removeEventListener(id, onEvent); clearInterval(poll);
+        diag.started_later = root.hasAttribute(mark); diag.waited_ms = Date.now() - t0;
+        const hint = !diag.started_later && earlier ? ' This page already had a script added (eval or a page script); on some sites (GitHub) Tampermonkey runs only the first one: reload the page, then eval.' : '';
+        reject(new Error('injected script gave no answer: ' + JSON.stringify(diag) + hint));
+      }, 15000);
+      const send = `const __s=(o)=>{let d;try{d=JSON.stringify(o)}catch(_){d=JSON.stringify({ok:true,value:String(o.value)})}document.documentElement.setAttribute(${JSON.stringify(resAttr)},d);document.dispatchEvent(new CustomEvent(${JSON.stringify(id)},{detail:d}))};`;
+      const start = `document.documentElement.setAttribute(${JSON.stringify(mark)},'1');`;
+      const asExpr = `${start}${send}(async()=>{try{const v=await (\n${js}\n);__s({ok:true,value:v===undefined?null:v})}catch(e){__s({ok:false,error:String(e&&e.message||e)})}})();`;
+      const asStmts = `${start}${send}(async()=>{try{\n${js}\n;__s({ok:true,value:null})}catch(e){__s({ok:false,error:String(e&&e.message||e)})}})();`;
+      const inject = (code, key) => {
+        let s = null;
+        injections++;
+        try { s = GM_addElement('script', { textContent: code }); } catch (e) { diag[key + '_threw'] = String(e && e.message || e); }
+        diag[key + '_element'] = s ? (s.isConnected ? 'attached' : 'detached') : 'null';
+        if (s && s.remove) s.remove();
+      };
+      inject(asExpr, 'expr');
+      diag.expr_started_sync = root.hasAttribute(mark);
+      if (!diag.expr_started_sync) {
+        // Either a syntax error (not an expression: run it as statements) or GM_addElement runs the script later.
+        // Wait a moment before deciding, so code never runs twice.
+        setTimeout(() => { if (!finished && !root.hasAttribute(mark)) inject(asStmts, 'stmts'); }, 300);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------ page scripts
+  // Scripts Claude saved for a site (the server keeps them in data/page-scripts/; MCP script_save). A copy lives
+  // in GM storage (cbScripts), so the badge's «▶ name» and «авто» work in unshared tabs and with the bridge down; a
+  // shared tab refreshes the copy when the bridge's `srev` changes, and every page load syncs before the «авто» ones run.
+  // A script's code is the body of an async function; it may return a function that stops it (or {stop}).
+  // On some sites (GitHub) Tampermonkey runs only the first script GM_addElement adds to a page, so all of this
+  // page's scripts go into ONE injected runner (on the first «▶» or auto-run); the buttons then talk to it through
+  // CustomEvents (strings cross between the page and the userscript). A script saved after that runs after a reload.
+  let injections = 0;  // scripts added to this page with GM_addElement (eval or the runner)
+  const PS = { injected: '', codes: null, autoDone: null, onUpdated: null, reconciling: null, stale: false, ready: false, pending: [], waiters: {}, state: {}, live: {} };
+  let syncing = null;
+  function syncScripts() {  // fetch the scripts from the bridge into GM storage; resolves to true if it answered
+    if (!syncing) {
+      syncing = (async () => {
+        const r = await api('GET', '/scripts', null, 10000);
+        const d = r && r.status === 200 ? json(r) : null;
+        if (d && Array.isArray(d.scripts)) {
+          GM_setValue(SCRIPTS_KEY, { rev: d.rev || '', scripts: d.scripts });
+        }
+        syncing = null;
+        render();
+        if (d) PS.reconciling = reconcile();  // in the background: the badge is already up to date
+        return !!d;
+      })();
+    }
+    return syncing;
+  }
+  // After a sync: the page keeps running; what changed on the server is applied in place, never by a reload.
+  //  - css: the early style follows (render -> syncEarlyCss);
+  //  - code of a script that is running: the runner takes the new definitions (a second injection, see runnerSource),
+  //    then that script is stopped and started again; a page that ignores a second injection (GitHub) gets a note;
+  //  - an «авто» script that has not run on this page yet (it became «авто», or is new) starts.
+  async function reconcile() {
+    const list = myScripts();
+    const key = runnerKey(list);
+    if (PS.injected && PS.injected !== key) {
+      const was = PS.codes || {};
+      const changed = list.filter((s) => was[s.id] !== undefined && was[s.id] !== s.code && PS.state[s.id] === 'running');
+      PS.injected = key;
+      PS.codes = Object.fromEntries(list.map((s) => [s.id, s.code]));
+      const ok = await new Promise((resolve) => {
+        const t = setTimeout(() => { PS.onUpdated = null; resolve(false); }, 2500);
+        PS.onUpdated = () => { clearTimeout(t); PS.onUpdated = null; resolve(true); };
+        injections++;
+        try { GM_addElement('script', { textContent: runnerSource(list) }); } catch (e) { clearTimeout(t); resolve(false); }
+      });
+      PS.stale = !ok;  // this page ignored the second injection: the new code needs a reload
+      if (!ok) { if (changed.length) flash('код скрипта обновлён: перезагрузи страницу, чтобы он вступил в силу'); }
+      else for (const s of changed) { await scriptAction(s.id, 'stop'); await scriptAction(s.id, 'run'); }
+    }
+    for (const s of list) if (s.auto && PS.autoDone && !PS.autoDone.has(s.id)) autoRun(s);
+  }
+  function autoRun(s) {  // «авто»: the script runs on this page (once per load; a restart after a code change is above)
+    PS.autoDone.add(s.id);
+    scriptAction(s.id, 'run').then((m) => { if (m.state === 'error' && !/^скрипт:/.test(S.note)) flash(`«${s.name}»: ` + clip(m.error, 100)); });
+  }
+  const runnerKey = (list) => JSON.stringify(list.map((s) => [s.id, s.code]));
+  // The runner, in the page: each script is `async function (panel) {code}`. `panel` is its side of the badge:
+  //   panel.get(name) / panel.values   settings of its widgets (slider, toggle, select), saved per script
+  //   panel.on(name, fn)               fn(value) when that setting changes, fn() when a button with do: name is pressed
+  //   panel.set(name, value)           show a value (text / status widgets; moves a slider / toggle and saves it)
+  //   panel.slot(name)                 an element shown in the badge where a {type: 'slot', name} widget stands:
+  //                                    the script puts any HTML there (it is removed when the script stops)
+  //   panel.flash(text)                a short note next to the badge
+  //   panel.fetch(url, {method, body}) GET / POST http://127.0.0.1:<port>/... past the page's CSP (GM_xmlhttpRequest);
+  //                                    resolves to {status, text, json()}; not the bridge's own port. Each request
+  //                                    carries X-Claude-Page-Script: <script id> (a plain web page cannot send it)
+  // The script returns a function that undoes it (or {stop}); a script that registered handlers or slots also
+  // counts as running.
+  function runnerSource(list) {
+    const defs = list.map((s) => `${JSON.stringify(s.id)}: async function (panel) {\n${s.code}\n}`).join(',\n');
+    return `(() => {
+  const fresh = {
+${defs}
+  };
+  const say = (o) => document.dispatchEvent(new CustomEvent('cb-script-state', { detail: JSON.stringify(o) }));
+  // a runner is already in this page: a newer copy of the code replaces the old definitions (the userscript then
+  // stops and starts the scripts that changed); handlers and listeners of the first runner stay
+  if (window.__cbRunner) { window.__cbRunner.update(fresh); say({ state: 'updated', ids: Object.keys(fresh) }); return; }
+  const defs = fresh;
+  window.__cbRunner = { update: (d) => { for (const k of Object.keys(defs)) delete defs[k]; Object.assign(defs, d); } };
+  const live = {};
+  const errText = (err) => String((err && err.message) || err);
+  const makePanel = (id, values) => {
+    const L = { handlers: {}, values: Object.assign({}, values), slots: [], stop: null };
+    const panel = {
+      id,
+      get values() { return Object.assign({}, L.values); },
+      get: (n) => L.values[n],
+      set: (n, v) => { L.values[n] = v; say({ id, set: { [n]: v } }); },
+      on: (n, fn) => { (L.handlers[n] = L.handlers[n] || []).push(fn); return () => { L.handlers[n] = L.handlers[n].filter((f) => f !== fn); }; },
+      slot: (n) => {
+        const name = 'cb-' + id + '-' + n;
+        const host = (id !== 'elitra-console' && document.querySelector('[data-cb-scripts]')) || document.querySelector('[data-cb-badge]');  // the scripts dock's host, else the badge (the Elitra console's own switch always sits on the badge)
+        if (!host) return null;
+        let e = L.slots.find((x) => x.getAttribute('slot') === name);
+        if (!e) { e = document.createElement('span'); e.setAttribute('slot', name); e.style.cssText = 'display:inline-flex;align-items:center;gap:4px;'; L.slots.push(e); }
+        if (!e.isConnected) host.appendChild(e);
+        return e;
+      },
+      flash: (t) => say({ id, flash: String(t) }),
+      fetch: (url, opt) => new Promise((resolve, reject) => {
+        const rid = Math.random().toString(36).slice(2);
+        const on = (e) => {
+          let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
+          if (m.rid !== rid) return;
+          document.removeEventListener('cb-script-fetch-result', on);
+          if (m.error) return reject(new Error(m.error));
+          resolve({ status: m.status, text: m.text, json: () => JSON.parse(m.text) });
+        };
+        document.addEventListener('cb-script-fetch-result', on);
+        const method = String((opt && opt.method) || 'GET').toUpperCase();
+        const body = opt && opt.body != null ? (typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body)) : undefined;
+        document.dispatchEvent(new CustomEvent('cb-script-fetch', { detail: JSON.stringify({ id, rid, url: String(url), method, body }) }));
+      }),
+    };
+    return [panel, L];
+  };
+  const end = async (id) => {
+    const L = live[id];
+    if (!L) return;
+    delete live[id];
+    try { if (L.stop) await L.stop(); } finally { L.slots.forEach((s) => s.remove()); }
+  };
+  document.addEventListener('cb-script-run', async (e) => {
+    let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
+    const id = m.id;
+    if (m.action === 'value' || m.action === 'do') {  // a widget changed a setting / a button of the script
+      const L = live[id];
+      if (!L) return;
+      if (m.action === 'value') L.values[m.name] = m.value;
+      for (const fn of (L.handlers[m.name] || []).slice()) {
+        try { await fn(m.action === 'value' ? m.value : undefined); } catch (err) { say({ id, flash: m.name + ': ' + errText(err) }); }
+      }
+      return;
+    }
+    try {
+      await end(id);
+      if (m.action === 'stop') return say({ id, state: 'stopped' });
+      if (!defs[id]) return say({ id, state: 'error', error: 'this script is not on this page yet: reload it' });
+      const [panel, L] = makePanel(id, m.values || {});
+      live[id] = L;
+      const r = await defs[id](panel);
+      L.stop = typeof r === 'function' ? r : (r && typeof r.stop === 'function' ? () => r.stop() : null);
+      if (L.stop || L.slots.length || Object.keys(L.handlers).length) return say({ id, state: 'running' });
+      delete live[id];
+      say({ id, state: 'done' });
+    } catch (err) {
+      try { await end(id); } catch (_) { /* already reported */ }
+      say({ id, state: 'error', error: errText(err) });
+    }
+  });
+  say({ state: 'ready', ids: Object.keys(defs) });
+})();`;
+  }
+  // settings of the scripts' widgets: {scriptId: {name: value}}, kept in GM storage; PS.live: values the running
+  // script showed with panel.set (not kept)
+  const VALUES_KEY = 'cbScriptValues';
+  const widgetsOf = (s) => (Array.isArray(s.widgets) && s.widgets.length ? s.widgets : [{ type: 'mode' }]);
+  function scriptValues(s) {
+    const v = {};
+    for (const w of widgetsOf(s)) if (w.value && w.default !== undefined) v[w.value] = w.default;
+    return Object.assign(v, (GM_getValue(VALUES_KEY, {}) || {})[s.id] || {});
+  }
+  const INPUT_WIDGETS = ['slider', 'toggle', 'select'];
+  function saveValue(s, name, value) {
+    if (!widgetsOf(s).some((w) => w.value === name && INPUT_WIDGETS.includes(w.type))) return;
+    const all = GM_getValue(VALUES_KEY, {}) || {};
+    all[s.id] = Object.assign({}, all[s.id], { [name]: value });
+    GM_setValue(VALUES_KEY, all);
+  }
+  function setSetting(s, name, value, quiet) {  // a widget changed a setting: keep it, tell the running script
+    saveValue(s, name, value);
+    if (PS.live[s.id]) delete PS.live[s.id][name];
+    if (PS.state[s.id] === 'running') sendRun({ id: s.id, action: 'value', name, value });
+    if (!quiet) render();
+  }
+  async function setAuto(s, on) {
+    const r = await cmdApi({ op: 'script_auto', id: s.id, auto: on });
+    if (!r.ok) { flash('не вышло: ' + clip(r.error, 80)); return false; }
+    await syncScripts();
+    return true;
+  }
+  // the mode of a script: off (stopped, no auto-run), on (running on this page only), auto (runs on every load)
+  const modeOf = (s) => (s.auto ? 'auto' : PS.state[s.id] === 'running' ? 'on' : 'off');
+  async function setMode(s, mode) {
+    const running = PS.state[s.id] === 'running';
+    if (mode !== 'auto' && s.auto && !(await setAuto(s, false))) return;
+    if (mode === 'auto' && !s.auto && !(await setAuto(s, true))) return;
+    const want = mode === 'off' ? 'stop' : 'run';
+    if ((want === 'run') !== running) {
+      const m = await scriptAction(s.id, want);
+      if (m.state === 'error' && !/^скрипт:/.test(S.note)) flash('не вышло: ' + clip(m.error, 100));
+    }
+    flash(`«${s.name}»: ` + { off: 'выключен', on: 'включён на этой странице', auto: 'включён и запускается сам' }[mode]);
+    render();
+  }
+  async function doAction(s, what) {
+    const running = PS.state[s.id] === 'running';
+    if (what === 'toggle') what = running ? 'stop' : 'run';
+    if (what === 'stop' && s.auto) return setMode(s, 'off');  // a stop that auto-run would undo on the next load
+    if (what === 'run' || what === 'stop') {
+      const m = await scriptAction(s.id, what);
+      if (m.state === 'error' && !/^скрипт:/.test(S.note)) flash('не вышло: ' + clip(m.error, 100));
+      return;
+    }
+    if (what === 'auto') {
+      if (!(await setAuto(s, !s.auto))) return;
+      const now = myScripts().find((x) => x.id === s.id) || s;
+      return flash(`«${s.name}»: автозапуск ${now.auto ? 'включён' : 'выключен'}`);
+    }
+    if (!running) {  // an action of the script: start it first
+      const m = await scriptAction(s.id, 'run');
+      if (m.state !== 'running') return m.state === 'error' ? null : flash(`«${s.name}» не ждёт команд`);
+    }
+    sendRun({ id: s.id, action: 'do', name: what });
+  }
+  const sendRun = (a) => document.dispatchEvent(new CustomEvent('cb-script-run', { detail: JSON.stringify(a) }));
+  function ensureRunner() {
+    if (PS.injected) return;
+    const list = myScripts();
+    PS.injected = runnerKey(list);
+    PS.codes = Object.fromEntries(list.map((s) => [s.id, s.code]));
+    injections++;
+    try { GM_addElement('script', { textContent: runnerSource(list) }); } catch (e) { flash('скрипт не вставился: ' + clip(e.message || e, 80)); }
+  }
+  // run / stop one script; resolves to {id, state: running|done|stopped|error, error}
+  function scriptAction(id, action) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        delete PS.waiters[id];
+        resolve({ id, state: 'error', error: PS.ready ? 'the script did not answer in 8 s'
+          : 'Tampermonkey did not run the page script: something was already added to this page (eval?); reload it' });
+      }, 8000);
+      PS.waiters[id] = (m) => { clearTimeout(timer); resolve(m); };
+      const s = myScripts().find((x) => x.id === id);
+      const a = { id, action, values: s ? scriptValues(s) : {} };
+      if (PS.ready) sendRun(a); else { PS.pending.push(a); ensureRunner(); }
+    });
+  }
+  if (IS_TOP) {
+    document.addEventListener('cb-script-state', (e) => {
+      let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
+      if (m.state === 'ready') { PS.ready = true; const q = PS.pending; PS.pending = []; q.forEach(sendRun); return; }
+      if (m.state === 'updated') { PS.ready = true; if (PS.onUpdated) PS.onUpdated(); return; }
+      if (!m.id) return;
+      if (m.flash) return flash(clip(m.flash, 140));
+      if (m.set && typeof m.set === 'object') {  // panel.set from the running script
+        const s = myScripts().find((x) => x.id === m.id);
+        PS.live[m.id] = Object.assign(PS.live[m.id] || {}, m.set);
+        if (s) for (const [k, v] of Object.entries(m.set)) saveValue(s, k, v);
+        return render();
+      }
+      PS.state[m.id] = m.state;
+      if (m.state !== 'running') delete PS.live[m.id];
+      const w = PS.waiters[m.id];
+      if (w) { delete PS.waiters[m.id]; w(m); }
+      if (m.state === 'error') flash('скрипт: ' + clip(m.error, 100));
+      render();
+    });
+    // panel.fetch of a page script: only for a script of this site that is running (or starting), only GET / POST to
+    // http://127.0.0.1 and never to the bridge itself, so a page cannot use the userscript to reach other things.
+    const BRIDGE_PORT = new URL(API).port;
+    document.addEventListener('cb-script-fetch', (e) => {
+      let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
+      const reply = (o) => document.dispatchEvent(new CustomEvent('cb-script-fetch-result', { detail: JSON.stringify(Object.assign({ rid: m.rid }, o)) }));
+      if (!(PS.state[m.id] === 'running' || PS.waiters[m.id]) || !myScripts().some((s) => s.id === m.id)) {
+        return reply({ error: 'panel.fetch: the script is not running on this page' });
+      }
+      let u; try { u = new URL(m.url); } catch (_) { return reply({ error: 'panel.fetch: bad url' }); }
+      if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1' || !u.port || u.port === BRIDGE_PORT) {
+        return reply({ error: 'panel.fetch: only http://127.0.0.1:<port>/ (not the bridge)' });
+      }
+      const method = m.method === 'POST' ? 'POST' : 'GET';
+      const headers = { 'X-Claude-Page-Script': String(m.id) };
+      if (method === 'POST') headers['Content-Type'] = 'application/json';
+      try {
+        GM_xmlhttpRequest({
+          method, url: u.href, headers, data: method === 'POST' ? String(m.body || '') : undefined,
+          timeout: 10000, redirect: 'manual',
+          onload: (r) => reply({ status: r.status, text: r.responseText }),
+          onerror: () => reply({ error: 'panel.fetch: no answer from ' + u.host }),
+          ontimeout: () => reply({ error: 'panel.fetch: timeout' }),
+        });
+      } catch (err) { reply({ error: 'panel.fetch: ' + ((err && err.message) || err) }); }
+    });
+    try { GM_addValueChangeListener(SCRIPTS_KEY, () => render()); } catch (e) { /* older Tampermonkey: next load */ }
+  }
+
+  async function execute(cmd) {
+    if (S.done.includes(cmd.id)) return;  // never run a command twice
+    S.done.push(cmd.id); if (S.done.length > 200) S.done = S.done.slice(-100);
+    S.busy = true; setStatus('busy', cmd.op);
+    let res;
+    try { res = { id: cmd.id, ok: true, data: await run(cmd) }; } catch (e) { res = { id: cmd.id, ok: false, error: String((e && e.message) || e) }; }
+    S.busy = false;
+    for (let i = 0; i < 3; i++) {  // the bridge waits for this answer
+      const r = await api('POST', '/result', res, 10000);
+      if (r && r.status === 200) break;
+      await sleep(700);
+    }
+    setStatus('online');
+    if (cmd.op === 'navigate' && res.ok) {
+      S.leaving = true;
+      location.href = cmd.url;
+      setTimeout(() => { S.leaving = false; }, 8000);  // navigation was cancelled (e.g. "Leave site?"): poll again
+    } else if (/^(click|eval|radio|check|select)$/.test(cmd.op)) {
+      await sleep(400);  // a click may start a page load: let it begin, so the next command goes to the new page
+    }
+  }
+
+  // Long poll: the bridge holds the request up to 10 s and answers at once when a command arrives, so even a
+  // background tab (whose timers Chrome throttles) gets commands without delay.
+  async function loop(gen) {
+    let fails = 0;
+    while (S.shared && gen === S.gen) {
+      if (S.leaving) { await sleep(500); continue; }
+      const qs = new URLSearchParams({ wait: '10', tab: S.tab, frame: S.frame, page: S.page, url: location.href, title: document.title.slice(0, 150), visible: document.visibilityState === 'visible' ? '1' : '0' });
+      S.req = api('GET', '/next?' + qs, null, 25000);
+      const r = await S.req;
+      S.req = null;
+      if (!S.shared || gen !== S.gen) break;
+      if (S.leaving) continue;
+      const d = r && r.status === 200 ? json(r) : null;
+      if (!d) {
+        fails++; S.wasDown = true;
+        setStatus('offline', r && r.status ? 'ошибка ' + r.status : '');
+        await sleep(Math.min(5000, 1000 * fails));
+        continue;
+      }
+      fails = 0; S.lastOk = Date.now();
+      if (S.wasDown) {  // the bridge (re)started: tell it where we are
+        S.wasDown = false;
+        if (IS_TOP) emit({ type: 'page', reason: 'reconnect', url: location.href, title: document.title, summary: summary() });
+      }
+      if (!S.busy) setStatus('online');
+      if (IS_TOP && d.srev !== undefined && d.srev !== scriptCache().rev) syncScripts();  // page scripts changed
+      if (d.cmd) await execute(d.cmd);
+      else if (d.retry) await sleep(d.retry);
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ sharing
+  const getTab = () => new Promise((res) => { try { GM_getTab((t) => res(t || {})); } catch (e) { res({}); } });
+  function frameTree(w, fn) {  // every descendant frame; cross-origin frames still expose frames / postMessage
+    for (let i = 0; i < w.frames.length; i++) { try { const f = w.frames[i]; fn(f); frameTree(f, fn); } catch (e) { /* ignore */ } }
+  }
+  function tellFrames() {
+    if (IS_TOP) frameTree(window, (f) => f.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared }, '*'));
+  }
+  function startShared(reason, from) {
+    S.shared = true; S.gen++; S.wasDown = false;
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open', 'aria-hidden'] });
+    if (IS_TOP) emit(Object.assign({ type: /^(share|child)$/.test(reason) ? 'share' : 'page', reason, url: location.href, title: document.title, summary: summary() }, from ? { from } : {}));
+    else emit({ type: 'page', reason: 'frame', url: location.href, title: document.title });
+    setStatus('connecting');
+    loop(S.gen);
+    tellFrames();
+  }
+  function stopShared() {
+    S.shared = false; S.gen++;
+    observer.disconnect();
+    if (S.req) S.req.abort();
+    setStatus('off');
+    tellFrames();
+  }
+  async function toggleShare(e) {
+    if (e && e.isTrusted === false) return;
+    const t = await getTab();
+    if (!t.id) t.id = 't' + rand();
+    S.tab = t.id;
+    t.shared = !S.shared;
+    GM_saveTab(t);
+    if (t.shared) startShared('share');
+    else { emit({ type: 'unshare', url: location.href }); await flush(); stopShared(); }
+  }
+
+  // ------------------------------------------------------------------------------------------ «▸ Claude»
+  // Folders are bound in the bridge (automation/launchers.json); the bridge opens a console there with
+  // `claude --continue "<check tab ...>"`. Only the tab id goes along; Claude reads the tab through the bridge.
+  const cmdApi = async (body) => {
+    const r = await api('POST', '/cmd', body, 15000);
+    return r ? (json(r) || { ok: false, error: 'bad answer' }) : { ok: false, error: 'мост выключен' };
+  };
+  const lastLauncher = () => GM_getValue('cbLauncher', null);
+  function flash(text) {
+    S.note = text; render();
+    clearTimeout(S.noteTimer); S.noteTimer = setTimeout(() => { S.note = ''; render(); }, 7000);
+  }
+  async function launch(item) {
+    closeMenu();
+    if (!S.shared) await toggleShare();
+    await flush();
+    flash('открываю Claude…');
+    const r = await cmdApi({ op: 'launch', id: item.id, tab: S.tab });
+    if (r.ok) { GM_setValue('cbLauncher', { id: item.id, label: item.label }); flash('Claude открыт: ' + item.label + (r.continue ? ' (--continue)' : '')); }
+    else { flash('не вышло: ' + clip(r.error, 80)); if (/no launcher/.test(r.error || '')) { GM_setValue('cbLauncher', null); openMenu(); } }
+  }
+  function quickLaunch(e) {
+    if (e && e.isTrusted === false) return;
+    const last = lastLauncher();
+    if (last) launch(last); else openMenu();
+  }
+  // The Elitra console server (127.0.0.1:8790) lists the Claude Code sessions connected to its MCP: «Консоль ▾» shows them so the
+  // tab can be handed to a running session instead of spawning a new one.
+  const ELITRA_API = 'http://127.0.0.1:8790';
+  const elitraApi = (method, path, data, timeout = 4000) => new Promise((resolve) => {
+    try {
+      GM_xmlhttpRequest({
+        method, url: ELITRA_API + path, timeout, redirect: 'manual',  // not queued behind the held long poll (see api())
+        headers: Object.assign({ 'X-Claude-Page-Script': '1' }, data ? { 'Content-Type': 'application/json' } : {}),
+        data: data ? JSON.stringify(data) : undefined,
+        onload: (r) => resolve(r.status === 200 ? json(r) : null), onerror: () => resolve(null), ontimeout: () => resolve(null), onabort: () => resolve(null),
+      });
+    } catch (e) { resolve(null); }
+  });
+  async function connectOrigin(o) {  // a real click on the menu item: switch the console at once, share the tab, tell that session
+    closeMenu();
+    const label = o.folder || o.name || o.id;
+    // the console reads the session first from this attribute, then from sessionStorage (it survives a reload, see below)
+    try { sessionStorage.setItem('elitra-origin', o.id); sessionStorage.setItem('elitra-origin-label', label); } catch (e) { /* storage off */ }
+    document.documentElement.setAttribute('data-cb-origin', o.id);
+    // a string detail (an object would not cross from this sandbox into the page)
+    window.dispatchEvent(new CustomEvent('cb-origin', { detail: JSON.stringify({ id: o.id }) }));
+    flash('подключаю к ' + clip(label, 24) + '…');
+    if (!S.shared) await toggleShare();
+    await flush();
+    const r = await elitraApi('POST', '/api/send', { origin: o.id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8000);
+    flash(r ? 'подключено к ' + clip(label, 24) : 'Elitra не ответил');
+  }
+  let menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  // «Консоль ▾» shows at once what it showed last time (sessions, the Elitra switch) and refreshes in place;
+  // hovering the button fetches the lists ahead of the click
+  let menuData = GM_getValue('cbMenuData', null), menuFetch = null;
+  function fetchMenuData() {
+    if (!menuFetch) {
+      menuFetch = Promise.all([elitraApi('GET', '/api/origins'), cmdApi({ op: 'scripts' })])
+        .then(([org, sr]) => {
+          const d = { org, sr };
+          if (sr.ok || org) { menuData = d; GM_setValue('cbMenuData', d); }
+          return d;
+        })
+        .finally(() => { menuFetch = null; });  // a click during the hover's fetch shares it; later ones fetch afresh
+    }
+    return menuFetch;
+  }
+  async function openMenu(e) {
+    if (e && e.isTrusted === false) return;
+    if (menu) return closeMenu();
+    menu = el('div', 'position:absolute;left:0;bottom:calc(100% + 6px);min-width:240px;max-width:420px;max-height:70vh;overflow:auto;background:#24292f;color:#fff;border-radius:7px;padding:6px;box-shadow:0 3px 12px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;');
+    const m = menu;
+    const rowCss = 'display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer;';
+    const hover = (row) => { row.addEventListener('mouseenter', () => { row.style.background = 'rgba(255,255,255,.12)'; }); row.addEventListener('mouseleave', () => { row.style.background = ''; }); };
+    const live = el('div', '');
+    m.appendChild(live);
+    const eSlot = el('div', '');  // «⚡ Подключить BrowserUI Elitra к <сайт>»: below the sessions
+    m.appendChild(eSlot);
+    shadow.appendChild(m);
+    let shown = '';
+    const fill = (d) => {  // (re)builds the lists from {org, sr}
+      const sig = JSON.stringify(d);
+      if (menu !== m || sig === shown) return;
+      shown = sig;
+      live.textContent = ''; eSlot.textContent = '';
+      fillMenu(d.org, d.sr || { ok: false });
+    };
+    if (menuData) fill(menuData);
+    fill(await fetchMenuData());
+    function fillMenu(org, sr) {
+    const origins = (org && Array.isArray(org.origins)) ? org.origins : [];
+    if (origins.length) {
+      live.appendChild(el('div', 'opacity:.7;padding:2px 4px 4px;', 'Подключить вкладку к открытой консоли:'));
+      for (const o of origins) {
+        const row = el('div', rowCss);
+        row.title = [o.cwd, o.channel && 'канал: ' + o.channel, o.live ? 'активна' : 'не активна'].filter(Boolean).join('\n');
+        const dot = el('span', 'flex:none;width:8px;height:8px;border-radius:50%;background:' + (o.live ? '#3fb950' : '#6e7681') + ';');
+        if (o.live) { dot.className = 'cbdot'; dot.style.boxShadow = '0 0 6px 1px #3fb950'; }
+        const name = el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (o.live ? '' : 'opacity:.6;'), clip(o.folder || o.name || o.id, 28) + (o.title ? ' · ' + clip(o.title, 44) : ''));
+        hover(row);
+        row.addEventListener('click', (ev) => { if (ev.isTrusted) connectOrigin(o); });
+        row.append(dot, name);
+        live.appendChild(row);
+      }
+    }
+    }
+  }
+  // «Подключить» from the Elitra console (cb-connect, detail = JSON {id, label}): what connectOrigin does, without the
+  // menu: share the tab, tell that session to check it. Answers with cb-connect-result {ok, tab}. Page JS can fire the
+  // event too, so it is honoured only within 5 s of a real click / key press (a page cannot fake those).
+  if (IS_TOP) {
+    let lastTrusted = 0;
+    for (const t of ['pointerdown', 'mousedown', 'click', 'keydown']) window.addEventListener(t, (e) => { if (e.isTrusted) lastTrusted = Date.now(); }, true);
+    const answer = (o) => window.dispatchEvent(new CustomEvent('cb-connect-result', { detail: JSON.stringify(o) }));
+    window.addEventListener('cb-connect', async (e) => {
+      let d; try { d = JSON.parse(e.detail); } catch (_) { d = null; }
+      if (!d || typeof d !== 'object') return answer({ ok: false, error: 'bad request' });
+      const id = d.id == null ? '' : String(d.id);
+      const main = id === '' || id === 'main';  // the main session: only share the tab, send nothing
+      const gesture = Date.now() - lastTrusted < 5000 || !!(navigator.userActivation && navigator.userActivation.isActive);
+      if (!gesture) return answer({ ok: false, error: 'needs a click' });
+      try {
+        if (!S.shared) await toggleShare();
+        await flush();
+        if (main) return answer({ ok: true, tab: S.tab });
+        const r = await elitraApi('POST', '/api/send', { origin: id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8000);
+        answer({ ok: !!r, tab: S.tab });
+      } catch (err) { answer({ ok: false, error: String((err && err.message) || err) }); }
+    });
+  }
+  if (IS_TOP) {
+    document.addEventListener('keydown', (e) => {  // Alt+Shift+C: open Claude in the last folder
+      if (e.isTrusted && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); e.stopPropagation(); quickLaunch(); }
+    }, true);
+    document.addEventListener('mousedown', (e) => { if (menu && !ours(e)) closeMenu(); }, true);
+  }
+
+  // frames: share state comes from the top page (and from GM_getTab where Tampermonkey shares it with frames)
+  let frameWanted = false;
+  const frameUseful = () => window.innerWidth * window.innerHeight >= 30000 &&
+    !!document.querySelector('input:not([type=hidden]),textarea,select,button,[contenteditable=""],[contenteditable=true]');
+  async function frameState(tab, shared) {
+    if (IS_TOP || !tab) return;
+    frameWanted = shared; S.tab = tab;
+    if (!shared) { if (S.shared) stopShared(); return; }
+    while (frameWanted && !S.shared) {  // only frames with a form talk to the bridge (not ads, not trackers)
+      if (frameUseful()) { startShared('frame'); return; }
+      await sleep(2000);
+    }
+  }
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.cbBridge !== 1) return;
+    if (IS_TOP && d.kind === 'hello' && e.source) e.source.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared }, '*');
+    if (!IS_TOP && d.kind === 'state' && (e.source === window.parent || e.source === window.top)) frameState(d.tab, !!d.shared);
+  });
+
+  // ------------------------------------------------------------------------------------------ badge (top page only)
+  let host = null, sHost = null, box = null, shadow = null;
+  const COLORS = { off: '#57606a', online: '#1a7f37', busy: '#9a6700', offline: '#cf222e', connecting: '#57606a' };
+  const TEXTS = { online: 'Elitra: вкладка подключена', busy: 'Elitra: выполняю', offline: 'Elitra: сервер выключен', connecting: 'Elitra: подключаюсь…' };
+  function setStatus(state, extra) {
+    S.status = state; S.extra = extra || '';
+    render();
+  }
+  function el(tag, css, text) { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  const STATUS_COLORS = { running: '#2da44e', ok: '#2da44e', on: '#2da44e', up: '#2da44e', starting: '#d4a72c', busy: '#d4a72c',
+    stopped: '#8c959f', off: '#8c959f', idle: '#8c959f', failed: '#cf222e', error: '#cf222e', down: '#cf222e' };
+  const fill = (text, vals) => String(text).replace(/\{(\w+)\}/g, (_, k) => (vals[k] === undefined ? '' : (typeof vals[k] === 'number' ? Math.round(vals[k] * 100) / 100 : vals[k])));
+  // themed: the group sits in a page's own panel (data-cb-scripts-dock): it takes the panel's text colour and draws
+  // its borders with currentColor, on a transparent background; else it is white on the badge's dark buttons.
+  let themed = false;
+  const LINE = () => (themed ? 'currentColor' : 'rgba(255,255,255,.5)');
+  function scriptGroup(s, css) {  // the widgets of one page script, left to right (see widgetsOf)
+    const running = PS.state[s.id] === 'running';
+    const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
+    const g = el('span', 'display:inline-flex;align-items:center;gap:4px;');
+    g.title = s.name;
+    const click = (e, fn) => e.addEventListener('click', (ev) => { ev.stopPropagation(); if (ev.isTrusted) fn(); });
+    for (const w of widgetsOf(s)) {
+      if ((w.when === 'running' && !running) || (w.when === 'stopped' && running)) continue;
+      let e = null;
+      const label = w.label === undefined ? '' : fill(w.label, vals);
+      switch (w.type) {
+        case 'mode': {  // segmented: name | выкл | вкл | авто
+          const mode = modeOf(s);
+          e = el('span', 'display:inline-flex;align-items:center;border:1px solid ' + LINE() + ';border-radius:5px;overflow:hidden;');
+          e.appendChild(el('span', 'padding:1px 7px;white-space:nowrap;' + (themed ? '' : 'background:rgba(0,0,0,.25);'), clip(label || s.name, 22)));
+          for (const [m, text, tip, on] of [
+            ['off', 'выкл', 'Остановить и не запускать при загрузке', '#57606a'],
+            ['on', 'вкл', 'Запустить только на этой странице', '#0969da'],
+            ['auto', 'авто', 'Запускать при каждой загрузке: ' + (s.match || []).join(', '), '#1a7f37'],
+          ]) {
+            const b = el('button', 'font:inherit;border:0;border-left:1px solid ' + LINE() + ';padding:1px 7px;cursor:pointer;' +
+              (mode === m ? 'color:#fff;background:' + on + ';font-weight:600;' : (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.15);opacity:.8;')), text);
+            b.title = tip;
+            click(b, () => { if (modeOf(s) !== m) setMode(s, m); });
+            e.appendChild(b);
+          }
+          break;
+        }
+        case 'run':
+          e = el('button', css, (running ? '■ ' : '▶ ') + clip(label || s.name, 22));
+          e.title = running ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`;
+          click(e, () => doAction(s, 'toggle'));
+          break;
+        case 'auto':
+          e = el('button', css + (s.auto ? 'background:#1a7f37;color:#fff;' : ''), (label || 'авто') + (s.auto ? ' ✓' : ''));
+          e.title = (s.auto ? 'Запускается сам при каждой загрузке: ' : 'Запускать сам при каждой загрузке: ') + (s.match || []).join(', ') + '. Клик: ' + (s.auto ? 'выключить' : 'включить');
+          click(e, () => doAction(s, 'auto'));
+          break;
+        case 'button':
+          e = el('button', css, label || w.do);
+          click(e, () => doAction(s, w.do));
+          break;
+        case 'toggle': {
+          const on = !!vals[w.value];
+          e = el('button', css + (on ? 'background:#1a7f37;color:#fff;' : ''), (label || w.value) + (on ? ' ✓' : ''));
+          click(e, () => setSetting(s, w.value, !on));
+          break;
+        }
+        case 'slider': {
+          e = el('label', 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;');
+          const out = el('span', 'min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums;');
+          const r = document.createElement('input');
+          r.type = 'range';
+          r.min = w.min ?? 0; r.max = w.max ?? 100; r.step = w.step ?? 1;
+          r.value = vals[w.value] ?? w.min ?? 0;
+          r.style.cssText = `width:${w.width || 80}px;margin:0;accent-color:${themed ? 'currentColor' : '#fff'};cursor:pointer;`;
+          const show = () => { out.textContent = r.value + (w.unit || ''); };
+          show();
+          r.addEventListener('pointerdown', () => { S.holdRender = true; });
+          const release = () => { if (S.holdRender) { S.holdRender = false; if (S.renderPending) { S.renderPending = false; render(); } } };
+          r.addEventListener('pointerup', release);
+          r.addEventListener('change', release);
+          r.addEventListener('input', (ev) => { if (!ev.isTrusted) return; show(); setSetting(s, w.value, Number(r.value), true); });
+          if (label) e.appendChild(el('span', '', label));
+          e.append(r, out);
+          break;
+        }
+        case 'select': {
+          e = el('label', 'display:inline-flex;align-items:center;gap:4px;');
+          const sel = el('select', 'font:inherit;border-radius:5px;padding:0 3px;border:1px solid ' + LINE() + ';' + (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.35);'));
+          for (const o of w.options) {
+            const opt = document.createElement('option');
+            const v = typeof o === 'object' ? o.value : o;
+            opt.value = JSON.stringify(v); opt.textContent = typeof o === 'object' ? (o.label ?? String(v)) : String(v);
+            opt.style.cssText = 'color:#000;';
+            if (JSON.stringify(vals[w.value]) === opt.value) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.addEventListener('change', (ev) => { if (ev.isTrusted) setSetting(s, w.value, JSON.parse(sel.value)); });
+          if (label) e.appendChild(el('span', '', label));
+          e.appendChild(sel);
+          break;
+        }
+        case 'text':
+          e = el('span', 'white-space:nowrap;', clip(fill(w.text, vals), 80));
+          break;
+        case 'status': {
+          const st = String(vals[w.value] ?? '');
+          e = el('span', 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;');
+          e.append(el('span', `width:8px;height:8px;border-radius:50%;background:${STATUS_COLORS[st.toLowerCase()] || '#8c959f'};box-shadow:0 0 0 1px ${themed ? 'currentColor' : 'rgba(255,255,255,.6)'};`));
+          if (label || st) e.append(el('span', '', label || st));
+          if (!w.tooltip) e.title = st;
+          break;
+        }
+        case 'slot':
+          e = document.createElement('slot');
+          e.name = 'cb-' + s.id + '-' + w.name;
+          break;
+        case 'separator':
+          e = el('span', 'width:1px;align-self:stretch;background:' + LINE() + ';margin:1px 2px;');
+          break;
+        default:
+          continue;
+      }
+      if (w.tooltip) e.title = fill(w.tooltip, vals);
+      g.appendChild(e);
+    }
+    return g;
+  }
+  // Self-update: the bridge serves the newest copy of this script. When its @version is newer than the one running
+  // here, the badge shows «⬆ обновить мост»: it opens the install page (Tampermonkey takes over), then the button
+  // turns into «↻ перезагрузить», since the new version runs only in pages loaded after the install.
+  const MY_VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
+  const isNewer = (a, b) => {
+    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; }
+    return false;
+  };
+  async function checkUpdate() {
+    if (!MY_VERSION || document.visibilityState !== 'visible') return;
+    const r = await api('GET', '/browser-elitra.user.js', null, 10000);
+    const m = r && r.status === 200 && /@version\s+([\d.]+)/.exec(r.responseText || '');
+    if (!m) return;  // bridge off: keep what we knew
+    const v = isNewer(m[1], MY_VERSION) ? m[1] : '';
+    if (v !== (S.update || '')) { S.update = v; S.updateOpened = false; render(); }
+  }
+  function updateBtn(css) {
+    if (!S.update) return null;
+    const b = el('button', css + 'background:#8250df;opacity:1;', S.updateOpened ? '↻ перезагрузить после установки'
+      : '⬆ обновить Elitra ' + MY_VERSION + ' → ' + S.update);
+    b.title = S.updateOpened ? 'Нажал «Обновить» в Tampermonkey? Перезагрузи страницу, чтобы заработала новая версия'
+      : 'Откроется установка в Tampermonkey: там нажми «Обновить»';
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!ev.isTrusted) return;
+      if (S.updateOpened) { location.reload(); return; }
+      GM_openInTab(API + '/browser-elitra.user.js', { active: true });
+      S.updateOpened = true; render();
+    });
+    return b;
+  }
+  // One dock for everything. The Elitra console (on every site) renders an element [data-cb-badge-dock] in its ⋮ menu
+  // ([data-cb-scripts-dock] is the same, kept for compatibility). While it exists, everything the badge has goes into
+  // it (share / «Забрать», the tab id, «⬆ обновить мост», notes, the controls of the other page scripts) and the
+  // bottom-left badge is hidden. Without a dock (the console failed: CSP, error) the badge shows as before: the user is
+  // never locked out. «Without» = no dock for FALLBACK_MS since the page booted or the dock last went away.
+  // The old [data-cb-dock] (whole badge moved into the page) is ignored.
+  const FLOAT_CSS = 'all:initial;position:fixed;left:8px;bottom:8px;z-index:2147483647;';
+  const FALLBACK_MS = 4000;
+  const BOOT_AT = Date.now();
+  let sBox = null, lastDock = null, lastDockAt = 0, badgeOn = null;
+  const scriptsDock = () => { const d = document.querySelector('[data-cb-badge-dock],[data-cb-scripts-dock]'); return d && d.isConnected ? d : null; };
+  const badgeWanted = () => !scriptsDock() && Date.now() - Math.max(BOOT_AT, lastDockAt) > FALLBACK_MS;
+  function syncDock() {  // re-render when the dock appears, goes or is replaced, or the fallback time is up
+    if (!host) return;
+    const d = scriptsDock();
+    if (d) lastDockAt = Date.now();
+    if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
+    if (d !== lastDock || (sHost && !sHost.isConnected) || badgeWanted() !== badgeOn) render();
+  }
+  function ensureScriptsHost(dock) {
+    if (!dock) { if (sHost) { for (const c of [...sHost.children]) host.appendChild(c); sHost.remove(); sHost = null; sBox = null; } return null; }
+    if (!sHost) {
+      sHost = document.createElement('div');
+      sHost.setAttribute('data-cb-scripts', '');  // page scripts put their panel.slot() elements here when it exists
+      sHost.style.cssText = 'all:initial;display:block;color:inherit;font:inherit;';
+      const root = sHost.attachShadow({ mode: 'closed' });
+      sBox = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:12px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:inherit;');
+      root.appendChild(sBox);
+    }
+    if (sHost.parentNode !== dock) dock.appendChild(sHost);
+    return sHost;
+  }
+  const BADGE_STYLE = '@keyframes cbpulse{0%,100%{opacity:1}50%{opacity:.45}}.cbdot{animation:cbpulse 2s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.cbdot{animation:none}}';
+  function publishState() {  // the console shows the tab id and the share state: live attributes on <html>
+    const de = document.documentElement;
+    const t = S.tab || '', sh = S.shared ? '1' : '0';
+    if (de.getAttribute('data-cb-tab') !== t) de.setAttribute('data-cb-tab', t);
+    if (de.getAttribute('data-cb-shared') !== sh) de.setAttribute('data-cb-shared', sh);
+  }
+  function render() {
+    if (!IS_TOP || !document.documentElement) return;
+    try { syncEarlyCss((id) => PS.state[id] === 'running'); } catch (e) { /* the badge renders anyway */ }  // the early style follows «авто» / running
+    try { publishState(); } catch (e) { /* ignore */ }
+    if (S.holdRender) { S.renderPending = true; return; }  // a slider is being dragged: do not rebuild under it
+    if (!host) {
+      host = document.createElement('div');
+      host.setAttribute('data-cb-badge', '');  // page scripts put their panel.slot() elements here (shown in <slot>s)
+      host.style.cssText = FLOAT_CSS;
+      const root = host.attachShadow({ mode: 'closed' });
+      const st = document.createElement('style'); st.textContent = BADGE_STYLE; root.appendChild(st);
+      shadow = el('div', 'position:relative;');
+      box = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;');
+      shadow.appendChild(box);
+      root.appendChild(shadow);
+    }
+    if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
+    lastDock = scriptsDock();
+    if (lastDock) lastDockAt = Date.now();
+    ensureScriptsHost(lastDock);
+    badgeOn = badgeWanted();
+    const css0 = FLOAT_CSS + (badgeOn ? '' : 'display:none;');
+    if (host.getAttribute('data-cb-css') !== css0) { host.style.cssText = css0; host.setAttribute('data-cb-css', css0); }
+    if (!badgeOn && menu) closeMenu();
+    // slotted elements of page scripts follow whichever host shows their group
+    const slotTarget = (c) => ((c.getAttribute('slot') || '').startsWith('cb-' + ELITRA_ID + '-') ? host : (sHost || host));
+    for (const h of [host, sHost]) {
+      if (h) for (const c of [...h.children]) if ((c.getAttribute('slot') || '').startsWith('cb-') && slotTarget(c) !== h) slotTarget(c).appendChild(c);
+    }
+    box.replaceChildren();
+    const btnCss = 'white-space:nowrap;font:inherit;color:#fff;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.5);border-radius:4px;padding:0 5px;cursor:pointer;';
+    const consoleBtn = (css) => {
+      const last = lastLauncher();
+      const b = el('button', css, 'Консоль ▾');
+      b.title = 'Подключить вкладку к открытой консоли Claude (BrowserUI Elitra) или открыть новую в папке' + (last ? ' (Alt+Shift+C: ' + last.label + ')' : '');
+      b.addEventListener('click', openMenu);
+      b.addEventListener('mouseenter', () => { fetchMenuData(); });
+      return b;
+    };
+    // page scripts of this site: one group per script, its widgets (default: «▶ name» / «■ name» and «авто»);
+    // the Elitra console has none (it is always on)
+    const scriptBtns = (css) => { themed = false; return myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => scriptGroup(s, css)); };
+    const note = S.note ? el('span', 'background:#24292f;color:#fff;padding:1px 5px;border-radius:4px;', S.note) : null;
+    const state = `${TEXTS[S.status] || S.status}${S.extra ? ' · ' + S.extra : ''}`;
+    const copyId = (ev) => {
+      ev.stopPropagation();
+      if (!ev.isTrusted) return;
+      const done = () => flash('скопировано: ' + S.tab);
+      try { navigator.clipboard.writeText(S.tab).then(done, () => flash('ID: ' + S.tab)); } catch (e) { flash('ID: ' + S.tab); }
+    };
+    if (sBox) {  // everything goes into the page's dock, in the panel's own colours
+      sBox.replaceChildren();
+      themed = true;
+      const tcss = 'white-space:nowrap;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px;padding:1px 7px;cursor:pointer;';
+      if (!S.shared) {
+        const b = el('button', tcss, 'Раздать вкладку');
+        b.title = 'Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.';
+        b.addEventListener('click', toggleShare);
+        sBox.appendChild(b);
+      } else {
+        const dot = el('span', `flex:none;width:8px;height:8px;border-radius:50%;background:${COLORS[S.status] || '#57606a'};box-shadow:0 0 0 1px currentColor;`);
+        dot.title = state;
+        sBox.appendChild(dot);
+        if (S.tab) {
+          const id = el('span', 'font-family:ui-monospace,Consolas,monospace;border:1px solid currentColor;padding:0 4px;border-radius:4px;cursor:copy;', S.tab);
+          id.title = state + '\nID этой вкладки для Claude. Клик: скопировать';
+          id.addEventListener('click', copyId);
+          sBox.appendChild(id);
+        }
+        const b = el('button', tcss, 'Забрать');
+        b.title = 'Забрать доступ: Claude больше не видит эту вкладку';
+        b.addEventListener('click', toggleShare);
+        sBox.appendChild(b);
+      }
+      const upD = updateBtn(tcss + 'background:#8250df;color:#fff;border-color:#8250df;');
+      if (upD) sBox.appendChild(upD);
+      if (S.note) sBox.appendChild(el('span', 'border:1px solid currentColor;padding:1px 5px;border-radius:4px;', S.note));
+      sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => scriptGroup(s, tcss)));
+      themed = false;
+    }
+    if (sHost) return;  // the badge stays empty (and hidden) while the dock exists
+    if (!S.shared) {
+      const dim = btnCss + 'background:#57606a;opacity:.6;box-shadow:0 1px 3px rgba(0,0,0,.3);';
+      const b = el('button', dim, 'Раздать вкладку');
+      b.title = 'Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.';
+      b.addEventListener('click', toggleShare);
+      const groups = scriptBtns(btnCss + 'background:#57606a;box-shadow:0 1px 3px rgba(0,0,0,.3);');
+      for (const g of groups) g.style.opacity = '.6';  // the group dims as a whole (sliders, slots too)
+      const all = [b, consoleBtn(dim), ...groups];
+      for (const x of all) {
+        x.addEventListener('mouseenter', () => { for (const y of all) y.style.opacity = '1'; });
+        x.addEventListener('mouseleave', () => { for (const y of all) y.style.opacity = '.6'; });
+      }
+      box.append(...all);
+      const up = updateBtn(btnCss);
+      if (up) box.appendChild(up);
+      if (note) box.appendChild(note);
+      return;
+    }
+    const pill = el('div', `display:flex;flex-wrap:wrap;align-items:center;gap:4px;background:${COLORS[S.status] || '#57606a'};padding:2px 4px 2px 6px;border-radius:5px;box-shadow:0 1px 4px rgba(0,0,0,.35);`);
+    const dot = el('span', 'flex:none;width:7px;height:7px;border-radius:50%;background:#fff;opacity:' + (S.status === 'online' ? '1' : '.55') + ';');
+    dot.title = state;
+    pill.appendChild(dot);
+    if (S.tab) {  // the tab id Claude knows this tab by («чекни вкладку t…»); click copies it
+      const id = el('span', 'font-family:ui-monospace,Consolas,monospace;background:rgba(0,0,0,.22);padding:0 4px;border-radius:3px;cursor:copy;', S.tab);
+      id.title = state + '\nID этой вкладки для Claude. Клик: скопировать';
+      id.addEventListener('click', copyId);
+      pill.appendChild(id);
+    }
+    const b = el('button', btnCss, 'Забрать');
+    b.title = 'Забрать доступ: Claude больше не видит эту вкладку';
+    b.addEventListener('click', toggleShare);
+    pill.append(b, consoleBtn(btnCss), ...scriptBtns(btnCss));
+    box.appendChild(pill);
+    const up = updateBtn(btnCss);
+    if (up) box.appendChild(up);
+    if (note) box.appendChild(note);
+  }
+
+  // ------------------------------------------------------------------------------------------ start
+  // A page Chrome prerenders (Google's search warmup, speculation rules) runs in the same tab before it is shown:
+  // it must not claim the tab or poll for it, so it starts only when it becomes the visible page
+  const whenShown = (fn) => (document.prerendering ? document.addEventListener('prerenderingchange', fn, { once: true }) : fn());
+  if (IS_TOP) whenShown(() => {
+    setInterval(() => {  // keep the badge truthful and attached
+      if (S.shared && S.status === 'online' && Date.now() - S.lastOk > 25000) setStatus('connecting', 'нет ответа от моста');
+      else if (!host || !host.isConnected) render();
+    }, 5000);
+    setInterval(syncDock, 1000);  // the scripts go into a [data-cb-scripts-dock] that appeared, back out when it is gone
+    checkUpdate();
+    setInterval(checkUpdate, 120000);  // a newer script on the bridge shows «⬆ обновить мост» on the badge
+    document.addEventListener('visibilitychange', checkUpdate);
+    (async () => {
+      const t = await getTab();
+      const fresh = !t.id;  // the first page of this tab the script runs on
+      if (fresh) { t.id = 't' + rand(); GM_saveTab(t); }
+      S.tab = t.id;
+      let reason = 'load', from = '';
+      if (!t.shared) {  // a tab Claude opened with the "open" op shares itself
+        const p = GM_getValue('cbOpenShare', null);
+        if (p && Date.now() - p.at < 30000 && p.host === location.host) {
+          GM_setValue('cbOpenShare', null);
+          t.shared = true; GM_saveTab(t); reason = 'share';
+        }
+      }
+      // a tab opened from a shared tab (see armChild). A tab Yarik opens himself (Ctrl+T, then a URL or bookmark)
+      // has no referrer and the new-tab page in its history, so it does not take the token.
+      if (!t.shared && fresh && (document.referrer || history.length === 1)) {
+        const p = GM_getValue(CHILD_KEY, null);
+        if (p && p.left > 0 && Date.now() - p.at < CHILD_TTL) {
+          GM_setValue(CHILD_KEY, p.left > 1 ? Object.assign({}, p, { left: p.left - 1 }) : null);
+          t.shared = true; GM_saveTab(t); reason = 'child'; from = p.from || '';
+        }
+      }
+      if (t.shared) startShared(reason, from); else render();  // render also sets data-cb-shared / data-cb-tab on <html>
+      try { publishState(); } catch (e) { /* ignore */ }  // before any «авто» script (the console) starts
+      // «авто» scripts run at once from the stored copy (no waiting for the bridge); the sync that follows applies
+      // what changed on the server in place (reconcile)
+      PS.autoDone = new Set();
+      for (const s of myScripts()) if (s.auto) autoRun(s);
+      syncScripts();
+    })();
+  }); else {
+    getTab().then((t) => { if (t.shared && t.id && !S.shared) frameState(t.id, true); });
+    try { window.top.postMessage({ cbBridge: 1, kind: 'hello' }, '*'); } catch (e) { /* ignore */ }
+  }
+  };
+  const safeBoot = () => { try { boot(); } catch (e) { try { console.error('[browser-elitra] boot failed', e); } catch (_) { /* ignore */ } } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', safeBoot, { once: true }); else safeBoot();
+})();

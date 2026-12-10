@@ -1,0 +1,15 @@
+{
+  "name": "elitra-desk",
+  "version": "1.0.0",
+  "description": "Elitra Desk: browser with tabs and the Claude console",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "selftest": "electron . --selftest"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}

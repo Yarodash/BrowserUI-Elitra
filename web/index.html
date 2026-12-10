@@ -3,19 +3,26 @@
 <head>
 <meta charset="utf-8">
 <title>BrowserUI-Elitra — консоль Claude</title>
-<style>html,body{margin:0;height:100%;background:#010409}#c{margin:12px}</style>
+<style>html,body{margin:0;height:100%;background:#fff}#c{margin:12px}</style>
 </head>
 <body>
 <div id="c"></div>
-<script src="/console.js"></script>
+<script src="/ui.js"></script>
 <script>
   const H = { 'X-Claude-Page-Script': 'elitra-page' };  // same origin: this page may send it, other sites may not
   const api = {
-    get: (p) => fetch(p).then((r) => r.json()),
+    get: (p) => fetch(p, { headers: H }).then((r) => r.json()),
     post: (p, obj) => fetch(p, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H),
       body: JSON.stringify(obj) }).then((r) => r.json()),
   };
-  elitraConsole(document.getElementById('c'), api, { height: 'calc(100vh - 110px)' });
+  const box = new URLSearchParams(location.search).get('box');  // ?box=420x600 shows the console in a box of that size (for testing the size levels)
+  const c = document.getElementById('c');
+  if (box) { const [w, h] = box.split('x'); c.style.cssText = 'margin:0;width:' + w + 'px;height:' + h + 'px;overflow:hidden'; }
+  // ?closed=1 starts with the console hidden (as on a site with the console closed): for testing the new-message cards
+  let shown = !new URLSearchParams(location.search).get('closed');
+  if (!shown) c.style.display = 'none';
+  const setShown = (v) => { shown = v; c.style.display = v ? '' : 'none'; };
+  ElitraUI.mount(c, { api, height: 'calc(100vh - 250px)', state: {}, sized: !!box, alwaysConnected: true, isShown: () => shown, setShown });
 </script>
 </body>
 </html>

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: http: https:">
+<link rel="stylesheet" href="strip.css"><title>strip</title></head>
+<body>
+<div id="tabs"><div id="tablist"></div><button id="newtab" title="Ctrl+T">+ Новая вкладка</button></div>
+<div id="bar">
+  <button id="back">Назад</button><button id="fwd">Вперёд</button><button id="reload">Обновить</button>
+  <input id="addr" spellcheck="false" placeholder="Адрес или поисковый запрос">
+  <button id="keys" title="Ctrl+K — быстрый переход; F11 — полный экран; Ctrl+1..9 — вкладка N; Ctrl+Tab — следующая; Ctrl+` или Ctrl+J — консоль Claude; Ctrl+Shift+L — консоль во вкладке">Клавиши</button><button id="con">Консоль Claude</button>
+</div>
+<script src="strip.js"></script>
+</body></html>

@@ -1,0 +1,610 @@
+// Data and logic of the Elitra console, no rendering (ui/App.jsx draws it): polling, actions, state.
+// createStore(ctx) with ctx = {api, onPoll, height, state}: api.get(path) / api.post(path, obj) talk to server.py.
+// React reads it with useSyncExternalStore(store.subscribe, store.getState); getState() returns a new object per change.
+// Looks: the server extracts `const CSS` from ui/App.jsx (GET /api/style); the store applies it as a constructable
+// stylesheet and swaps it live, so a CSS edit never reloads the page.
+
+const DRAFT_KEY = 'elitra-draft';
+const MAX_PHOTO = 10 * 1024 * 1024;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const errText = (e) => String((e && e.message) || e);
+
+export function createStore(ctx) {
+  const api = ctx.api;
+  let projectId = 'elitra';  // the current project (global, not per site)
+  try { projectId = localStorage.getItem('elitra-project') || 'elitra'; } catch (_) { /* storage off */ }
+  let gen = 0;  // grows with every project switch: answers of the old project are dropped
+  let originId = '';  // a chosen Claude session (the «Сессия» row of the ⋮ panel); '' = the default one of the project
+  // the chosen session is kept PER TAB (sessionStorage: survives reloads and same-tab navigations); a fresh choice of the bridge
+  // (the data-cb-origin attribute) wins over it; the old global localStorage value is dropped
+  const OKEY = 'elitra-origin', OLABEL = 'elitra-origin-label';
+  let originCheck = false, originNotice = '';  // originCheck: the restored session still has to be confirmed by the first /api/origins
+  try {
+    localStorage.removeItem(OKEY);
+    const fresh = (ctx.doc || document).documentElement.getAttribute('data-cb-origin');
+    originId = fresh || sessionStorage.getItem(OKEY) || '';
+    if (fresh) sessionStorage.setItem(OKEY, fresh);
+    originCheck = !!originId;
+  } catch (_) { /* storage off */ }
+  // The TAB's share state decides everything (the bridge userscript sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date):
+  // unshared = only the ⋮ panel (dock + a session list to connect with); shared = the whole console, connected to the tab's session
+  // (this tab's choice, else the site's last choice elitra-last:<host>, else the main one). The standalone page is always shared.
+  const shareRoot = document.documentElement;  // the PAGE's root also for the Picture-in-Picture store
+  const isShared = () => !!ctx.alwaysConnected || shareRoot.getAttribute('data-cb-shared') === '1';
+  const LKEY = 'elitra-last:' + location.hostname;
+  const setLast = (v) => { try { if (v) localStorage.setItem(LKEY, v); } catch (_) { /* storage off */ } };
+  try {
+    const last = localStorage.getItem(LKEY);
+    if (!originId && last && last !== 'main') originId = last;
+    if (originId) originCheck = true;
+  } catch (_) { /* storage off */ }
+  const saveOrigin = (id, label) => { try { if (id) { sessionStorage.setItem(OKEY, id); sessionStorage.setItem(OLABEL, label || id); } else { sessionStorage.removeItem(OKEY); sessionStorage.removeItem(OLABEL); } } catch (_) { /* storage off */ } };
+  const originLabel = () => { try { return sessionStorage.getItem(OLABEL) || originId; } catch (_) { return originId; } };
+  const P = (o) => (originId ? { ...o, origin: originId } : { ...o, project: projectId });
+  // the page the user writes from goes with each message (Claude must know which site a request is about)
+  const PAGE = () => (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? {} : { page: location.href.slice(0, 400), title: document.title.slice(0, 120) });
+  const pq = () => (originId ? '&origin=' + encodeURIComponent(originId) : '&project=' + encodeURIComponent(projectId));
+  const host = location.hostname;
+  let state = {
+    ready: false,        // false until the first stylesheet is in (or 2 s pass): the console stays hidden
+    net: '',             // text of the last connection error, '' when fine
+    styleOk: true,
+    buildError: '',
+    session: '', next: -1, listening: null, delivered: 0, draft: false,
+    rec: (() => { try { return localStorage.getItem('elitra-autorec') === '1'; } catch (_) { return false; } })(),  // always-listening voice mode
+    recLive: false,      // the microphone is on right now
+    recNote: '',         // short notice (the mode switched itself off)
+    ui: { title: '', pinned: [], task: null, questions: [], thread: null },
+    tasks: [],
+    inbox: [],           // [{id, ts, text}] the user's own messages from the server
+    feed: [],            // [{key, kind: 'user'|'assistant'|'system', i, ts, text, mine?, lid?, status?, color?}]
+    local: [],           // own messages not yet picked up by Claude (shown below the feed)
+    toasts: [],          // [{i, text, ts}] unread assistant messages to pop up while the console is closed (max 3)
+    bump: 0,             // grows when a toast opens the console: the feed jumps to the bottom
+    sendSeq: 0,          // grows with every message sent from here: the feed scrolls down
+    note: '',            // short-lived status text
+    answered: {},        // question id -> option picked here
+    taskWait: {},        // task id -> 'stop' | 'restart'
+    agents: {},          // key -> {name, model, task, percent, note, updated_s, lines, next, local, seq, error}
+    height: ctx.height,
+    proj: projectId,     // current project id
+    connected: isShared(),  // the tab is shared (else only the ⋮ panel: dock + «Подключить вкладку к Claude»)
+    origin: originId,    // chosen session id, '' = default
+    origins: [],         // [{id, cwd, folder, name, title, last_activity, live, ...}], live first
+    projects: [],        // [{id, name, path, has_session, listening}]
+  };
+  const listeners = new Set();
+  const set = (patch) => {
+    state = { ...state, ...patch };
+    listeners.forEach((l) => l());
+  };
+  const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
+  const getState = () => state;
+
+  let toastTop = -1, readNow = -1, readPosted = -1, newestA = -1, readTimer = null;  // toasts: newest item considered, read marker, newest assistant item
+  const plain = (t) => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/[*_~]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  let inboxAfter = -1;  // the user's own messages (inbox) come back with the poll, so they survive reloads
+  let stopped = false, pollTimer = null, after = -1, sessionId = null, styleHash = null;
+  const doc = ctx.doc || document;  // the page, or the Picture-in-Picture document
+  let sheet = null, lid = 0, sysSeq = 0, lastPeople = null, noteTimer = null;
+  const pending = [];  // [{id, lid}] sent from here, waiting for delivery
+
+  const flash = (text) => {
+    set({ note: text });
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => set({ note: '' }), 4000);
+  };
+
+  // ---------------------------------------------------------------- looks: live stylesheet
+  const readyTimer = setTimeout(() => { if (!state.ready) set({ ready: true }); }, 2000);
+  function ensureSheet() {  // some pages reassign document.adoptedStyleSheets
+    if (sheet && !doc.adoptedStyleSheets.includes(sheet)) doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+  }
+  function checkStyle() {  // the header got its CSS (display: flex)? Otherwise the page blocked the stylesheet
+    if (!sheet) return;
+    const head = doc.querySelector('.ec:not(.ec-dotsroot)');
+    if (!head) return;
+    const ok = getComputedStyle(head).display === 'flex';
+    if (ok !== state.styleOk) set({ styleOk: ok });
+  }
+  async function loadStyle() {
+    try {
+      const s = await api.get('/api/style?host=' + encodeURIComponent(host));
+      styleHash = s.hash;
+      if (!!s.draft !== state.draft) { set({ draft: !!s.draft }); ctx.state && (ctx.state.draft = !!s.draft); }
+      if (!sheet) sheet = new (doc.defaultView || window).CSSStyleSheet();  // a sheet cannot be shared between documents
+      sheet.replaceSync(s.css);
+      ensureSheet();
+      set({ ready: true });
+      setTimeout(checkStyle, 50);
+    } catch (e) {
+      if (sheet) set({ styleOk: false });
+      set({ ready: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- polling
+  function diffPeople(people) {  // thread members that came or left since the last poll become system lines
+    const names = (people || []).map((p) => p.name);
+    if (lastPeople) {
+      const lines = [];
+      for (const n of names) if (!lastPeople.includes(n)) lines.push('→ ' + n + ' зашёл в тред');
+      for (const n of lastPeople) if (!names.includes(n)) lines.push('← ' + n + ' вышел из треда');
+      return lines.map((text) => ({ key: 'y' + ++sysSeq, kind: 'system', text }));
+    }
+    return [];
+  }
+  async function poll() {
+    if (stopped || !state.connected) return;
+    const g = gen;
+    try {
+      const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + pq());
+      if (g !== gen) return;  // the project was switched meanwhile: a new poll loop is running
+      if (!d || d.error || !d.ui) throw new Error((d && d.error) || 'HTTP 404');
+      if (originCheck && originId && d.origins) {  // the restored session must still exist and be running, else the main one
+        originCheck = false;
+        const o = d.origins.find((x) => x.id === originId);
+        if (!o || !o.live) { originNotice = 'сессия ' + (o ? (o.folder || o.name || o.id) : originLabel()) + ' закрыта — переключил на главную'; originCheck = false; originId = ''; saveOrigin(''); setLast('main'); resetFeed({ origin: '' }); return; }
+      }
+      if (d.style && d.style !== styleHash) loadStyle();  // the looks changed: new CSS, no reload
+      ensureSheet();
+      checkStyle();
+      const first = d.session !== sessionId;
+      let feed = state.feed, local = state.local;
+      if (first) { sessionId = d.session; feed = []; local = []; pending.length = 0; lastPeople = null; toastTop = -1; newestA = -1; readNow = -1; readPosted = -1; }
+      const people = d.ui && d.ui.thread ? d.ui.thread.people : null;
+      const sys = first ? [] : diffPeople(people);
+      lastPeople = (people || []).map((p) => p.name);
+      const incoming = (d.items || []).map((it) => ({ key: 's' + d.session + '-' + it.i, kind: it.kind, i: it.i, ts: it.ts, text: it.text }));
+      const inboxOn = d.inbox_next != null;
+      let moved = [];
+      for (let k = pending.length - 1; k >= 0; k--) {  // delivered
+        if (d.delivered >= pending[k].id) {
+          const l = local.find((x) => x.lid === pending[k].lid);
+          if (l && inboxOn) local = local.map((x) => (x.lid === l.lid ? { ...x, status: 'delivered' } : x));  // the inbox item replaces it soon
+          else if (l) moved.unshift({ ...l, status: 'delivered' });  // no inbox on this server: the message joins the feed
+          pending.splice(k, 1);
+        }
+      }
+      let inbox = state.inbox;
+      if (inboxOn) {
+        const have = new Set(inbox.map((m) => m.id));
+        const fresh = (d.inbox || []).filter((m) => !have.has(m.id));
+        if (fresh.length) {
+          inbox = inbox.concat(fresh);
+          const ids = new Set(fresh.map((m) => m.id));
+          local = local.filter((l) => !ids.has(l.sendId));  // our just-sent post is replaced, no duplicate
+        }
+        inboxAfter = d.inbox_next;
+      }
+      if (moved.length) local = local.filter((l) => !moved.some((m) => m.lid === l.lid));
+      if (incoming.length || sys.length || moved.length || first) feed = [...feed, ...incoming, ...sys, ...moved];
+      if (originNotice && !originId) { feed = [...feed, { key: 'on' + Date.now(), kind: 'system', text: originNotice }]; originNotice = ''; }
+      const aIn = incoming.filter((x) => x.kind === 'assistant');
+      if (aIn.length) newestA = Math.max(newestA, ...aIn.map((x) => x.i));
+      readNow = Math.max(readNow, d.read == null ? -1 : d.read);
+      let cand = aIn.filter((x) => x.i > toastTop && x.i > readNow && String(x.text || '').trim());
+      if (first) cand = cand.slice(-1).filter((x) => !x.ts || Date.now() - Date.parse(x.ts) < 600000);  // on load only the newest unread one, and a fresh one
+      if (aIn.length) toastTop = Math.max(toastTop, ...aIn.map((x) => x.i));
+      const toasts = (first ? [] : state.toasts).concat(cand.map((x) => ({ i: x.i, text: plain(x.text), ts: x.ts }))).filter((t) => t.i > readNow).slice(-3);
+      after = d.next;
+      const ui = JSON.stringify(d.ui) === JSON.stringify(state.ui) ? state.ui : d.ui;
+      const tasks = JSON.stringify(d.tasks || []) === JSON.stringify(state.tasks) ? state.tasks : (d.tasks || []);
+      const taskWait = { ...state.taskWait };
+      for (const id of Object.keys(taskWait)) if (!tasks.some((t) => t.id === id)) delete taskWait[id];
+      const answered = { ...state.answered };
+      for (const id of Object.keys(answered)) if (!(ui.questions || []).some((q) => q.id === id)) delete answered[id];
+      if (ctx.state) ctx.state.draft = state.draft;
+      set({
+        net: '', session: d.session || '', next: d.next, listening: d.listening, delivered: d.delivered,
+        buildError: d.build_error || '', toasts, ui, tasks, feed, local, inbox, projects: d.projects || state.projects, origins: d.origins || state.origins, taskWait, answered,
+      });
+      syncRead();
+      if (ctx.onPoll) ctx.onPoll(d);
+    } catch (e) {
+      if (g !== gen) return;
+      if (originId && /404|origin|нет такого/i.test(errText(e))) { originNotice = 'сессия ' + originLabel() + ' закрыта — переключил на главную'; originCheck = false; originId = ''; saveOrigin(''); setLast('main'); resetFeed({ origin: '' }); return; }  // the chosen session is gone: back to the default one
+      set({ net: errText(e) });
+    }
+    if (!stopped && g === gen) pollTimer = setTimeout(poll, 1000);
+  }
+
+  // ---------------------------------------------------------------- sending
+  // photos: blob: URLs (GitHub's CSP allows blob: and data: images, not 127.0.0.1); all revoked in stop()
+  const urls = new Set();
+  const hold = (url) => { urls.add(url); return url; };
+  const photoCache = new Map();  // file name -> Promise<blob URL>
+  function photo(name) {
+    let p = photoCache.get(name);
+    if (!p) {
+      p = api.get('/api/upload?file=' + encodeURIComponent(name) + pq()).then((r) => {
+        const bin = atob(r.data);
+        const u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        return hold(URL.createObjectURL(new Blob([u8], { type: r.type || 'image/png' })));
+      });
+      p.catch(() => photoCache.delete(name));
+      photoCache.set(name, p);
+    }
+    return p;
+  }
+  function readBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result).replace(/^data:[^,]*,/, ''));
+      fr.onerror = () => reject(new Error('не прочитался файл'));
+      fr.readAsDataURL(file);
+    });
+  }
+  async function upload(file) {  // -> {ok, file, path}
+    if (file.size > MAX_PHOTO) throw new Error('слишком большое');
+    const data = await readBase64(file);
+    const r = await api.post('/api/upload', P({ name: file.name || 'image.png', type: file.type || 'image/png', data }));
+    if (!r || !r.ok) throw new Error((r && r.error) || 'нет ответа');
+    return r;
+  }
+
+  function ownPost(text, status, color, images) {
+    const l = { key: 'l' + ++lid, kind: 'user', mine: true, lid, i: 1000000 + lid, ts: new Date().toISOString(), text, status, color, images };
+    set({ local: [...state.local, l], sendSeq: state.sendSeq + 1 });
+    return l;
+  }
+  const patchLocal = (id, patch) => set({ local: state.local.map((l) => (l.lid === id ? { ...l, ...patch } : l)) });
+  // atts = [{file: name on the server, url: blob URL of the thumbnail}]
+  async function send(text, restore, atts) {
+    text = text.trim();
+    atts = atts || [];
+    if (!text && !atts.length) return;
+    atts.forEach((a) => hold(a.url));
+    const files = atts.map((a) => a.file);
+    const l = ownPost(text, '… отправка', '#8b949e', atts.map((a) => a.url));
+    for (let attempt = 1; ; attempt++) {  // the server may be restarting: retry for about 15 s
+      try {
+        const r = await api.post('/api/send', P({ ...(files.length ? { text, files } : { text }), ...PAGE() }));
+        if (!r || !r.id) throw new Error((r && r.error) || 'нет ответа');
+        pending.push({ id: r.id, lid: l.lid });
+        if (state.inbox.some((m) => m.id === r.id)) { set({ local: state.local.filter((x) => x.lid !== l.lid) }); return; }
+        patchLocal(l.lid, { sendId: r.id });
+        if (stopped) return;
+        if (state.delivered >= r.id) { patchLocal(l.lid, { status: 'delivered' }); return; }
+        patchLocal(l.lid, state.listening ? { status: '⏳ ждёт Claude', color: '#d29922' } : { status: '⏳ в очереди: Claude сейчас не слушает', color: '#d29922' });
+        return;
+      } catch (e) {
+        const msg = errText(e);
+        if (attempt < 8 && /no answer|timeout|нет ответа/.test(msg)) {
+          patchLocal(l.lid, { status: '… сервер не отвечает, повтор ' + attempt, color: '#d29922' });
+          await sleep(2000);
+          continue;
+        }
+        patchLocal(l.lid, { status: '✗ не отправлено: ' + msg.slice(0, 80), color: '#f85149' });
+        if (restore) restore(text);
+        return;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- shelf and tasks
+  async function answer(q, option) {
+    set({ answered: { ...state.answered, [q.id]: option } });  // the question disappears at once
+    try {
+      const r = await api.post('/api/answer', P({ id: q.id, option }));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'нет ответа');
+      set({ ui: { ...state.ui, questions: (state.ui.questions || []).filter((x) => x.id !== q.id) } });
+    } catch (e) {
+      const a = { ...state.answered }; delete a[q.id];
+      set({ answered: a });
+      flash('ответ не ушёл: ' + errText(e));
+    }
+  }
+  async function pin(href, label) {
+    try { set({ ui: await api.post('/api/pin', P({ href, label })) }); } catch (e) { flash('не закрепилось: ' + errText(e)); }
+  }
+  async function unpin(href) {
+    try { set({ ui: await api.post('/api/unpin', P({ href })) }); } catch (e) { flash('не открепилось: ' + errText(e)); }
+  }
+  async function taskAction(t, action) {
+    set({ taskWait: { ...state.taskWait, [t.id]: action } });
+    try {
+      const r = await api.post('/api/task', P({ id: t.id, action }));
+      if (!r || !r.id) throw new Error((r && r.error) || 'нет ответа');
+      flash((action === 'stop' ? 'стоп ' : 'рестарт ') + t.id + ': передано Claude');
+    } catch (e) {
+      const w = { ...state.taskWait }; delete w[t.id];
+      set({ taskWait: w });
+      flash('не вышло: ' + errText(e));
+    }
+  }
+  async function siteDraft(keep) {
+    try {
+      await api.post(keep ? '/api/site/save' : '/api/site/discard', { host });
+      set({ draft: false });
+      if (ctx.state) ctx.state.draft = false;
+      return keep ? '💾 Сохранено: так будет всегда' : '↩ Правка отменена';
+    } catch (e) { return 'не вышло: ' + errText(e); }
+  }
+  async function sendContext(text, files) {  // from the context menu; throws on failure
+    if (ctxBusy) throw new Error('уже отправляется');  // never two posts for one action
+    ctxBusy = true;
+    try {
+      const r = await api.post('/api/send', P({ ...(files && files.length ? { text, files } : { text }), ...PAGE() }));
+      if (!r || !r.id) throw new Error((r && r.error) || 'нет ответа');
+    } finally { ctxBusy = false; }
+  }
+  let ctxBusy = false;
+
+  // ---------------------------------------------------------------- microphone (dictation by server.py)
+  // h = {status(text), text(phrase), end()}; returns stop().
+  const OWNER = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this tab's id for the server's microphone ownership
+  function startMic(h) {
+    let on = true, timer = null, vafter = 0;
+    async function tick() {
+      if (!on) return;
+      try {
+        const s = await api.get('/api/voice?after=' + vafter + '&owner=' + OWNER);
+        if (!on) return;
+        if (s.owner && s.owner !== OWNER) { on = false; (h.lost || h.end)(); return; }  // another tab took the microphone over
+        for (const p of s.phrases || []) { h.text(p.text); vafter = p.id; }
+        if (!s.on) { on = false; h.status('🎙 ' + (s.status || 'выключен')); h.end(); return; }
+        if (h.wait) h.wait(!!s.wait);
+        h.status(s.wait ? '🎙 слушаю дальше…' : '🎙 говорите · ' + (s.status || ''));
+      } catch (e) { h.status('нет связи с сервером: ' + errText(e)); }
+      if (on) timer = setTimeout(tick, 300);
+    }
+    h.status('🎙 включаю микрофон…');
+    api.post('/api/voice/start', { language: 'ru', owner: OWNER }).then((s) => {
+      if (!on) return;
+      vafter = s.next;
+      if (h.on) h.on();
+      tick();
+    }, (e) => {
+      if (!on) return;
+      on = false;
+      h.status('микрофон не включился: ' + errText(e));
+      h.end();
+    });
+    return (keepProcess) => {  // keepProcess: only stop polling (another consumer takes the microphone over)
+      if (!on) return;
+      on = false;
+      clearTimeout(timer);
+      if (!keepProcess) api.post('/api/voice/stop', { owner: OWNER }).catch(() => {});
+    };
+  }
+
+  // ---------------------------------------------------------------- always-listening voice mode («автозапись»)
+  // The same server-side recognition as the right-click mic (dictate.py via /api/voice). While the mode is ON and THIS tab is
+  // visible, every finished phrase (~1.2 s of silence) goes to Claude as «[голос] …». Hidden tab: the
+  // microphone is switched off; one tab listens at a time because only the focused one polls. A menu that is open holds it.
+  const REC_KEY = 'elitra-autorec';
+  let recStop = null, recHeld = 0, recFail = 0, recRetry = null, recNoteT = null;
+  const recWin = doc.defaultView || window;
+  const recWant = () => !stopped && state.connected && state.rec && !recHeld && doc.visibilityState === 'visible';  // a visible tab, focus inside a video iframe included
+  function recNote(text) { set({ recNote: text }); clearTimeout(recNoteT); recNoteT = setTimeout(() => set({ recNote: '' }), 6000); }
+  function recSync(force) {  // force: a focus / visibility event of this tab: it may take the microphone over; otherwise only a focused tab starts
+    clearTimeout(recRetry);
+    if (force && force.type) force = true; else force = force === true;
+    if (!recWant()) {
+      if (recStop) { const f = recStop; recStop = null; f(recHeld > 0); }
+      if (state.recLive) set({ recLive: false });
+      return;
+    }
+    if (recStop) return;
+    if (!force && !doc.hasFocus()) return;
+    let buf = [], flushT = null, got = false;
+    const t0 = Date.now();
+    const flush = () => { clearTimeout(flushT); flushT = null; const t = buf.join(' ').replace(/\s+/g, ' ').trim(); buf = []; if (t.length >= 2) send('[голос] ' + t); };
+    const arm = () => { clearTimeout(flushT); flushT = setTimeout(flush, 1200); };
+    const stopMic = startMic({
+      status: () => {},
+      on: () => { if (recStop === me) set({ recLive: true }); },
+      wait: (w) => { if (w) clearTimeout(flushT); else if (buf.length && !flushT) arm(); },  // the speaker is continuing: hold the phrase
+      text: (t) => { got = true; recFail = 0; buf.push(t); arm(); },
+      lost: () => {  // another tab owns the microphone now: this one goes quiet until it is focused or shown again
+        if (recStop !== me) return;
+        recStop = null; flush();
+        if (state.recLive) set({ recLive: false });
+      },
+      end: () => {  // the recognizer ended or did not start: retry with a growing pause, give up after a few tries
+        if (recStop !== me) return;
+        recStop = null; flush();
+        if (state.recLive) set({ recLive: false });
+        recFail = got || Date.now() - t0 > 10000 ? 0 : recFail + 1;
+        if (recFail >= 4) { recFail = 0; setAutoRec(false); recNote('микрофон не включился: автозапись выключена'); return; }
+        recRetry = setTimeout(recSync, Math.min(15000, 1000 * 2 ** recFail));
+      },
+    });
+    const me = (keep) => { flush(); stopMic(keep); };
+    recStop = me;
+  }
+  function setAutoRec(v) {
+    try { localStorage.setItem(REC_KEY, v ? '1' : '0'); } catch (_) { /* storage off */ }
+    recFail = 0;
+    set({ rec: !!v });
+    recSync(true);  // switched on here: this tab owns the microphone
+  }
+  const recHold = (v) => { recHeld = Math.max(0, recHeld + (v ? 1 : -1)); recSync(); };
+  const onStorage = (e) => { if (e.key === REC_KEY) { set({ rec: e.newValue === '1' }); recSync(); } };
+  doc.addEventListener('visibilitychange', recSync);
+  recWin.addEventListener('focus', recSync);
+  recWin.addEventListener('storage', onStorage);
+
+  // ---------------------------------------------------------------- agent chats
+  const patchAgent = (key, fn) => {
+    const cur = state.agents[key] || { lines: [], next: -1, local: [], seq: 0, error: '' };
+    set({ agents: { ...state.agents, [key]: { ...cur, ...fn(cur) } } });
+  };
+  function watchAgent(key) {  // polls GET /api/agent every 2 s until stop() is called
+    let off = false, timer = null;
+    const g = gen;
+    const loop = async () => {
+      if (off || stopped || g !== gen) return;
+      const cur = state.agents[key];
+      try {
+        const d = await api.get('/api/agent?key=' + encodeURIComponent(key) + '&after=' + (cur ? cur.next : -1) + pq());
+        if (g !== gen) return;
+        const seen = new Set(((cur && cur.lines) || []).map((l) => l.n));
+        const fresh = (d.lines || []).filter((l) => !seen.has(l.n));
+        patchAgent(key, (c) => {
+          const users = fresh.filter((l) => l.from === 'user').length;  // our message came back: it is no longer "passing"
+          let n = users;
+          const local = c.local.filter((x) => { if (n > 0 && !x.status.startsWith('✗')) { n--; return false; } return true; });
+          return {
+            name: d.name, model: d.model, task: d.task, percent: d.percent, note: d.note, updated_s: d.updated_s,
+            lines: fresh.length ? c.lines.concat(fresh) : c.lines, next: d.next != null ? d.next : c.next,
+            local, error: '',
+          };
+        });
+      } catch (e) { patchAgent(key, () => ({ error: errText(e) })); }
+      if (!off && !stopped) timer = setTimeout(loop, 2000);
+    };
+    loop();
+    return () => { off = true; clearTimeout(timer); };
+  }
+  async function agentSend(key, text, restore, atts) {
+    text = text.trim();
+    atts = atts || [];
+    if (!text && !atts.length) return;
+    atts.forEach((a) => hold(a.url));
+    const files = atts.map((a) => a.file);
+    const l = { key: 'al' + ++lid, kind: 'user', mine: true, lid, i: 1000000 + lid, ts: new Date().toISOString(), text,
+      status: '⏳ передаю агенту', color: '#d29922', images: atts.map((a) => a.url) };
+    patchAgent(key, (c) => ({ local: [...c.local, l], seq: c.seq + 1 }));
+    const mark = (patch) => patchAgent(key, (c) => ({ local: c.local.map((x) => (x.lid === l.lid ? { ...x, ...patch } : x)) }));
+    try {
+      const r = await api.post('/api/agent/send', P(files.length ? { key, text, files } : { key, text }));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'нет ответа');
+    } catch (e) {
+      mark({ status: '✗ не передано: ' + errText(e).slice(0, 80), color: '#f85149' });
+      if (restore) restore(text);
+    }
+  }
+
+  // ---------------------------------------------------------------- projects
+  function switchOrigin(id, quiet) {  // quiet: the bridge itself chose it (it already knows), no cb-connect
+    id = id || '';
+    const was = state.connected;
+    if (was && id === originId) return;
+    originId = id;
+    originCheck = false;
+    const o = state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default));
+    const label = o ? (o.default ? 'главная' : (o.folder || o.name || id)) : id;
+    saveOrigin(id, label);
+    setLast(id || 'main');
+    if (was) resetFeed({ origin: id }); else set({ origin: id });  // unshared: just remembered, the userscript shares the tab on cb-connect
+    if (!quiet) { try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: id || (o && o.id) || '', label }) })); } catch (_) { /* no CustomEvent */ } }  // main included
+  }
+  function applyShare() {  // data-cb-shared flipped
+    const on = isShared();
+    if (on === state.connected || stopped) return;
+    if (on) { resetFeed({ connected: true }); recSync(); return; }
+    gen++;
+    clearTimeout(pollTimer);
+    after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
+    toastTop = newestA = readNow = readPosted = -1;
+    set({ connected: false, feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1, listening: null, delivered: 0, net: '' });
+    if (ctx.setShown) ctx.setShown(false);  // the console (page or Picture-in-Picture window) closes
+    recSync();
+    refreshOrigins();
+  }
+  async function refreshOrigins() {  // the light fetch behind the ⋮ session list while not connected
+    try {
+      const d = await api.get('/api/origins');
+      if (stopped || !d || !d.origins) throw new Error((d && d.error) || 'нет ответа');
+      set(state.connected ? { origins: d.origins } : { origins: d.origins, net: '' });
+    } catch (e) { if (!stopped && !state.connected) set({ net: errText(e) }); }
+  }
+  function resetFeed(extra) {
+    gen++;
+    after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
+    clearTimeout(pollTimer);
+    set({
+      ...extra, feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
+      listening: null, delivered: 0, ui: { title: '', pinned: [], task: null, questions: [], thread: null, epics: [] },
+    });
+    poll();
+  }
+  function switchProject(id) {
+    if (id === projectId) return;
+    projectId = id;
+    try { localStorage.setItem('elitra-project', id); } catch (_) { /* storage off */ }
+    saveOrigin(''); originCheck = false;
+    originId = '';  // choosing a project leaves the chosen session
+    gen++;
+    after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
+    clearTimeout(pollTimer);
+    set({
+      proj: id, origin: '', feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
+      listening: null, delivered: 0, ui: { title: '', pinned: [], task: null, questions: [], thread: null, epics: [] },
+    });
+    poll();
+  }
+  const pickFolder = async () => { const r = await api.post('/api/projects/pick', {}); return r && r.path ? r.path : null; };
+  async function addProject(path, name) {
+    const r = await api.post('/api/projects/add', name ? { path, name } : { path });
+    if (!r || !r.ok || !r.project) throw new Error((r && r.error) || 'нет ответа');
+    set({ projects: state.projects.some((p) => p.id === r.project.id) ? state.projects : [...state.projects, { ...r.project, has_session: false, listening: false }] });
+    switchProject(r.project.id);
+    return r;
+  }
+  async function removeProject(id) {
+    await api.post('/api/projects/remove', { id });
+    if (id === projectId) switchProject('elitra');
+    set({ projects: state.projects.filter((p) => p.id !== id) });
+  }
+
+  // ---------------------------------------------------------------- toasts + read marker (shared across tabs by the server)
+  const isOpen = () => (ctx.isShown ? ctx.isShown() !== false : true);
+  const canSee = () => isOpen() && doc.visibilityState === 'visible' && (ctx.poppedOut || !doc.hasFocus || doc.hasFocus());  // the user is looking at the open console
+  function markRead(upto) {
+    readNow = Math.max(readNow, upto);
+    if (state.toasts.some((t) => t.i <= readNow)) set({ toasts: state.toasts.filter((t) => t.i > readNow) });
+    if (upto > readPosted && sessionId) {
+      const was = readPosted;
+      readPosted = upto;
+      Promise.resolve().then(() => api.post('/api/read', P({ session: sessionId, upto }))).then((r) => { if (!r || r.error) readPosted = was; }, () => { readPosted = was; });
+    }
+  }
+  function syncRead() {
+    if (stopped || !canSee() || newestA <= readPosted) return;
+    clearTimeout(readTimer);
+    readTimer = setTimeout(() => { if (!stopped && canSee()) markRead(newestA); }, 300);
+  }
+  const dismissToast = (i) => markRead(i);
+  const expireToast = (i) => set({ toasts: state.toasts.filter((t) => t.i !== i) });  // timed out: gone, but still unread
+  function openToast() {
+    markRead(newestA);
+    if (ctx.setShown) { ctx.setShown(true); set({ shownAt: Date.now() }); }
+    set({ bump: state.bump + 1 });
+  }
+  const onConnectResult = (e) => {  // the userscript answers cb-connect
+    try {
+      const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
+      if (d && d.ok === false) flash('не удалось подключить вкладку к сессии');
+    } catch (_) { /* bad detail */ }
+  };
+  const shareObs = new MutationObserver(applyShare);
+  shareObs.observe(shareRoot, { attributes: true, attributeFilter: ['data-cb-shared'] });
+  recWin.addEventListener('cb-connect-result', onConnectResult);
+  doc.addEventListener('visibilitychange', syncRead);
+  recWin.addEventListener('focus', syncRead);
+
+  // ---------------------------------------------------------------- start / stop
+  loadStyle(); if (state.connected) poll();  // not chained: a slow or hung /api/style must not hold back the first poll
+  recSync();
+  function stop() {
+    stopped = true;
+    if (recStop) { const f = recStop; recStop = null; f(false); }
+    clearTimeout(recRetry); clearTimeout(recNoteT);
+    doc.removeEventListener('visibilitychange', recSync); recWin.removeEventListener('focus', recSync); recWin.removeEventListener('storage', onStorage);
+    shareObs.disconnect(); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
+    clearTimeout(pollTimer); clearTimeout(readyTimer); clearTimeout(noteTimer);
+    if (sheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+    urls.forEach((u) => URL.revokeObjectURL(u));
+    urls.clear();
+    listeners.clear();
+  }
+  return {
+    subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
+    send, upload, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, pickFolder, addProject, removeProject,
+    draftKey: DRAFT_KEY,
+  };
+}

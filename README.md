@@ -1,13 +1,50 @@
-# BrowserUI-Elitra
+# Browser Elitra
 
-Claude Code прямо в браузере: живая консоль сессии и React-компоненты на страницах сайта (сейчас — github.com).
+Claude Code прямо в браузере, одной системой: **консоль сессии и React-компоненты на страницах сайтов** (Elitra) +
+**мост к вкладкам Chrome** (Claude видит и ведёт вкладки, которыми ты поделился). Раньше это были два проекта
+(`browser_bridge` и `BrowserUI-Elitra`), теперь это одно целое в этой папке.
 
+## Запуск
+Один процесс: `python -u server.py` (в Проводнике: сервис «console», кнопка ▶) поднимает
+- `127.0.0.1:8790` — консоль Elitra (`/api/...`, веб-страница консоли);
+- `127.0.0.1:8766` — API моста (потоком в том же процессе; порт тот же, что у userscript).
+Порты: `ELITRA_PORT`, `ELITRA_BRIDGE_PORT`; `ELITRA_NO_BRIDGE=1` — без моста; `ELITRA_NO_WATCH=1` — без сборки на лету.
+Если сервер лежит, CLI моста и MCP сами запускают этот `server.py`.
+
+## Что где
+- `server.py` — сервер (консоль, сообщения в сессию, сборка, хостинг моста). `build.py` — сборка `browser/` + `ui/` в страничный скрипт `elitra-console`.
+- `ui/`, `browser/`, `web/`, `sites/`, `desk/`, `extension/` — интерфейс консоли (см. README в `desk/`, `extension/`).
+- `bridge/elitra_bridge.py` — код моста и CLI (`python -I bridge/elitra_bridge.py tabs|snapshot|watch ...`);
+  `bridge/browser-elitra.user.js` — Tampermonkey-скрипт «Browser Elitra»; `bridge/page_scripts/` — примеры страничных скриптов;
+  `bridge/tests/` — тесты. Подробно: [docs/BRIDGE.md](docs/BRIDGE.md), протокол консоли: [PROTOCOL.md](PROTOCOL.md).
+- `mcp/browser_elitra_mcp.py` + `mcp/elitra_link.py` — MCP-сервер `browser-elitra` (инструменты браузера + связь с консолью, канал `claude/channel`).
+- `data/` (не в git) — страничные скрипты, привязанные папки, логи, `cv/`. `.venv/` — Python с пакетом `mcp` (`requirements.txt`).
+- `inbox_watch.py` — Monitor в сессии Claude: сообщения из консоли и события вкладок.
+
+## MCP
+`claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py`
+Сессию с push-сообщениями из консоли запускать с `--dangerously-load-development-channels server:browser-elitra`.
+Фраза «используй browser elitra» → инструмент `connect_browser`.
+
+## Userscript
+Открыть http://127.0.0.1:8766/browser-elitra.user.js → Install (обновление с прежнего «Claude browser bridge»: см. docs/BRIDGE.md, «Install / update»).
+Страничный скрипт консоли приходит в браузер через мост (`build.py --deploy`); страница общается с сервером через `panel.fetch` (GitHub CSP не пускает её к localhost).
+
+## Скриншоты вкладок
+MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screenshot --tab <id>`: PNG расшаренной вкладки,
+также фоновой (держать её на экране не надо) → `uploads/shots/<tab>-<дата-время>.png`. Снимает расширение `extension/`
+(1.1.0+): видимую вкладку через `captureVisibleTab`, фоновую через `chrome.debugger` + крошечный screencast. Свёрнутое
+окно — не гарантированно. Подробно: docs/BRIDGE.md, «Screenshots».
+
+## Тесты
+`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+
+## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),
   следит за исходниками и пересобирает (`build.py --deploy`). Запуск: `python server.py [--session ID]`.
 - `components/*.jsx` — React-компоненты (export default). Сохранил файл → сборка → скрипт в мосту → страница
   перезагружается сама (черновик в поле ввода сохраняется). Ошибка сборки видна в заголовке окна консоли.
-- `web/console.js` — окно консоли; `browser/github-mount.js` — куда всё ставится на GitHub; `browser/entry.jsx` —
+- `web/console.js` — окно консоли; `browser/mount.js` — куда всё ставится (дашборд GitHub или кнопка «Claude» сбоку на других сайтах); `browser/entry.jsx` —
   корень React (компоненты в shadow DOM, у каждого свой ErrorBoundary).
 - `inbox_watch.py` — запускается в сессии Claude под Monitor: каждая строка — сообщение из окна.
-- Связь со страницей — через `panel.fetch` браузерного моста (D:\browser_bridge, userscript 2.14+): GitHub CSP не
-  пускает страницу к localhost.
+- Связь со страницей — через `panel.fetch` userscript Browser Elitra (мост, userscript 2.14+).

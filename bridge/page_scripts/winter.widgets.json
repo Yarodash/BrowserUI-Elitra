@@ -1,0 +1,7 @@
+[
+ {"type": "run"},
+ {"type": "auto"},
+ {"type": "slider", "value": "volume", "label": "🔊", "min": 0, "max": 100, "step": 1, "default": 60, "width": 70,
+  "unit": "%", "tooltip": "Громкость ветра", "when": "running"},
+ {"type": "text", "text": "💨 {wind} {sound}", "tooltip": "Сила ветра сейчас", "when": "running"}
+]

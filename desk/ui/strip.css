@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d1117;color:#e6edf3;font:13px "Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
+#tabs{display:flex;align-items:flex-end;height:36px;padding:4px 6px 0;gap:2px;background:#010409}
+#tablist{display:flex;gap:2px;min-width:0;flex:0 1 auto;overflow:hidden}
+.tab{display:flex;align-items:center;gap:6px;height:32px;min-width:60px;max-width:220px;flex:0 1 200px;padding:0 6px 0 10px;border-radius:8px 8px 0 0;background:#161b22;color:#8b949e;cursor:default;overflow:hidden}
+.tab.active{background:#0d1117;color:#e6edf3}
+.tab:hover:not(.active){background:#1c2128}
+.tab img{width:16px;height:16px;flex:none;border-radius:3px}
+.tab .ph{width:16px;height:16px;flex:none;border-radius:50%;background:#30363d}
+.tab.loading .ph{border:2px solid #388bfd;border-top-color:transparent;background:none;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.tab .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab .x{flex:none;border:0;background:none;color:inherit;border-radius:4px;width:20px;height:20px;padding:0;font-size:12px;cursor:pointer}
+.tab .x:hover{background:#30363d;color:#fff}
+#newtab{margin:0 0 4px 4px;height:26px;flex:none}
+#bar{display:flex;gap:6px;align-items:center;height:40px;padding:0 8px;background:#0d1117;border-bottom:1px solid #21262d}
+button{font:inherit;color:#e6edf3;background:#21262d;border:1px solid #30363d;border-radius:6px;padding:0 10px;height:28px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#30363d}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:#1f6feb;border-color:#388bfd}
+#addr{flex:1;min-width:80px;height:28px;border-radius:14px;border:1px solid #30363d;background:#010409;color:#e6edf3;padding:0 14px;font:inherit;user-select:text;outline:none}
+#addr:focus{border-color:#388bfd}

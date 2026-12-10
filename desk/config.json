@@ -1,0 +1,9 @@
+{
+  "consoleUrl": "http://127.0.0.1:8790/",
+  "apiOrigin": "http://127.0.0.1:8790",
+  "pageScripts": [
+    "D:\\BrowserUI-Elitra\\browser\\page-script.js"
+  ],
+  "startPage": "https://github.com/",
+  "consoleWidth": 420
+}

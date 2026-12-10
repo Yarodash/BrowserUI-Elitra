@@ -5,71 +5,152 @@ GET /api/console?after=N[&tail=K] -> {"session", "next", "items": [{"i", "kind",
 Run: python server.py [--session ID]   (without --session: the newest transcript of any project)
 GET /health               -> ok
 GET /                     -> a standalone page with the same console
-POST /api/send {"text"}   -> {"id"}   a message for the Claude session (inbox; also appended to inbox.jsonl)
+POST /api/send {"text", "files"?: [names]} -> {"id"}   a message (files: uploads/ names, added as "[фото: path]" lines) for the Claude session (inbox; also appended to inbox.jsonl)
 GET /api/inbox?after=N    -> {"items": [{"id", "ts", "text"}]}   for inbox_watch.py (marks them delivered)
-Watches components/*.jsx, web/console.js, browser/entry.jsx and browser/github-mount.js: a change runs
-`build.py --deploy` (esbuild + save into the browser bridge); /api/console reports "build" (open pages reload when
+Watches ui/*.jsx, browser/entry.jsx, browser/store.js and browser/mount.js: a change runs
+`build.py --deploy` (esbuild + save into the bridge, which this process hosts); /api/console reports "build" (open pages reload when
 it changes) and "build_error".
-POST /api/voice/start {language}, /api/voice/stop; GET /api/voice?after=N -> {on, status, wait, next, phrases}:
+POST /api/voice/start {language, owner?}, /api/voice/stop {owner?}; GET /api/voice?after=N&owner=ID -> {on, status, wait, next, owner, phrases}:
   the right-click menu's microphone (D:/claude_voice_record/dictate.py, only while a page polls).
+"read" in /api/console: newest item index the user has read (POST /api/read {session, upto}; persisted in read.json); other tabs
+  use it to drop toasts.
 "tasks" in /api/console: the session's running background commands and monitors; POST /api/task {id, action:
   stop|restart} asks Claude (inbox) to do it.
-GET /api/style -> {"hash", "css"} of web/console.css (looks: applied live, no reload).
-Link shelf (shelf.json): {"pinned": [{href, label}], "task": {"title", "links": [{href, label}]}}; /api/console
-reports it as "shelf"; POST /api/pin {href, label} and /api/unpin {href} change "pinned" (Claude edits "task").
+GET /api/style?host= -> {"hash", "css", "draft"}: the base CSS (the `const CSS = /* css */ ` block of ui/App.jsx,
+  else web/console.css) + sites/<host>.css and its draft (looks: applied live, no reload).
+UI state (ui.json, made from shelf.json on first start): {"title", "pinned": [{href, label}], "task": {"title",
+"links": [...]}, "questions": [{id, text, options}], "thread": {"topic", "people": [{name, about}]}}; /api/console
+reports it as "ui" (items also carry "ts"); POST /api/pin {href, label} and /api/unpin {href} change "pinned" and
+return the ui (Claude edits the rest). POST /api/answer {id, option}: removes that question and puts
+"Ответ на вопрос «…»: option" into the inbox -> {ok, id}; 400 for an unknown id.
+GET /api/project -> {root, status, error, panel, files}: Explorer Panels status of this folder (`explorer-panel
+  status`, cached 3 s), its .explorer_components/panel.json and the top-level files with a git code (M, ??, A, D).
+POST /api/project/do {do} -> {ok, output}: an action from panel.json "actions" or start|stop|restart|logs.
+POST /api/upload {name, type, data(base64)} -> {ok, file, path}: png/jpeg/webp/gif, magic bytes checked, <=10 MB
+  (413), saved in uploads/; GET /api/upload?file=<name> -> {type, data(base64)}  (both need the trust header).
+GET /api/agent?key=K&after=N -> {key, name, model, task, percent, note, updated_s, lines: [{n, ts, from, ...}], next}:
+  the chat of agents/K.json (agents/K.chat.jsonl: user / agent / progress lines); POST /api/agent/send {key, text,
+  files?} -> {ok, id}: logs the user line and forwards it through the inbox. Tasks of kind "agent" carry "key".
+GET /api/console?...&ia=N also returns "inbox": [{id, ts (ISO UTC, like transcript timestamps), text}] with id > N
+  (the user's own messages, which are not in the transcript) and "inbox_next" (newest id, or N). ia=-1 (first poll):
+  only messages not older than the oldest returned feed item (the last 50 if there are none), at most 200.
+Projects (projects.json, gitignored; seeded with "elitra" = the --session one): every project has its own Claude session,
+  inbox (inbox.jsonl / inbox-<id>.jsonl), ui file (ui.json / ui-<id>.json), tasks; the param `project` (query, or body
+  of a POST; default "elitra"; unknown -> 404) selects it in /api/console, /api/send, /api/answer, /api/inbox,
+  /api/agent*, /api/pin|unpin, /api/task. /api/console also has "project" and "projects": [{id, name, path,
+  has_session, listening}]; ui has "epics": [{id, title, status: active|done, agents: [keys]}]. Agent files
+  agents/K.json may carry "project" (default elitra) and "epic"; tasks of kind agent carry "epic".
+GET /api/projects -> {projects}; POST /api/projects/add {path, name?, dry_run?} -> {ok, project, existing?}: registers a
+  folder and opens Claude Code there in a new terminal (wt.exe, else cmd start) with the Elitra protocol prompt; a
+  thread then finds the new transcript and stores the session uuid; POST /api/projects/pick -> {path|null}: native
+  folder dialog; POST /api/projects/remove {id} (not elitra). inbox_watch.py [after] [--project id].
+Env: ELITRA_PORT (default 8790), ELITRA_NO_WATCH=1 (no build watcher), ELITRA_BRIDGE_PORT (the hosted bridge, default 8766),
+  ELITRA_NO_BRIDGE=1 (do not host it).
+The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
+Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): GET /api/origins -> {origins: [{id, cwd, folder,
+  name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel, pid, version}]}, live first;
+  `origin=<session id>` (query or body) instead of `project` on /api/console, /api/send, /api/inbox, ... (404 if unknown);
+  /api/console also returns "origin" and "origins". POST /api/origins/hello|bye, GET /api/origins/next?session=&wait=: the MCP side.
 POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send it to 127.0.0.1 without a CORS
 preflight, which this server never answers, so no other site can post into the Claude session.
 
 Listens on 127.0.0.1 only and answers only to Host 127.0.0.1/localhost (no DNS rebinding). No CORS headers:
-other web pages cannot read it; the browser-bridge userscript reads it through GM_xmlhttpRequest.
+other web pages cannot read it; the Browser Elitra userscript reads it through GM_xmlhttpRequest.
 """
 import argparse
+import base64
+import secrets
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-PORT = 8790
+PORT = int(os.environ.get("ELITRA_PORT", "8790"))
 ROOT = Path(__file__).resolve().parent
 PROJECTS = Path.home() / ".claude" / "projects"
 MAX_TEXT = 4000
 REMINDER = re.compile(r"<(system-reminder|task-notification|local-command-[a-z]+|command-[a-z]+)>.*?</\1>", re.S)
 
 
-SESSION = None
-INBOX = []           # [{"id", "ts", "text"}]
+SESSION = None       # --session argument (the Claude session of the "elitra" project)
 INBOX_LOCK = threading.Lock()
-STATE = {"delivered": 0, "watcher_seen": 0.0}
 MAX_MESSAGE = 8000
 BUILD = {"error": None}
-SHELF = ROOT / "shelf.json"
-SHELF_LOCK = threading.Lock()
+UPLOADS = ROOT / "uploads"
+MAX_UPLOAD = 10 * 1024 * 1024
+IMAGE_SIGS = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"RIFF", "webp"), (b"GIF87a", "gif"), (b"GIF89a", "gif"))
+UPLOAD_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\.(png|jpg|webp|gif)$")
 
 
-def read_shelf():
+def upload_ok(name):
+    return bool(UPLOAD_NAME.match(name)) and (UPLOADS / name).is_file()
+
+
+UI_LOCK = threading.Lock()
+CNW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+
+def migrate_ui():
+    UI = ROOT / "ui.json"
+    if not UI.exists() and (ROOT / "shelf.json").exists():
+        shutil.copyfile(ROOT / "shelf.json", UI)
+
+
+def raw_ui(p):
     try:
-        d = json.loads(SHELF.read_text(encoding="utf-8"))
+        d = json.loads(p.ui_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    questions = [q for q in d.get("questions") or [] if isinstance(q, dict) and q.get("text")]
-    return {"pinned": d.get("pinned") or [], "task": d.get("task") or None, "feed": d.get("feed", True) is not False,
-            "questions": questions}
+    return d if isinstance(d, dict) else {}
 
 
-def change_pinned(fn):
-    with SHELF_LOCK:
-        d = read_shelf()
-        d["pinned"] = fn(d["pinned"])
-        SHELF.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-        return d
-WATCHED = ("components/*.jsx", "web/console.js", "web/ctxmenu.js", "browser/entry.jsx", "browser/github-mount.js")
+def read_ui(p):
+    d = raw_ui(p)
+    s = lambda v, n=500: v.strip()[:n] if isinstance(v, str) else ""
+    pinned = [p for p in d.get("pinned") or [] if isinstance(p, dict) and isinstance(p.get("href"), str)]
+    task = d.get("task") if isinstance(d.get("task"), dict) else None
+    questions = []
+    for q in d.get("questions") or []:
+        if isinstance(q, dict) and q.get("id") is not None and s(q.get("text")):
+            opts = [s(o, 200) for o in q.get("options") or [] if isinstance(o, str) and o.strip()]
+            questions.append({"id": q["id"], "text": s(q["text"], 1000), "options": opts})
+    thread = d.get("thread")
+    if isinstance(thread, dict) and (s(thread.get("topic")) or thread.get("people")):
+        people = [{"name": s(p.get("name"), 100), "about": s(p.get("about"), 300)}
+                  for p in thread.get("people") or [] if isinstance(p, dict) and s(p.get("name"), 100)]
+        thread = {"topic": s(thread.get("topic")), "people": people}
+    else:
+        thread = None
+    epics = []
+    for e in d.get("epics") or []:
+        if isinstance(e, dict) and s(e.get("title"), 200):
+            epics.append({"id": s(str(e.get("id", "")), 60) or s(e.get("title"), 60), "title": s(e.get("title"), 200),
+                          "status": "done" if e.get("status") == "done" else "active",
+                          "agents": [k for k in e.get("agents") or [] if isinstance(k, str) and AGENT_KEY.match(k)]})
+    default_title = "/cc/ — Claude Code" if p.id == "elitra" else p.name
+    return {"title": s(d.get("title"), 200) or default_title, "pinned": pinned, "task": task,
+            "questions": questions, "thread": thread, "epics": epics}
+
+
+def change_ui(p, fn):
+    """fn(raw dict) edits it in place; the other keys of the project's ui file stay as they are."""
+    with UI_LOCK:
+        d = raw_ui(p)
+        fn(d)
+        p.ui_file.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    return read_ui(p)
+
+
+WATCHED = ("ui/*.jsx", "browser/entry.jsx", "browser/store.js", "browser/mount.js")
 
 
 SITES = ROOT / "sites"
@@ -81,12 +162,26 @@ def site_files(host):
 
 
 def style(host=""):
-    """web/console.css + the site's own sites/<host>.css and its draft, with a short hash: open pages swap their
+    """the base CSS (ui/App.jsx, else web/console.css) + the site's own sites/<host>.css and its draft, with a short hash: open pages swap their
     stylesheet when the hash changes (no reload). Also says whether a draft is waiting to be saved."""
     parts, draft = [], False
+    base = None
     try:
-        parts.append((ROOT / "web" / "console.css").read_text(encoding="utf-8"))
+        m = re.search(r"const CSS = /\* css \*/ `([\s\S]*?)`;", (ROOT / "ui" / "App.jsx").read_text(encoding="utf-8"))
+        base = m.group(1) if m else None
     except OSError:
+        pass
+    if base is None:
+        try:
+            base = (ROOT / "web" / "console.css").read_text(encoding="utf-8")
+        except OSError:
+            base = ""
+    parts.append(base)
+    try:  # a theme on top of the base look: ui.json "theme" -> ui/themes/<theme>.css (live, like the base CSS)
+        theme = json.loads((ROOT / "ui.json").read_text(encoding="utf-8")).get("theme") or ""
+        if re.fullmatch(r"[a-z0-9-]{1,40}", theme):
+            parts.append(f"/* theme {theme} */\n" + (ROOT / "ui" / "themes" / f"{theme}.css").read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):
         pass
     if HOST.match(host or ""):
         for f in site_files(host):
@@ -134,6 +229,15 @@ def watch_and_build():
             continue
         if now == last:
             continue
+        quiet = time.time()  # an agent saves a file several times in a row: build once, after 4 s without changes
+        while time.time() - quiet < 4:  # (each build reloads every open page)
+            time.sleep(0.5)
+            try:
+                again = stamp()
+            except OSError:
+                continue
+            if again != now:
+                now, quiet = again, time.time()
         last = now
         r = subprocess.run([sys.executable, "-I", str(ROOT / "build.py"), "--deploy"], cwd=ROOT,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -141,10 +245,12 @@ def watch_and_build():
         print(time.strftime("%H:%M:%S"), (r.stdout or r.stderr).strip(), flush=True)
 
 
-def newest_transcript():
-    if SESSION:
-        files = list(PROJECTS.glob(f"*/{SESSION}*.jsonl"))
+def newest_transcript(p):
+    if p.session:
+        files = list(PROJECTS.glob(f"*/{p.session}*.jsonl"))
         return files[0] if files else None
+    if p.id != "elitra":
+        return None  # its Claude session has not been found yet
     files = list(PROJECTS.glob("*/*.jsonl"))
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
@@ -171,32 +277,99 @@ def result_text(block):
     return clip(head + (f"\n… (+{len(lines) - 6} строк)" if len(lines) > 6 else ""), 1200)
 
 
-def render(path):
-    items = []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
+# The feed of a transcript, read incrementally: a transcript only grows (Claude Code appends JSON lines), so each
+# poll parses just the bytes added since the last one instead of the whole file (a long session is tens of MB).
+# A file that got shorter (rewritten) is read again from the start. Callers must not change the returned items.
+RENDER_CACHE = {}  # path -> {"pos": bytes read, "rest": an unfinished last line, "items": [...]}
+RENDER_LOCK = threading.Lock()
+
+
+def render_line(line, items):
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return
+    if d.get("type") not in ("user", "assistant") or d.get("isMeta"):
+        return
+    content = (d.get("message") or {}).get("content")
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    for b in content or []:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("type")
+        if t == "text":
+            if d["type"] == "user" and "<teammate-message" in b.get("text", ""):
+                continue  # agents' reports to Claude: not the user's posts (agents have their own tabs)
+            text = REMINDER.sub("", b.get("text", "")).strip()
+            if text:
+                items.append({"kind": d["type"], "text": clip(text), "ts": d.get("timestamp"), "i": len(items)})
+        elif t == "tool_use":
+            items.append({"kind": "tool", "text": tool_summary(b), "ts": d.get("timestamp"), "i": len(items)})
+        elif t == "tool_result":
+            items.append({"kind": "result", "text": result_text(b), "error": bool(b.get("is_error")),
+                          "ts": d.get("timestamp"), "i": len(items)})
+
+
+READ_FILE = ROOT / "read.json"
+READ_LOCK = threading.Lock()
+try:
+    READ = json.loads(READ_FILE.read_text(encoding="utf-8"))
+    if not isinstance(READ, dict):
+        READ = {}
+except (OSError, ValueError):
+    READ = {}
+
+
+def read_key(p):
+    return p.d.get("origin") or p.id
+
+
+def read_get(p, session):
+    """The newest item index the user has read in this session (-1 = none / another session)."""
+    with READ_LOCK:
+        r = READ.get(read_key(p))
+    return r["upto"] if r and session and r.get("session") == session else -1
+
+
+def read_mark(p, session, upto):
+    if not session:
+        return -1
+    with READ_LOCK:
+        r = READ.get(read_key(p))
+        if not r or r.get("session") != session or upto > r.get("upto", -1):
+            READ[read_key(p)] = r = {"session": session, "upto": upto}
             try:
-                d = json.loads(line)
-            except ValueError:
-                continue
-            if d.get("type") not in ("user", "assistant") or d.get("isMeta"):
-                continue
-            content = (d.get("message") or {}).get("content")
-            if isinstance(content, str):
-                content = [{"type": "text", "text": content}]
-            for b in content or []:
-                t = b.get("type")
-                if t == "text":
-                    text = REMINDER.sub("", b.get("text", "")).strip()
-                    if text:
-                        items.append({"kind": d["type"], "text": clip(text)})
-                elif t == "tool_use":
-                    items.append({"kind": "tool", "text": tool_summary(b)})
-                elif t == "tool_result":
-                    items.append({"kind": "result", "text": result_text(b), "error": bool(b.get("is_error"))})
-    for i, it in enumerate(items):
-        it["i"] = i
-    return items
+                READ_FILE.write_text(json.dumps(READ, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
+        return r["upto"]
+
+
+def render(path):
+    key = str(path)
+    with RENDER_LOCK:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return []
+        c = RENDER_CACHE.get(key)
+        if c is None or size < c["pos"]:
+            c = {"pos": 0, "rest": b"", "items": []}
+            RENDER_CACHE[key] = c
+            while len(RENDER_CACHE) > 16:  # the oldest cached transcript goes first
+                RENDER_CACHE.pop(next(iter(RENDER_CACHE)))
+        if size > c["pos"]:
+            with open(path, "rb") as f:
+                f.seek(c["pos"])
+                chunk = f.read(size - c["pos"])
+            c["pos"] += len(chunk)
+            lines = (c["rest"] + chunk).split(b"\n")
+            c["rest"] = lines.pop()  # no newline yet: Claude Code is still writing it
+            for raw in lines:
+                if raw.strip():
+                    render_line(raw.decode("utf-8", "replace"), c["items"])
+        return c["items"]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -224,65 +397,216 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            data = json.loads(self.rfile.read(min(n, 64 * 1024)).decode("utf-8"))
+            limit = 15 * 1024 * 1024 if urlparse(self.path).path == "/api/upload" else 64 * 1024
+            if n > limit:
+                return self.send_json({"error": "слишком большой запрос"}, 413)
+            data = json.loads(self.rfile.read(n).decode("utf-8"))
             if not isinstance(data, dict):
                 raise ValueError
         except ValueError:
             return self.send_json({"error": "bad json"}, 400)
+        if path.startswith("/api/projects/"):
+            return self.projects_post(path, data)
+        if path.startswith("/api/origins/"):
+            return self.origins_post(path, data)
+        qs = parse_qs(urlparse(self.path).query)
+        p = resolve_proj(str(data.get("project") or qs.get("project", ["elitra"])[0]), str(data.get("origin") or (qs.get("origin") or [""])[0]))
+        if p is None:
+            return self.send_json({"error": "нет такого проекта или origin"}, 404)
         if path in ("/api/pin", "/api/unpin"):
             href = str(data.get("href") or "")
             if not re.match(r"^https?://", href) or len(href) > 2000:
                 return self.send_json({"error": "bad href"}, 400)
             if path == "/api/pin":
                 label = str(data.get("label") or "")[:120]
-                return self.send_json(change_pinned(
-                    lambda p: p if any(x.get("href") == href for x in p) else p + [{"href": href, "label": label}]))
-            return self.send_json(change_pinned(lambda p: [x for x in p if x.get("href") != href]))
+                def add(d):
+                    p = [x for x in d.get("pinned") or [] if isinstance(x, dict)]
+                    d["pinned"] = p if any(x.get("href") == href for x in p) else p + [{"href": href, "label": label}]
+                return self.send_json(change_ui(p, add))
+            return self.send_json(change_ui(p, lambda d: d.update(
+                pinned=[x for x in d.get("pinned") or [] if isinstance(x, dict) and x.get("href") != href])))
+        if path == "/api/answer":
+            option = data.get("option")
+            q = next((q for q in read_ui(p)["questions"] if q["id"] == data.get("id")), None)
+            if not q or not isinstance(option, str) or not option.strip() or len(option) > 200:
+                return self.send_json({"error": "нет такого вопроса"}, 400)
+            change_ui(p, lambda d: d.update(questions=[x for x in d.get("questions") or []
+                                                    if not (isinstance(x, dict) and x.get("id") == q["id"])]))
+            msg = inbox_add(p, f"Ответ на вопрос «{q['text']}»: {option.strip()}")
+            return self.send_json({"ok": True, "id": msg["id"]})
+        if path == "/api/project/do":
+            name = data.get("do")
+            panel = read_panel() or {}
+            actions = panel.get("actions") if isinstance(panel.get("actions"), dict) else {}
+            if not isinstance(name, str) or name not in (*actions, "start", "stop", "restart", "logs"):
+                return self.send_json({"error": "нет такого действия"}, 400)
+            cmd = ["explorer-panel", name] if name in ("start", "stop", "restart") else ["explorer-panel", "do", name]
+            try:
+                r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   timeout=30, creationflags=CNW)
+                return self.send_json({"ok": r.returncode == 0, "output": ((r.stdout or "") + (r.stderr or ""))[-2000:]})
+            except (OSError, subprocess.SubprocessError) as e:
+                return self.send_json({"ok": False, "output": str(e)[-2000:]})
         if path in ("/api/site/save", "/api/site/discard"):
             host = str(data.get("host") or "")
             if not HOST.match(host):
                 return self.send_json({"error": "bad host"}, 400)
             return self.send_json({"ok": site_save(host, path == "/api/site/save")})
+        if path == "/api/read":  # the user has seen the messages up to item `upto` (any tab, any site): other tabs stop toasting them
+            try:
+                upto = int(data.get("upto"))
+            except (TypeError, ValueError):
+                return self.send_json({"error": "bad upto"}, 400)
+            return self.send_json({"ok": True, "read": read_mark(p, str(data.get("session") or "")[:80], upto)})
         if path == "/api/voice/start":
             lang = data.get("language") if data.get("language") in ("ru", "uk", "en") else "ru"
-            return self.send_json(voice_start(lang))
+            return self.send_json(voice_start(lang, str(data.get("owner") or "")[:64]))
         if path == "/api/voice/stop":
-            return self.send_json(voice_stop())
+            return self.send_json(voice_stop(owner=str(data.get("owner") or "")[:64]))
         if path == "/api/task":
-            task = next((t for t in running_tasks() if t["id"] == data.get("id")), None)
+            task = next((t for t in running_tasks(p) if t["id"] == data.get("id") and t["kind"] != "agent"), None)
             if not task or data.get("action") not in ("stop", "restart"):
                 return self.send_json({"error": "нет такой работающей задачи"}, 400)
             what = "монитор" if task["kind"] == "monitor" else "фоновую команду"
             text = (f"⚙ [кнопка в консоли] Останови {what} {task['id']} ({task['title']})." if data["action"] == "stop" else
                     f"⚙ [кнопка в консоли] Перезапусти {what} {task['id']} ({task['title']}): TaskStop и та же команда заново.")
-            return self.send_json({"id": inbox_add(text)["id"]})
-        if path != "/api/send":
+            return self.send_json({"id": inbox_add(p, text)["id"]})
+        if path == "/api/upload":
+            try:
+                raw = base64.b64decode(str(data.get("data") or ""), validate=True)
+            except ValueError:
+                return self.send_json({"error": "bad base64"}, 400)
+            if len(raw) > MAX_UPLOAD:
+                return self.send_json({"error": "файл больше 10 МБ"}, 413)
+            ext = next((e for sig, e in IMAGE_SIGS if raw.startswith(sig)), None)
+            if ext == "webp" and raw[8:12] != b"WEBP":
+                ext = None
+            if not ext:
+                return self.send_json({"error": "только png, jpeg, webp, gif"}, 400)
+            UPLOADS.mkdir(exist_ok=True)
+            file = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}.{ext}"
+            (UPLOADS / file).write_bytes(raw)
+            return self.send_json({"ok": True, "file": file, "path": str(UPLOADS / file)})
+        if path not in ("/api/send", "/api/agent/send"):
             return self.send(404, "not found", "text/plain")
         text = str(data.get("text") or "").strip()
-        if not text or len(text) > MAX_MESSAGE:
+        if len(text) > MAX_MESSAGE or not (text or data.get("files")):
             return self.send_json({"error": "empty or too long"}, 400)
-        return self.send_json({"id": inbox_add(text)["id"]})
+        files = data.get("files") or []
+        if not isinstance(files, list) or len(files) > 20 or not all(isinstance(f, str) and upload_ok(f) for f in files):
+            return self.send_json({"error": "нет такого файла"}, 400)
+        text = "\n".join([text] + [f"[фото: {UPLOADS / f}]" for f in files])
+        if path == "/api/send":
+            page = str(data.get("page") or "")[:400]
+            page = page if page.startswith(("http://", "https://")) else ""
+            return self.send_json({"id": inbox_add(p, text, page, str(data.get("title") or "")[:120] if page else "")["id"]})
+        key = str(data.get("key") or "")
+        info = agent_info(key)
+        if not info or info["project"] != p.id:
+            return self.send_json({"error": "нет такого агента"}, 400)
+        agent_log(key, {"ts": time.time(), "from": "user", "text": text})
+        return self.send_json({"ok": True, "id": inbox_add(p, f"[агенту «{info['name']}» ({key})] {text}")["id"]})
+
+    def origins_post(self, path, data):
+        if not self.trusted():
+            return self.send(403, "forbidden", "text/plain")
+        sid = str(data.get("session_id") or "")
+        if not SID.match(sid):
+            return self.send_json({"error": "bad session_id"}, 400)
+        if path == "/api/origins/hello":
+            origin_hello(sid, data)
+            return self.send_json({"ok": True})
+        if path == "/api/origins/chat":
+            with ORIGIN_COND:
+                if sid not in ORIGINS:
+                    return self.send_json({"error": "origin not registered"}, 404)
+                ORIGINS[sid]["chat"] = bool(data.get("on"))
+            return self.send_json({"ok": True, "chat": bool(data.get("on"))})
+        if path == "/api/origins/bye":
+            origin_bye(sid)
+            return self.send_json({"ok": True})
+        return self.send(404, "not found", "text/plain")
+
+    def projects_post(self, path, data):
+        if path == "/api/projects/pick":
+            try:
+                return self.send_json({"path": pick_folder()})
+            except (OSError, subprocess.SubprocessError):
+                return self.send_json({"path": None})
+        if path == "/api/projects/add":
+            raw = str(data.get("path") or "").strip().strip('"')
+            if not raw or len(raw) > 500 or not os.path.isdir(raw):
+                return self.send_json({"error": "это не папка"}, 400)
+            folder = os.path.abspath(raw)
+            with REG_LOCK:
+                same = next((x for x in PROJS.values() if norm_path(x.path) == norm_path(folder)), None)
+                if same:
+                    return self.send_json({"ok": True, "existing": True, "project": same.d})
+                name = str(data.get("name") or "").strip()[:60] or os.path.basename(folder.rstrip("\\/")) or folder
+                base = slugify(os.path.basename(folder.rstrip("\\/")) or name)
+                pid, n = base, 2
+                while pid in PROJS:
+                    pid, n = f"{base}-{n}", n + 1
+                p = Proj({"id": pid, "name": name, "path": folder, "session": None, "added": iso_now()})
+                PROJS[pid] = p
+                reg_save()
+            if not data.get("dry_run"):
+                since = time.time() - 1
+                try:
+                    subprocess.Popen(launch_cmd(folder, name, launch_prompt(name, pid)), cwd=folder)
+                except OSError as e:
+                    return self.send_json({"ok": False, "error": f"не удалось запустить Claude: {e}", "project": p.d}, 500)
+                threading.Thread(target=watch_session, args=(p, since), daemon=True).start()
+            return self.send_json({"ok": True, "project": p.d})
+        if path == "/api/projects/remove":
+            pid = str(data.get("id") or "")
+            with REG_LOCK:
+                if pid == DEFAULT_PROJECT or pid not in PROJS:
+                    return self.send_json({"error": "нельзя убрать этот проект"}, 400)
+                del PROJS[pid]
+                reg_save()
+            return self.send_json({"ok": True})
+        return self.send(404, "not found", "text/plain")
 
     def do_GET(self):
         if not self.host_ok():
             return self.send(403, "forbidden", "text/plain")
         url = urlparse(self.path)
+        p = resolve_proj((parse_qs(url.query).get("project") or ["elitra"])[0], (parse_qs(url.query).get("origin") or [""])[0])
+        if p is None and url.path in ("/api/inbox", "/api/agent", "/api/console"):
+            return self.send_json({"error": "нет такого проекта или origin"}, 404)
+        if url.path == "/api/origins":
+            return self.send_json({"origins": origins_info()})
+        if url.path == "/api/origins/next":
+            if not self.trusted():
+                return self.send(403, "forbidden", "text/plain")
+            q = parse_qs(url.query)
+            try:
+                wait = min(60.0, max(0.0, float((q.get("wait") or ["0"])[0])))
+            except ValueError:
+                wait = 0.0
+            return self.send_json({"items": origin_next((q.get("session") or [""])[0], wait)})
+        if url.path == "/api/projects":
+            return self.send_json({"projects": projects_info()})
         if url.path == "/api/inbox":
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
             after = int((parse_qs(url.query).get("after") or ["0"])[0])
             with INBOX_LOCK:
-                items = [m for m in INBOX if m["id"] > after]
-                STATE["watcher_seen"] = time.time()
+                items = [m for m in p.inbox if m["id"] > after]
+                p.state["watcher_seen"] = time.time()
                 if items:
-                    STATE["delivered"] = max(STATE["delivered"], items[-1]["id"])
+                    p.state["delivered"] = max(p.state["delivered"], items[-1]["id"])
             return self.send_json({"items": items})
         if url.path == "/api/voice":
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
-            after = int((parse_qs(url.query).get("after") or ["0"])[0])
+            q = parse_qs(url.query)
+            after = int((q.get("after") or ["0"])[0])
+            owner = (q.get("owner") or [""])[0][:64]
             with VOICE_LOCK:
-                VOICE["seen"] = time.time()
+                if not (owner and VOICE["owner"] and owner != VOICE["owner"]):
+                    VOICE["seen"] = time.time()  # a tab that is not the owner does not keep the microphone alive
                 return self.send_json(voice_state(after))
         if url.path == "/health":
             return self.send(200, "ok", "text/plain")
@@ -293,20 +617,57 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"hash": h, "css": css, "draft": draft})
         if url.path == "/ui.js":
             return self.send(200, (ROOT / "browser" / "dist" / "ui.js").read_bytes(), "text/javascript; charset=utf-8")
-        if url.path == "/console.js":
-            return self.send(200, (ROOT / "web" / "console.js").read_bytes(), "text/javascript; charset=utf-8")
+        if url.path == "/api/agent":
+            if not self.trusted():
+                return self.send(403, "forbidden", "text/plain")
+            q = parse_qs(url.query)
+            key = (q.get("key") or [""])[0]
+            try:
+                after = int((q.get("after") or ["-1"])[0])
+            except ValueError:
+                after = -1
+            info = agent_info(key)
+            if not info or info["project"] != p.id:
+                return self.send_json({"error": "нет такого агента"}, 404)
+            agent_track(key)
+            lines, total = agent_lines(key, after)
+            return self.send_json(dict(info, key=key, lines=lines, next=total))
+        if url.path == "/api/upload":
+            if not self.trusted():
+                return self.send(403, "forbidden", "text/plain")
+            name = (parse_qs(url.query).get("file") or [""])[0]
+            if not upload_ok(name):
+                return self.send_json({"error": "нет такого файла"}, 404)
+            mime = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}[name.rsplit(".", 1)[1]]
+            return self.send_json({"type": mime, "data": base64.b64encode((UPLOADS / name).read_bytes()).decode()})
+        if url.path == "/api/project":
+            return self.send_json(project_info())
         if url.path == "/api/console":
             q = parse_qs(url.query)
             after = int((q.get("after") or ["-1"])[0])
             tail = int((q.get("tail") or ["0"])[0])
-            path = newest_transcript()
+            path = newest_transcript(p)
             items = render(path) if path else []
+            shown = [it for it in items if it["i"] > after and (q.get("full") or it["kind"] in ("user", "assistant"))
+                     ][-tail if tail > 0 else 0:]
+            try:
+                ia = int((q.get("ia") or ["-1"])[0])
+            except ValueError:
+                ia = -1
+            with INBOX_LOCK:
+                inbox = [m for m in p.inbox if m["id"] > ia]
+                inbox_next = max(ia, p.inbox[-1]["id"] if p.inbox else 0)
+            if ia < 0:  # first poll: only what fits the time span of the returned feed (else the last 50)
+                oldest = next((it["ts"] for it in shown if it.get("ts")), None)
+                inbox = [m for m in inbox if m.get("iso") and m["iso"] >= oldest] if oldest else inbox[-50:]
+            inbox = [{"id": m["id"], "ts": m.get("iso"), "text": m["text"]} for m in inbox[-200:]]
             body = {"session": path.stem if path else None, "next": len(items) - 1,
-                    "listening": time.time() - STATE["watcher_seen"] < 6, "delivered": STATE["delivered"],
-                    "build": build_id(), "build_error": BUILD["error"], "shelf": read_shelf(), "style": style((q.get("host") or [""])[0])[0], "tasks": running_tasks(),
+                    "listening": origin_live(p.d["origin"]) if p.d.get("origin") else time.time() - p.state["watcher_seen"] < 6,
+                    "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins_info(),
+                    "projects": projects_info(), "read": read_get(p, path.stem if path else None),
+                    "build": build_id(), "build_error": BUILD["error"], "ui": read_ui(p), "inbox": inbox, "inbox_next": inbox_next, "style": style((q.get("host") or [""])[0])[0], "tasks": running_tasks(p),
                     # only the conversation by default (no tool calls, no tool output); ?full=1 shows everything
-                    "items": [it for it in items if it["i"] > after and (q.get("full") or it["kind"] in ("user", "assistant"))
-                              ][-tail if tail > 0 else 0:]}
+                    "items": shown}
             return self.send(200, json.dumps(body, ensure_ascii=False), "application/json; charset=utf-8")
         self.send(404, "not found", "text/plain")
 
@@ -314,13 +675,389 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def inbox_add(text):
+# ------------------------------------------------------------------ project: Explorer Panels + git
+CACHE = {}
+
+
+def cached(key, fn, ttl=3):
+    c = CACHE.get(key)
+    if c and time.time() - c[0] < ttl:
+        return c[1]
+    val = fn()
+    CACHE[key] = (time.time(), val)
+    return val
+
+
+def run_cmd(cmd, timeout):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, creationflags=CNW)
+
+
+def panel_status():
+    try:
+        r = run_cmd(["explorer-panel", "status"], 6)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"{type(e).__name__}: {e}"[:200]
+    try:
+        return json.loads(r.stdout), None
+    except ValueError:
+        return None, ((r.stderr or r.stdout).strip() or f"код {r.returncode}")[:200]
+
+
+def read_panel():
+    try:
+        d = json.loads((ROOT / ".explorer_components" / "panel.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def git_codes():
+    try:
+        r = run_cmd(["git", "status", "--porcelain"], 6)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out = {}
+    for line in r.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        xy, name = line[:2], line[3:].split(" -> ")[-1].strip('"').replace("\\", "/")
+        code = "??" if xy == "??" else "D" if "D" in xy else "A" if "A" in xy else "M"
+        first = name.split("/")[0]
+        out.setdefault(first, code)
+    return out
+
+
+def project_info():
+    status, error = cached("status", panel_status)
+    codes = cached("git", git_codes)
+    files = []
+    try:
+        for p in ROOT.iterdir():
+            if p.name in (".git", "node_modules", "__pycache__"):
+                continue
+            files.append({"name": p.name, "dir": p.is_dir(), "git": codes.get(p.name, "")})
+    except OSError:
+        pass
+    files.sort(key=lambda f: (not f["dir"], f["name"].lower()))
+    return {"root": str(ROOT), "status": status, "error": error, "panel": read_panel(), "files": files}
+
+
+# ------------------------------------------------------------------ projects: each has its own Claude session
+# projects.json: [{"id", "name", "path", "session": full uuid | null, "added": ISO}]. A project owns its transcript,
+# inbox (inbox.jsonl for "elitra", inbox-<id>.jsonl), ui file (ui.json / ui-<id>.json), watcher state and tasks.
+REG_FILE = ROOT / "projects.json"
+REG_LOCK = threading.Lock()
+PROJS = {}  # id -> Proj, in registration order
+DEFAULT_PROJECT = "elitra"
+
+
+class Proj:
+    def __init__(self, d):
+        self.d = d
+        self.state = {"delivered": 0, "watcher_seen": 0.0}
+        self.tasks = {"path": None, "pos": 0, "uses": {}, "tasks": {}}
+        self.inbox = []
+        try:  # keep numbering after a restart, so inbox_watch.py (which remembers the last id) misses nothing
+            for line in self.inbox_file.read_text(encoding="utf-8").splitlines():
+                self.inbox.append(json.loads(line))
+        except (OSError, ValueError):
+            pass
+        self.state["delivered"] = self.inbox[-1]["id"] if self.inbox else 0
+
+    id = property(lambda self: self.d["id"])
+    name = property(lambda self: self.d["name"])
+    path = property(lambda self: self.d["path"])
+    session = property(lambda self: self.d.get("session"))
+    inbox_file = property(lambda self: ROOT / ("inbox.jsonl" if self.id == DEFAULT_PROJECT else f"inbox-{self.id}.jsonl"))
+    ui_file = property(lambda self: ROOT / ("ui.json" if self.id == DEFAULT_PROJECT else f"ui-{self.id}.json"))
+
+
+def reg_save():
+    REG_FILE.write_text(json.dumps([p.d for p in PROJS.values()], ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def iso_now():
+    n = datetime.now(timezone.utc)
+    return n.strftime("%Y-%m-%dT%H:%M:%S.") + f"{n.microsecond // 1000:03d}Z"
+
+
+def resolve_session(prefix):
+    files = list(PROJECTS.glob(f"*/{prefix}*.jsonl")) if prefix else []
+    return files[0].stem if files else None
+
+
+def reg_load():
+    try:
+        rows = json.loads(REG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rows = []
+    for d in rows if isinstance(rows, list) else []:
+        if isinstance(d, dict) and re.match(r"^[a-z0-9-]{1,40}$", str(d.get("id", ""))) and d.get("path"):
+            PROJS[d["id"]] = Proj({"id": d["id"], "name": str(d.get("name") or d["id"]), "path": str(d["path"]),
+                                   "session": d.get("session") or None, "added": d.get("added") or iso_now()})
+    if DEFAULT_PROJECT not in PROJS:  # first start: seed it, and keep it first
+        rest = dict(PROJS)
+        PROJS.clear()
+        PROJS[DEFAULT_PROJECT] = Proj({"id": DEFAULT_PROJECT, "name": "BrowserUI-Elitra", "path": "D:\\BrowserUI-Elitra",
+                                       "session": None, "added": iso_now()})
+        PROJS.update(rest)
+    full = resolve_session(SESSION)
+    if full:
+        PROJS[DEFAULT_PROJECT].d["session"] = full
+    reg_save()
+
+
+def projects_info():
+    return [{"id": p.id, "name": p.name, "path": p.path, "has_session": bool(p.session),
+             "listening": time.time() - p.state["watcher_seen"] < 6} for p in PROJS.values()]
+
+
+def encode_cwd(path):
+    """How Claude Code names a project's transcript folder: every char outside [A-Za-z0-9] becomes '-'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(path))
+
+
+def norm_path(path):
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def slugify(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30].strip("-") or "project"
+
+
+def launch_prompt(name, pid):
+    name = re.sub(r"[^\w .-]", "", name) or pid  # no ; & ^ % quotes: the prompt crosses wt / cmd command lines
+    return (f"Ты Claude Code проекта «{name}». Пользователь общается с тобой только через браузерную консоль Elitra. "
+            f"Прочитай D:\\BrowserUI-Elitra\\PROTOCOL.md и сразу запусти, как там сказано, монитор входящих: "
+            f"python -u -I D:/BrowserUI-Elitra/inbox_watch.py --project {pid}")
+
+
+# after the prompt: the flag takes a list of entries and would swallow a prompt that follows it
+CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
+
+
+def launch_cmd(path, name, prompt):
+    if shutil.which("wt"):
+        return ["wt.exe", "-w", "new", "-d", path, "claude", prompt, *CHANNEL_FLAG]
+    return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", prompt, *CHANNEL_FLAG]
+
+
+def watch_session(p, since):
+    """The new Claude Code window creates <uuid>.jsonl in the project's transcript folder: remember that uuid."""
+    folder = PROJECTS / encode_cwd(p.path)
+    for _ in range(90):
+        time.sleep(2)
+        try:
+            new = [f for f in folder.glob("*.jsonl") if f.stat().st_mtime >= since]
+        except OSError:
+            continue
+        if new:
+            with REG_LOCK:
+                if p.id in PROJS:
+                    p.d["session"] = min(new, key=lambda f: f.stat().st_ctime).stem
+                    reg_save()
+            return
+
+
+PICK_SCRIPT = (
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+    "Add-Type -AssemblyName System.Windows.Forms;"
+    "$o=New-Object System.Windows.Forms.Form;$o.TopMost=$true;$o.ShowInTaskbar=$false;$o.Opacity=0;"
+    "$o.StartPosition='CenterScreen';$o.Show();$o.Activate();"  # a topmost owner makes the dialog open in front
+    "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='Папка проекта';$d.ShowNewFolderButton=$true;"
+    "if($d.ShowDialog($o) -eq 'OK'){Write-Output $d.SelectedPath};$o.Dispose()")
+
+
+def pick_folder():
+    r = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-NonInteractive", "-Command", PICK_SCRIPT],
+                       capture_output=True, timeout=300, creationflags=CNW)
+    out = r.stdout.decode("utf-8", "replace").strip().splitlines()
+    return out[-1].strip() if out and Path(out[-1].strip()).is_dir() else None
+
+
+def inbox_add(p, text, page="", title=""):  # page/title: the site the user wrote from
     with INBOX_LOCK:
-        msg = {"id": (INBOX[-1]["id"] if INBOX else 0) + 1, "ts": datetime.now().strftime("%H:%M:%S"), "text": text}
+        INBOX = p.inbox
+        now = datetime.now(timezone.utc)
+        msg = {"id": (INBOX[-1]["id"] if INBOX else 0) + 1, "ts": datetime.now().strftime("%H:%M:%S"), "text": text,
+               "iso": now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"}
+        if page:
+            msg["page"], msg["title"] = page, title
         INBOX.append(msg)
-        with open(ROOT / "inbox.jsonl", "a", encoding="utf-8") as f:
+        with open(p.inbox_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(msg, ensure_ascii=False) + "\n")
+    if p.d.get("origin"):
+        origin_queue(p, msg)
     return msg
+
+
+# ------------------------------------------------------------------ origins: running Claude sessions with the elitra MCP
+# A session's MCP (mcp/elitra_link.py) registers (hello), heartbeats every ~10 s and long-polls /api/origins/next for the messages
+# the browser sent to it. An origin has a Proj of its own (id "o-<8 chars of the session id>"): transcript = the session's,
+# inbox file inbox-o-<8>.jsonl (so a session with an inbox_watch.py Monitor and no channel gets the message too).
+SID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
+ORIGIN_LIVE_S = 30
+ORIGIN_KEEP_S = 1800
+ORIGIN_COND = threading.Condition()
+ORIGINS = {}        # session id -> {"cwd", "pid", "claude_pid", "version", "channel", "name", "seen", "queue": [msg]}
+ORIGIN_PROJS = {}   # session id -> Proj
+ORIGIN_TITLES = {}  # session id -> first user message (cached once found)
+
+
+def origin_live(sid):
+    o = ORIGINS.get(sid)
+    return bool(o) and time.time() - o["seen"] < ORIGIN_LIVE_S
+
+
+def origin_hello(sid, d):
+    with ORIGIN_COND:
+        o = ORIGINS.setdefault(sid, {"queue": []})
+        o.update(cwd=str(d.get("cwd") or ""), pid=d.get("pid"), claude_pid=d.get("claude_pid"),
+                 version=str(d.get("version") or ""), channel=bool(d.get("channel")), name=str(d.get("name") or "")[:200],
+                 seen=time.time(), gone=False)
+
+
+def origin_bye(sid):
+    with ORIGIN_COND:
+        o = ORIGINS.get(sid)
+        if o:
+            o["gone"] = True
+            o["seen"] = 0.0  # no longer live; stays in the list for a while (its transcript is still readable)
+            ORIGIN_COND.notify_all()
+
+
+def origin_proj(sid):
+    """The Proj of a session: known (registered) or with a transcript. None for an unknown id."""
+    p = ORIGIN_PROJS.get(sid)
+    if p is None:
+        o = ORIGINS.get(sid)
+        files = list(PROJECTS.glob(f"*/{sid}.jsonl"))
+        if not o and not files:
+            return None
+        cwd = (o or {}).get("cwd") or ""
+        p = ORIGIN_PROJS[sid] = Proj({"id": "o-" + sid[:8], "name": Path(cwd).name or sid[:8], "path": cwd,
+                                      "session": sid, "origin": sid})
+    return p
+
+
+def default_session():
+    """Session id of the main (default) project: --session / projects.json, else its newest transcript."""
+    p = PROJS.get(DEFAULT_PROJECT)
+    f = newest_transcript(p) if p else None
+    return f.stem if f else None
+
+
+def resolve_proj(project, origin):
+    if origin and origin == default_session():
+        return PROJS.get(DEFAULT_PROJECT)  # the main session is the plain default project
+    if origin:
+        return origin_proj(origin) if SID.match(origin) else None
+    return PROJS.get(project)
+
+
+def origin_queue(p, msg):
+    with ORIGIN_COND:
+        o = ORIGINS.setdefault(p.d["origin"], {"queue": [], "seen": 0.0})
+        o["queue"].append({"id": msg["id"], "text": msg["text"], "ts": msg["iso"]})
+        del o["queue"][:-100]
+        ORIGIN_COND.notify_all()
+
+
+def origin_next(sid, wait):
+    """Long poll of mcp/elitra_link.py: the queued messages (also counts as a heartbeat)."""
+    deadline = time.time() + wait
+    with ORIGIN_COND:
+        o = ORIGINS.get(sid)
+        if o and not o.get("gone"):
+            o["seen"] = time.time()  # only on entry: a killed client must not stay "live" through its dangling poll
+        while True:
+            o = ORIGINS.get(sid)
+            if o and not o.get("gone"):
+                fresh = [m for m in o["queue"] if time.time() - (parse_iso(m["ts"]) or 0) < 600]
+                o["queue"].clear()
+                if fresh:
+                    p = ORIGIN_PROJS.get(sid)
+                    if p:
+                        p.state["delivered"] = max(p.state["delivered"], fresh[-1]["id"])
+                    return fresh
+            left = deadline - time.time()
+            if left <= 0:
+                return []
+            ORIGIN_COND.wait(min(left, 5))
+
+
+def parse_iso(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def origin_title(sid):
+    if sid in ORIGIN_TITLES:
+        return ORIGIN_TITLES[sid]
+    files = list(PROJECTS.glob(f"*/{sid}.jsonl"))
+    if not files:
+        return ""
+    try:
+        with open(files[0], encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("type") != "user" or d.get("isMeta"):
+                    continue
+                c = (d.get("message") or {}).get("content")
+                texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+                for t in texts:
+                    t = REMINDER.sub("", t).strip()
+                    if t and "<teammate-message" not in t:
+                        ORIGIN_TITLES[sid] = " ".join(t.split())[:80]
+                        return ORIGIN_TITLES[sid]
+    except OSError:
+        pass
+    return ""
+
+
+def origins_info():
+    now = time.time()
+    out = []
+    with ORIGIN_COND:
+        for sid in [s for s, o in ORIGINS.items() if now - o["seen"] > ORIGIN_KEEP_S and not o["queue"]]:
+            del ORIGINS[sid]
+        rows = [(sid, dict(o)) for sid, o in ORIGINS.items() if o.get("cwd")]
+    for sid, o in rows:
+        files = list(PROJECTS.glob(f"*/{sid}.jsonl"))
+        try:
+            act = files[0].stat().st_mtime if files else 0
+        except OSError:
+            act = 0
+        act = max(act, o["seen"] if o["seen"] else 0) if not files else act
+        out.append({"id": sid, "cwd": o["cwd"], "folder": Path(o["cwd"]).name or o["cwd"], "name": o.get("name") or "",
+                    "title": origin_title(sid) or o.get("name") or "", "last_activity": act or None,
+                    "last_activity_iso": datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if act else None,
+                    "live": now - o["seen"] < ORIGIN_LIVE_S, "channel": bool(o.get("channel")),
+                    "pid": o.get("claude_pid"), "version": o.get("version")})
+    for r in out:
+        r["chat"] = bool(ORIGINS.get(r["id"], {}).get("chat"))
+        r["default"] = False
+    dp, dsid = PROJS.get(DEFAULT_PROJECT), default_session()
+    if dsid and dp:
+        listening = time.time() - dp.state["watcher_seen"] < 6
+        row = next((r for r in out if r["id"] == dsid), None)
+        if row is None:
+            row = {"id": dsid, "cwd": dp.path, "folder": Path(dp.path).name, "name": "", "title": origin_title(dsid),
+                   "last_activity": None, "last_activity_iso": None, "channel": False, "pid": None, "version": ""}
+            out.append(row)
+            files = list(PROJECTS.glob(f"*/{dsid}.jsonl"))
+            if files:
+                act = files[0].stat().st_mtime
+                row.update(last_activity=act, last_activity_iso=datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        row.update(default=True, chat=True, live=listening or row.get("live", False))
+    out.sort(key=lambda r: (not r["default"], not (r["chat"] and r["live"]), not r["live"], -(r["last_activity"] or 0)))
+    return out
 
 
 # ------------------------------------------------------------------ background tasks of the session
@@ -328,7 +1065,6 @@ def inbox_add(text):
 # running until TaskStop names it, its notification says it ended, or (a monitor) its timeout has passed.
 # Stop / restart buttons do not kill anything themselves: they ask Claude (inbox), so Claude Code keeps owning
 # its tasks and a restarted monitor still reports to Claude.
-TASKS = {"path": None, "pos": 0, "uses": {}, "tasks": {}}
 TASKS_LOCK = threading.Lock()
 STARTED = re.compile(r"Monitor started \(task (\w+)|running in background with ID: (\w+)")
 ENDED = re.compile(r"<task-id>(\w+)</task-id>(?:(?!</task-notification>).){0,4000}?"
@@ -343,7 +1079,7 @@ def flat(content):
     return ""
 
 
-def scan_task_line(line):
+def scan_task_line(TASKS, line):
     try:
         e = json.loads(line)
     except ValueError:
@@ -383,8 +1119,9 @@ def scan_task_line(line):
                 t["state"] = "ended"
 
 
-def running_tasks():
-    path = newest_transcript()
+def running_tasks(p):
+    path = newest_transcript(p)
+    TASKS = p.tasks
     with TASKS_LOCK:
         if path != TASKS["path"]:
             TASKS.update(path=path, pos=0, uses={}, tasks={})
@@ -394,7 +1131,7 @@ def running_tasks():
                 chunk = f.read()
             end = chunk.rfind(b"\n") + 1  # whole lines only; the rest waits for the next call
             for line in chunk[:end].decode("utf-8", "replace").splitlines():
-                scan_task_line(line)
+                scan_task_line(TASKS, line)
             TASKS["pos"] += end
         now = time.time()
         out = []
@@ -408,7 +1145,115 @@ def running_tasks():
             if t["timeout_ms"] and now > started + t["timeout_ms"] / 1000 + 60:
                 continue  # its expiry notice may not be in the transcript yet; it is over anyway
             out.append(dict(t, started_s=started))
-        return out
+        return out + agent_tasks(p)
+
+
+# ------------------------------------------------------------------ agents Claude handed work to
+# Each agent writes agents/<name>.json {"name", "model", "task", "percent", "note", "ts"} itself after every step, with
+# no monitor or timer loop; the note changes with each write, even inside one stage (what it is doing right now). Shown with the tasks; a finished one (100 %) stays 5 minutes, a silent one 15 minutes.
+# Optional page fields (the progress pill at the top right of a shared tab): "tab" (bridge tab id, e.g. "t13v9tl"), "host" (e.g.
+# "www.wikiwand.com"; used when no tab is given), "done": true (the pill says «готово» for ~3 s and goes). The agent updates percent/note
+# after every visible change; the console shows the pill for agents of its tab that are not done and were updated within 10 minutes.
+# agents/<key>.chat.jsonl: {"ts", "from": "user"|"agent"|"progress", "text"| "percent","note"}; the server adds the
+# progress lines itself (when agent_tasks() or /api/agent sees a changed percent/note), agents append their replies.
+AGENTS = ROOT / "agents"
+AGENT_KEY = re.compile(r"^[a-z0-9_-]{1,40}$")
+AGENT_LOCK = threading.Lock()
+PAGE_TAB = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
+PAGE_HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
+AGENT_SEEN = {}  # key -> (percent, note) last written to the chat file
+
+
+def agent_page(a):
+    """tab / host / done of an agents/<key>.json, validated and short."""
+    tab, host = str(a.get("tab") or ""), str(a.get("host") or "")
+    return {"tab": tab if PAGE_TAB.match(tab) else "", "host": host if PAGE_HOST.match(host) else "", "done": a.get("done") is True}
+
+
+def agent_info(key):
+    if not AGENT_KEY.match(key):
+        return None
+    try:
+        f = AGENTS / f"{key}.json"
+        a = json.loads(f.read_text(encoding="utf-8"))
+        return {"name": str(a.get("name") or key)[:40], "model": str(a.get("model") or ""), "task": str(a.get("task") or "")[:300],
+                "percent": max(0, min(100, int(a.get("percent", 0)))), "note": str(a.get("note") or "")[:120],
+                "updated_s": float(a.get("ts") or f.stat().st_mtime),
+                "project": str(a.get("project") or "elitra"), "epic": str(a.get("epic") or "")[:60], **agent_page(a)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def agent_log(key, line):
+    with AGENT_LOCK:
+        with open(AGENTS / f"{key}.chat.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+
+def agent_lines(key, after=-1):
+    out, n = [], -1
+    try:
+        with open(AGENTS / f"{key}.chat.jsonl", encoding="utf-8", errors="replace") as f:
+            for n, raw in enumerate(f):
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                if n > after and isinstance(d, dict):
+                    out.append(dict(d, n=n))
+    except OSError:
+        pass
+    return out, n + 1
+
+
+def agent_track(key, info=None):
+    """Append a progress line when (percent, note) differs from the last progress line (also after a restart)."""
+    info = info or agent_info(key)
+    if not info:
+        return
+    cur = (info["percent"], info["note"])
+    with AGENT_LOCK:
+        if key not in AGENT_SEEN:
+            last = None
+            for d in agent_lines_unlocked(key):
+                if d.get("from") == "progress":
+                    last = (d.get("percent"), d.get("note"))
+            AGENT_SEEN[key] = last
+        if AGENT_SEEN[key] == cur:
+            return
+        AGENT_SEEN[key] = cur
+        with open(AGENTS / f"{key}.chat.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": info["updated_s"], "from": "progress", "percent": cur[0], "note": cur[1]},
+                               ensure_ascii=False) + "\n")
+
+
+def agent_lines_unlocked(key):
+    try:
+        with open(AGENTS / f"{key}.chat.jsonl", encoding="utf-8", errors="replace") as f:
+            return [d for d in (json.loads(l) if l.strip().startswith("{") else None for l in f) if isinstance(d, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def agent_tasks(p):
+    out, now = [], time.time()
+    for f in sorted(AGENTS.glob("*.json")) if AGENTS.is_dir() else []:
+        try:
+            a = json.loads(f.read_text(encoding="utf-8"))
+            pct, ts = max(0, min(100, int(a.get("percent", 0)))), float(a.get("ts") or f.stat().st_mtime)
+        except (OSError, ValueError, TypeError):
+            continue
+        agent_track(f.stem)
+        if str(a.get("project") or "elitra") != p.id:
+            continue
+        pg = agent_page(a)
+        if now - ts > (300 if pct >= 100 or pg["done"] else 900):
+            continue
+        name, note = str(a.get("name") or f.stem)[:40], str(a.get("note") or "")[:120]
+        out.append({"id": "agent:" + f.stem, "key": f.stem, "epic": str(a.get("epic") or "")[:60], "kind": "agent", "name": name, "model": str(a.get("model") or ""),
+                    "percent": pct, "note": note, "updated_s": ts, "started_s": ts, "timeout_ms": None,
+                    "title": f"🤖 {name} · {pct}%" + (f" · {note}" if note else ""), "command": str(a.get("task") or "")[:300], **pg})
+    return out
 
 
 # ------------------------------------------------------------------ voice: D:/claude_voice_record/dictate.py
@@ -417,7 +1262,9 @@ def running_tasks():
 # job object with KILL_ON_JOB_CLOSE ends dictate.py together with this server, however the server ends.
 VOICE_DIR = Path("D:/claude_voice_record")
 VOICE_IDLE_S = 5
-VOICE = {"proc": None, "status": "", "wait": False, "next": 0, "phrases": [], "seen": 0.0}
+VOICE = {"proc": None, "status": "", "wait": False, "next": 0, "phrases": [], "seen": 0.0, "owner": ""}
+# owner = a random per-tab id: /api/voice/start {owner} makes that tab the owner (a newer start takes over), /api/voice/stop {owner}
+# only stops while that tab is still the owner, /api/voice returns the owner so a tab that lost it stops polling. No owner = the old behaviour.
 VOICE_LOCK = threading.Lock()
 PHRASE = re.compile(r"^\[\d\d:\d\d:\d\d\] (.*)$")
 _JOB = None
@@ -460,7 +1307,7 @@ def kill_with_server(proc):
 
 def voice_state(after=None):
     d = {"on": VOICE["proc"] is not None and VOICE["proc"].poll() is None, "status": VOICE["status"],
-         "wait": VOICE["wait"], "next": VOICE["next"]}
+         "wait": VOICE["wait"], "next": VOICE["next"], "owner": VOICE["owner"]}
     if after is not None:
         d["phrases"] = [p for p in VOICE["phrases"] if p["id"] > after]
     return d
@@ -487,9 +1334,10 @@ def voice_read(proc):
             VOICE.update(proc=None, wait=False, status="диктовка завершилась" + (": " + VOICE["status"] if VOICE["status"] else ""))
 
 
-def voice_start(language):
+def voice_start(language, owner=""):
     with VOICE_LOCK:
         VOICE["seen"] = time.time()
+        VOICE["owner"] = owner  # a newer start takes the microphone over (also when it is already running)
         if VOICE["proc"] is not None and VOICE["proc"].poll() is None:
             return voice_state()
         VOICE.update(status="включаю микрофон…", wait=False)
@@ -505,10 +1353,12 @@ def voice_start(language):
         return voice_state()
 
 
-def voice_stop(status="микрофон выключен"):
+def voice_stop(status="микрофон выключен", owner=""):
     with VOICE_LOCK:
+        if owner and VOICE["owner"] and owner != VOICE["owner"]:
+            return voice_state()  # another tab owns the microphone now: leave it on
         proc = VOICE["proc"]
-        VOICE.update(proc=None, wait=False, status=status)
+        VOICE.update(proc=None, wait=False, status=status, owner="")
         d = voice_state()
     if proc is not None and proc.poll() is None:
         proc.terminate()
@@ -520,6 +1370,23 @@ def voice_watchdog():
         time.sleep(1)
         if VOICE["proc"] is not None and time.time() - VOICE["seen"] > VOICE_IDLE_S:
             voice_stop("микрофон выключен: меню закрылось")
+
+
+def start_bridge():
+    """Browser bridge (tab sharing, page scripts, MCP commands) in a thread of THIS process: 127.0.0.1:8766
+    (ELITRA_BRIDGE_PORT; ELITRA_NO_BRIDGE=1 skips it). Same code as `python bridge/elitra_bridge.py serve`."""
+    if os.environ.get("ELITRA_NO_BRIDGE"):
+        return
+    sys.path.insert(0, str(ROOT / "bridge"))
+    import elitra_bridge as bb
+    bb.HOSTED = True
+    try:
+        srv = bb.make_server()
+    except OSError as e:
+        print(f"bridge: cannot listen on 127.0.0.1:{bb.PORT}: {e}", flush=True)
+        return
+    threading.Thread(target=srv.serve_forever, daemon=True, name="bridge").start()
+    bb.log(f"browser bridge {bb.VERSION} on http://{bb.HOST}:{bb.PORT} (boot {bb.BOOT}), hosted by the Elitra server")
 
 
 class Server(ThreadingHTTPServer):
@@ -536,13 +1403,11 @@ if __name__ == "__main__":
     ap.add_argument("--session", help="session id (or its start) to show instead of the newest one")
     SESSION = ap.parse_args().session
     print(f"BrowserUI-Elitra console: http://127.0.0.1:{PORT}/", flush=True)
-    try:  # keep numbering after a restart, so inbox_watch.py (which remembers the last id) misses nothing
-        for line in (ROOT / "inbox.jsonl").read_text(encoding="utf-8").splitlines():
-            INBOX.append(json.loads(line))
-        STATE["delivered"] = INBOX[-1]["id"] if INBOX else 0
-    except (OSError, ValueError):
-        pass
-    threading.Thread(target=watch_and_build, daemon=True).start()
+    migrate_ui()
+    reg_load()
+    start_bridge()
+    if not os.environ.get("ELITRA_NO_WATCH"):
+        threading.Thread(target=watch_and_build, daemon=True).start()
     threading.Thread(target=voice_watchdog, daemon=True).start()
     try:
         Server(("127.0.0.1", PORT), Handler).serve_forever()

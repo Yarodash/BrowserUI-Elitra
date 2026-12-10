@@ -1,0 +1,246 @@
+/* Elitra console in GitHub Primer style. Follows the page's own Primer variables (light/dark), fallbacks = dark. */
+:is(#elitra-root, html body) .ec, html body .ecm, html body .ecm-toast, html body .ecm-light {
+  --bg: var(--bgColor-default, #0d1117); --panel: var(--bgColor-muted, #151b23); --panel2: var(--bgColor-muted, #151b23);
+  --line: var(--borderColor-muted, #3d444db3); --line2: var(--borderColor-default, #3d444d);
+  --fg: var(--fgColor-default, #f0f6fc); --fg-strong: var(--fgColor-default, #f0f6fc); --muted: var(--fgColor-muted, #9198a1);
+  --accent: var(--fgColor-accent, #4493f8); --accent-bg: var(--bgColor-accent-muted, #388bfd1a);
+  --name: var(--fgColor-default, #f0f6fc); --gt: var(--fgColor-success, #3fb950);
+  --ok: var(--fgColor-success, #3fb950); --warn: var(--fgColor-attention, #d29922); --err: var(--fgColor-danger, #f85149);
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --hi: transparent; --sh: transparent; --dk: transparent;
+  --g-neutral: var(--bgColor-neutral-muted, #656c7633);
+  --g-btn: var(--button-default-bgColor-rest, #212830); --g-btn-h: var(--button-default-bgColor-hover, #262c36); --g-btn-a: var(--button-default-bgColor-active, #2a313c);
+  --g-btn-b: var(--button-default-borderColor-rest, #3d444d);
+  --g-pri: var(--button-primary-bgColor-rest, #238636); --g-pri-h: var(--button-primary-bgColor-hover, #2ea043); --g-pri-a: var(--button-primary-bgColor-active, #197935);
+  --g-shadow: var(--shadow-floating-small, 0 0 0 1px #3d444d40, 0 6px 12px -3px #01040966, 0 6px 18px 0 #01040966);
+  --g-focus: var(--focus-outlineColor, #1f6feb);
+  --g-acc-em: var(--borderColor-accent-emphasis, #1f6feb);
+  font: 14px/1.5 var(--ui); color: var(--fg); color-scheme: inherit;
+}
+html body .ecm-toast, html body .ecm-light { color-scheme: inherit; }
+:is(#elitra-root, html body) .ec, html body .ecm { color-scheme: inherit; }
+:is(#elitra-root, html body) .ec ::selection, html body .ecm ::selection { background: var(--bgColor-accent-muted, #388bfd66); color: inherit; }
+
+/* window = Box */
+:is(#elitra-root, html body) .ec { background: var(--bg); border: 1px solid var(--line2); border-radius: 6px; box-shadow: var(--g-shadow); padding: 0; }
+:is(#elitra-root, html body) .ec[data-size="XS"] { border-radius: 6px; box-shadow: var(--g-shadow); padding: 0; }
+
+/* buttons: Primer default / primary */
+:is(#elitra-root, html body) .ec button, html body .ecm button { font: 500 14px/20px var(--ui); color: var(--button-default-fgColor-rest, var(--fg)); background: var(--g-btn);
+  border: 1px solid var(--g-btn-b); border-radius: 6px; padding: 3px 12px; box-shadow: var(--button-default-shadow-resting, none); text-shadow: none; transition: background-color .08s; }
+:is(#elitra-root, html body) .ec button:hover:not(:disabled), html body .ecm button:hover:not(:disabled) { background: var(--g-btn-h); color: var(--button-default-fgColor-rest, var(--fg)); border-color: var(--g-btn-b); }
+:is(#elitra-root, html body) .ec button:active:not(:disabled), html body .ecm button:active:not(:disabled) { background: var(--g-btn-a); transform: none; padding: 3px 12px; box-shadow: none; }
+:is(#elitra-root, html body) .ec button:disabled, html body .ecm button:disabled { opacity: .6; color: var(--muted); text-shadow: none; }
+:is(#elitra-root, html body) .ec button:focus-visible, html body .ecm button:focus-visible, :is(#elitra-root, html body) .ec a:focus-visible, html body .ecm a:focus-visible { outline: 2px solid var(--g-focus); outline-offset: -2px; }
+:is(#elitra-root, html body) .ec button.ec-primary, html body .ecm button.ecm-primary, :is(#elitra-root, html body) .ec button.ec-down { background: var(--g-pri); color: var(--button-primary-fgColor-rest, #fff);
+  border-color: var(--button-primary-borderColor-rest, #f0f6fc1a); font-weight: 500; box-shadow: none; }
+:is(#elitra-root, html body) .ec button.ec-primary:hover:not(:disabled), html body .ecm button.ecm-primary:hover:not(:disabled), :is(#elitra-root, html body) .ec button.ec-down:hover:not(:disabled) { background: var(--g-pri-h); color: #fff; border-color: var(--button-primary-borderColor-rest, #f0f6fc1a); }
+:is(#elitra-root, html body) .ec button.ec-primary:active:not(:disabled), html body .ecm button.ecm-primary:active:not(:disabled), :is(#elitra-root, html body) .ec button.ec-down:active:not(:disabled) { background: var(--g-pri-a); }
+:is(#elitra-root, html body) .ec a, html body .ecm a { color: var(--accent); text-decoration: none; }
+:is(#elitra-root, html body) .ec a:hover, html body .ecm a:hover { color: var(--accent); text-decoration: underline; }
+:is(#elitra-root, html body) .ec a:active, html body .ecm a:active { color: var(--accent); }
+
+/* scrollbars */
+:is(#elitra-root, html body) .ec ::-webkit-scrollbar, html body .ecm ::-webkit-scrollbar { width: 10px; height: 10px; }
+:is(#elitra-root, html body) .ec ::-webkit-scrollbar-track, html body .ecm ::-webkit-scrollbar-track { background: transparent; }
+:is(#elitra-root, html body) .ec ::-webkit-scrollbar-thumb, html body .ecm ::-webkit-scrollbar-thumb { background: var(--borderColor-default, #3d444d); box-shadow: none; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+:is(#elitra-root, html body) .ec ::-webkit-scrollbar-button, html body .ecm ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:is(#elitra-root, html body) .ec ::-webkit-scrollbar-corner { background: transparent; }
+
+/* header */
+:is(#elitra-root, html body) .ec .ec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-dot[data-state="ok"] { background: var(--ok); box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-dot[data-state="warn"] { background: var(--warn); }
+:is(#elitra-root, html body) .ec .ec-dot[data-state="err"] { background: var(--err); box-shadow: none; }
+
+
+/* surfaces = Box header rows */
+:is(#elitra-root, html body) .ec .ec-main { background: var(--bg); }
+:is(#elitra-root, html body) .ec .ec-form { background: var(--panel); border: 0; border-top: 1px solid var(--line2); box-shadow: none; padding: 12px; }
+
+/* feed + fields */
+:is(#elitra-root, html body) .ec[data-size="S"] .ec-body { padding: 8px; }
+:is(#elitra-root, html body) .ec .ec-input, html body .ecm .ecm-input, :is(#elitra-root, html body) .ec .ec-field { background: var(--bgColor-inset, var(--bg)); color: var(--fg); border: 1px solid var(--line2); border-radius: 6px; box-shadow: none;
+  padding: 5px 12px; font: 14px/20px var(--ui); }
+:is(#elitra-root, html body) .ec .ec-input:hover:not(:focus), html body .ecm .ecm-input:hover:not(:focus), :is(#elitra-root, html body) .ec .ec-field:hover:not(:focus) { border: 1px solid var(--line2); }
+:is(#elitra-root, html body) .ec .ec-input:focus, html body .ecm .ecm-input:focus, :is(#elitra-root, html body) .ec .ec-field:focus { border: 1px solid var(--g-acc-em); box-shadow: inset 0 0 0 1px var(--g-acc-em); outline: none; }
+:is(#elitra-root, html body) .ec .ec-input::placeholder, html body .ecm .ecm-input::placeholder, :is(#elitra-root, html body) .ec .ec-field::placeholder { color: var(--fgColor-muted, #9198a1); opacity: .8; }
+:is(#elitra-root, html body) .ec .ec-btns-col button { padding: 3px 12px; border-radius: 6px; }
+:is(#elitra-root, html body) .ec button.ec-link-btn { background: transparent; border-color: transparent; box-shadow: none; color: var(--accent); text-decoration: none; padding: 3px 8px; font-weight: 400; font-size: 14px; }
+:is(#elitra-root, html body) .ec button.ec-link-btn:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--accent); text-decoration: underline; }
+:is(#elitra-root, html body) .ec button.ec-link-btn:active:not(:disabled) { background: transparent; padding: 3px 8px; }
+
+/* chips / labels */
+:is(#elitra-root, html body) .ec .ec-chip { border: 1px solid var(--line2); border-radius: 2em; background: transparent; box-shadow: none; color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-id { border-radius: 2em; box-shadow: none; font: 600 11px/18px var(--mono); padding: 0 7px; }
+:is(#elitra-root, html body) .ec .ec-task-name { color: var(--fg); font-weight: 600; } :is(#elitra-root, html body) .ec .ec-task-meta, :is(#elitra-root, html body) .ec .ec-task-note { color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-task-wait { color: var(--warn); }
+:is(#elitra-root, html body) .ec .ec-q { background: var(--accent-bg); border: 1px solid var(--borderColor-accent-muted, #388bfd66); border-radius: 6px; box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-q-text { color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-q-opts button { color: var(--accent); border-color: var(--g-btn-b); }
+:is(#elitra-root, html body) .ec .ec-q-opts button:hover:not(:disabled) { background: var(--g-btn-h); color: var(--accent); }
+:is(#elitra-root, html body) .ec .ec-q-opts button:active:not(:disabled) { background: var(--g-btn-a); color: var(--accent); padding: 3px 12px; }
+
+/* percent / progress = ProgressBar */
+:is(#elitra-root, html body) .ec .ec-pct { color: var(--fg); font-weight: 600; text-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-bar { height: 8px; border-radius: 4px; background: var(--g-neutral); padding: 0; box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-bar > i { border-radius: 4px; background: var(--bgColor-success-emphasis, #238636); }
+:is(#elitra-root, html body) .ec .ec-bar-wide { height: 8px; padding: 0; border-radius: 4px; }
+:is(#elitra-root, html body) .ec[data-size="XS"] .ec-mini-bar { height: 4px; padding: 0; }
+
+/* posts = timeline comment */
+:is(#elitra-root, html body) .ec .ec-post { background: var(--bg); border: 1px solid var(--line2); border-radius: 6px; padding: 0 0 12px; box-shadow: none; overflow: hidden; }
+:is(#elitra-root, html body) .ec .ec-post:hover { background: var(--bg); border: 1px solid var(--line2); }
+:is(#elitra-root, html body) .ec .ec-post.ec-mine { background: var(--bg); border: 1px solid var(--borderColor-accent-muted, #388bfd66); }
+:is(#elitra-root, html body) .ec .ec-post.ec-mine:hover { border: 1px solid var(--borderColor-accent-muted, #388bfd66); }
+:is(#elitra-root, html body) .ec .ec-ph { flex-wrap: nowrap; background: var(--panel); border-bottom: 1px solid var(--line2); padding: 6px 12px; margin: 0 0 8px; font-size: 12px; min-height: 36px; }
+:is(#elitra-root, html body) .ec .ec-post.ec-mine .ec-ph { background: var(--accent-bg); border-bottom-color: var(--borderColor-accent-muted, #388bfd66); }
+:is(#elitra-root, html body) .ec .ec-name { color: var(--fg); font-weight: 600; font-size: 14px; }
+:is(#elitra-root, html body) .ec .ec-you, :is(#elitra-root, html body) .ec .ec-time { color: var(--muted); font-size: 12px; }
+:is(#elitra-root, html body) .ec .ec-no { color: var(--muted); font-weight: 400; font-size: 12px; text-decoration: none; }
+:is(#elitra-root, html body) .ec .ec-no:hover { color: var(--accent); text-decoration: underline; }
+:is(#elitra-root, html body) .ec .ec-no:active { color: var(--accent); }
+:is(#elitra-root, html body) .ec .ec-arrows { color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-pb { font: 14px/1.5 var(--ui); color: var(--fg); padding: 0 12px; }
+:is(#elitra-root, html body) .ec .ec-gt { color: var(--gt); }
+:is(#elitra-root, html body) .ec .ec-quote { color: var(--accent); background: transparent; border-radius: 0; padding: 0; text-decoration: none; }
+:is(#elitra-root, html body) .ec .ec-quote:hover, :is(#elitra-root, html body) .ec .ec-quote:active { background: transparent; color: var(--accent); text-decoration: underline; }
+:is(#elitra-root, html body) .ec .ec-pic { border: 1px solid var(--line2); border-radius: 6px; box-shadow: none; margin: 8px 12px 2px; max-width: calc(100% - 24px); }
+:is(#elitra-root, html body) .ec .ec-pstatus { color: var(--muted); padding: 0 12px; }
+:is(#elitra-root, html body) .ec .ec-sys { color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-ctxq { border-left: .25em solid var(--line2); color: var(--muted); margin: 8px 12px 0; }
+:is(#elitra-root, html body) .ec[data-size="S"] .ec-post { border-radius: 6px; padding: 0 0 6px; }
+:is(#elitra-root, html body) .ec[data-size="S"] .ec-ph { margin-bottom: 4px; min-height: 0; padding: 3px 8px; }
+:is(#elitra-root, html body) .ec[data-size="S"] .ec-pb { padding: 0 8px; }
+:is(#elitra-root, html body) .ec .ec-down { border-radius: 2em; box-shadow: var(--g-shadow); padding: 3px 14px; }
+
+/* project tab */
+:is(#elitra-root, html body) .ec .ec-err { color: var(--err); }
+
+/* pills / pages / popovers */
+:is(#elitra-root, html body) .ec .ec-pill { border-radius: 2em; background: transparent; color: var(--fg); box-shadow: none; padding: 1px 10px; }
+:is(#elitra-root, html body) .ec .ec-pill:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-pill.on { background: var(--accent-bg); color: var(--accent); font-weight: 500; border: 1px solid var(--g-acc-em); box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-pill.done { opacity: .6; }
+:is(#elitra-root, html body) .ec .ec-pdot { border-radius: 50%; background: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-pdot.ok { background: var(--ok); box-shadow: none; } :is(#elitra-root, html body) .ec .ec-pdot.start { background: transparent; border: 1px solid var(--warn); }
+:is(#elitra-root, html body) .ec .ec-hs-btn { border-radius: 50%; background: var(--bg); border: 1px solid var(--line2); width: 22px; height: 22px; padding: 0; font-size: 15px; line-height: 18px; box-shadow: var(--g-shadow); color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-hs-btn:active:not(:disabled) { padding: 0; }
+:is(#elitra-root, html body) .ec .ec-epic-list button.on { background: var(--accent-bg); border-color: var(--g-acc-em); color: var(--accent); }
+
+/* thumbs */
+:is(#elitra-root, html body) .ec .ec-thumb, html body .ecm .ec-thumb { background: var(--bgColor-inset, var(--panel)); border: 1px solid var(--line2); border-radius: 6px; box-shadow: none; color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-thumb img, html body .ecm .ec-thumb img { border-radius: 4px; }
+:is(#elitra-root, html body) .ec .ec-thumb button:hover, html body .ecm .ec-thumb button:hover { border-color: var(--err); color: var(--err); }
+
+/* XS */
+:is(#elitra-root, html body) .ec[data-size="XS"] .ec-mini { background: var(--panel); color: var(--fg); border: 0; border-radius: inherit; box-shadow: none; text-shadow: none; }
+:is(#elitra-root, html body) .ec[data-size="XS"] .ec-mini:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); }
+:is(#elitra-root, html body) .ec[data-size="XS"] .ec-mini:active:not(:disabled) { padding: 2px; }
+:is(#elitra-root, html body) .ec .ec-unread { border-radius: 50%; background: var(--g-acc-em); box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-mini .ec-bar { background: var(--g-neutral); }
+
+/* context menu = ActionMenu / overlay, toast, lightbox */
+html body .ecm { background: var(--overlay-bgColor, var(--bg)); border: 1px solid var(--line2); border-radius: 12px; padding: 8px; color: var(--fg); box-shadow: var(--g-shadow); gap: 4px; }
+html body .ecm button.ecm-item { background: transparent; border: 0; border-radius: 6px; box-shadow: none; padding: 6px 8px; color: var(--fg); font-weight: 400; font-size: 14px; }
+html body .ecm button.ecm-item:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); }
+html body .ecm button.ecm-item:hover .ecm-hint { color: var(--muted); }
+html body .ecm button.ecm-item:active:not(:disabled) { background: var(--g-neutral); padding: 6px 8px; }
+html body .ecm-hint { color: var(--muted); font-size: 12px; }
+html body .ecm-sep { height: 1px; background: var(--line2); box-shadow: none; margin: 4px -8px; }
+html body .ecm-ctx { color: var(--muted); }
+html body .ecm-status { color: var(--muted); }
+html body .ecm-auto { color: var(--muted); } html body .ecm-auto:hover { color: var(--fg); }
+html body .ecm-auto input { accent-color: var(--g-acc-em); }
+html body .ecm button.ecm-mic.on { background: var(--bgColor-danger-muted, #f851491a); border: 1px solid var(--borderColor-danger-emphasis, #f85149); color: var(--err); box-shadow: none; }
+html body .ecm button.ecm-mic.on:hover { background: var(--bgColor-danger-muted, #f851491a); }
+html body .ecm-toast { background: var(--overlay-bgColor, var(--bg)); color: var(--fg); border: 1px solid var(--line2); border-radius: 6px; padding: 8px 16px; font: 14px/1.5 var(--ui); box-shadow: var(--g-shadow); }
+html body .ecm-light { background: var(--overlay-backdrop-bgColor, rgba(1, 4, 9, .8)); }
+html body .ecm-light img { border-radius: 6px; box-shadow: none; }
+
+/* ---- new interface ---- */
+:is(#elitra-root, html body) .ec .ec-body, :is(#elitra-root, html body) .ec .ec-input, html body .ecm .ecm-input, :is(#elitra-root, html body) .ec .ec-dotsmenu { scrollbar-width: thin; scrollbar-color: var(--borderColor-default, #3d444d) transparent; }
+:is(#elitra-root, html body) .ec .ec-body:hover { scrollbar-color: var(--borderColor-default, #3d444d) transparent; }
+:is(#elitra-root, html body) .ec .ec-body { background: var(--bg); box-shadow: none; margin: 0; padding: 16px; }
+:is(#elitra-root, html body) .ec .ec-note, :is(#elitra-root, html body) .ec .ec-pop-msg { color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-chip:hover { background: var(--g-neutral); border: 1px solid var(--line2); }
+:is(#elitra-root, html body) .ec .ec-chip button { background: transparent; border: 0; color: var(--muted); border-radius: 2em; padding: 0 8px; font-size: 12px; line-height: 20px; box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-chip button:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-chip button:active:not(:disabled) { padding: 0 8px; background: var(--g-neutral); }
+:is(#elitra-root, html body) .ec .ec-agent-bar { background: var(--panel); border: 0; border-bottom: 1px solid var(--line2); }
+:is(#elitra-root, html body) .ec .ec-pct-big { font-size: 28px; }
+
+/* close button = IconButton */
+
+/* page-level kebab = IconButton, invisible variant */
+:is(#elitra-root, html body) .ec button.ec-dots { background: transparent; border: 0; border-radius: 6px; color: var(--muted); width: 26px; height: 26px; padding: 0; opacity: 1; box-shadow: none; transform: none; font-size: 16px; }
+:is(#elitra-root, html body) .ec button.ec-dots:hover:not(:disabled), :is(#elitra-root, html body) .ec button.ec-dots[aria-expanded="true"] { background: var(--g-neutral); color: var(--fg); transform: none; box-shadow: none; border: 0; opacity: 1; }
+:is(#elitra-root, html body) .ec button.ec-dots:active:not(:disabled) { background: var(--g-neutral); transform: none; padding: 0; }
+:is(#elitra-root, html body) .ec button.ec-dots:focus-visible { outline: 2px solid var(--g-focus); outline-offset: -2px; }
+:is(#elitra-root, html body) .ec button.ec-dots[data-state="warn"]::after, :is(#elitra-root, html body) .ec button.ec-dots[data-state="err"]::after { border: 2px solid var(--bg); width: 10px; height: 10px; top: 0; right: 0; }
+
+/* panel = ActionMenu overlay */
+:is(#elitra-root, html body) .ec .ec-dlist button:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); border: 0; }
+:is(#elitra-root, html body) .ec .ec-dlist button:active:not(:disabled) { background: var(--g-neutral); padding: 6px 8px; }
+:is(#elitra-root, html body) .ec .ec-epic-sel { font-size: 12px; padding: 0 8px; line-height: 24px; }
+:is(#elitra-root, html body) .ec .ec-dotsmenu .ec-addpop { background: var(--panel); border: 1px solid var(--line2); border-radius: 6px; box-shadow: none; padding: 8px; }
+:is(#elitra-root, html body) .ec .ec-addpop { background: var(--overlay-bgColor, var(--bg)); border: 1px solid var(--line2); border-radius: 12px; box-shadow: var(--g-shadow); padding: 8px; }
+:is(#elitra-root, html body) .ec .ec-epic-list button.on { background: var(--accent-bg); border-color: var(--g-acc-em); color: var(--accent); }
+:is(#elitra-root, html body) .ec .ec-hs-btn { border-radius: 50%; background: var(--bg); border: 1px solid var(--line2); width: 22px; height: 22px; padding: 0; font-size: 15px; line-height: 18px; box-shadow: var(--g-shadow); color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-hs-btn:active:not(:disabled) { padding: 0; }
+
+:is(#elitra-root, html body) .ec .ec-ph > * { flex: none; white-space: nowrap; }
+:is(#elitra-root, html body) .ec .ec-ph .ec-no { margin-left: auto; }
+
+/* top strip = Box header */
+:is(#elitra-root, html body) .ec .ec-grip { height: 16px; background: var(--panel); border: 0; border-bottom: 1px solid var(--line2); box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-grip::before { top: 6px; left: 8px; width: 36px; height: 3px; margin-left: 0; border-radius: 2px; box-shadow: none; background: var(--borderColor-default, #3d444d); }
+:is(#elitra-root, html body) .ec .ec-grip-drag:hover { background: var(--g-neutral); }
+:is(#elitra-root, html body) .ec .ec-grip-drag:hover::before { background: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-grip button:not(.ec-x) { height: 16px; padding: 0 8px; font: 12px/16px var(--ui); background: transparent; border: 0; border-radius: 0; box-shadow: none; color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-grip button:not(.ec-x):hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); border: 0; }
+:is(#elitra-root, html body) .ec .ec-grip button:not(.ec-x):active:not(:disabled) { background: var(--g-neutral); padding: 0 8px; }
+:is(#elitra-root, html body) .ec .ec-grip button.ec-x { top: 0; right: 0; width: 24px; height: 16px; border: 0; border-radius: 0; background: transparent; color: var(--muted); opacity: 1; box-shadow: none; font-size: 11px; padding: 0; }
+:is(#elitra-root, html body) .ec .ec-grip button.ec-x:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); border: 0; opacity: 1; }
+:is(#elitra-root, html body) .ec .ec-grip button.ec-x:active:not(:disabled) { background: var(--g-neutral); padding: 0; }
+
+:is(#elitra-root, html body) .ec .ec-grip button.ec-fs { position: static; align-self: stretch; margin: 0; }
+:is(#elitra-root, html body) .ec .ec-grip button.ec-x { align-self: stretch; }
+
+/* compact panel */
+:is(#elitra-root, html body) .ec .ec-dotsmenu { background: var(--overlay-bgColor, var(--bg)); border: 1px solid var(--line2); border-radius: 12px; box-shadow: var(--g-shadow); padding: 4px; gap: 2px; font-size: 13px; top: 40px; }
+:is(#elitra-root, html body) .ec .ec-dstatus { color: var(--muted); font-size: 11px; padding: 2px 8px; }
+:is(#elitra-root, html body) .ec .ec-dsec { gap: 0; }
+:is(#elitra-root, html body) .ec .ec-dsec + .ec-dsec { border-top: 1px solid var(--line2); margin-top: 2px; padding-top: 2px; }
+:is(#elitra-root, html body) .ec .ec-dsec-title { color: var(--muted); font-size: 11px; font-weight: 600; padding: 2px 8px; }
+:is(#elitra-root, html body) .ec .ec-dlist { gap: 0; }
+:is(#elitra-root, html body) .ec .ec-dlist button { background: transparent; border: 0; box-shadow: none; border-radius: 6px; padding: 2px 8px; font-weight: 400; font-size: 13px; line-height: 18px; }
+:is(#elitra-root, html body) .ec .ec-dock { color: var(--muted); font-size: 11px; padding: 0 8px; gap: 4px; }
+:is(#elitra-root, html body) .ec .ec-links { padding: 0 8px; gap: 4px; }
+:is(#elitra-root, html body) .ec .ec-dotsmenu .ec-projbar { background: transparent; border: 0; padding: 0 8px; }
+:is(#elitra-root, html body) .ec button.ec-open { background: transparent; border: 0; border-radius: 6px; color: var(--muted); width: 26px; height: 26px; padding: 0; opacity: 1; box-shadow: none; transform: none; font-size: 15px; }
+:is(#elitra-root, html body) .ec button.ec-open:hover:not(:disabled) { background: var(--g-neutral); color: var(--fg); transform: none; box-shadow: none; border: 0; opacity: 1; }
+:is(#elitra-root, html body) .ec button.ec-open.on, :is(#elitra-root, html body) .ec button.ec-open[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); opacity: 1; border: 0; }
+:is(#elitra-root, html body) .ec button.ec-open.on:hover:not(:disabled) { background: var(--accent-bg); color: var(--accent); }
+:is(#elitra-root, html body) .ec button.ec-open:active:not(:disabled) { background: var(--g-neutral); transform: none; padding: 0; }
+:is(#elitra-root, html body) .ec button.ec-open:focus-visible { outline: 2px solid var(--g-focus); outline-offset: -2px; }
+
+/* panel task rows: one line, hairline dividers */
+:is(#elitra-root, html body) .ec .ec-trows { gap: 0; }
+:is(#elitra-root, html body) .ec .ec-trow { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 1px 8px; gap: 8px; min-height: 24px; }
+:is(#elitra-root, html body) .ec .ec-trow:last-child { border-bottom: 0; }
+:is(#elitra-root, html body) .ec .ec-trow:hover { background: var(--g-neutral); border: 0; border-bottom: 1px solid var(--line); }
+:is(#elitra-root, html body) .ec .ec-trow:last-child:hover { border-bottom: 0; }
+:is(#elitra-root, html body) .ec .ec-trow .ec-task-name { font-weight: 400; font-size: 13px; color: var(--fg); }
+:is(#elitra-root, html body) .ec .ec-trow .ec-pct { font-size: 12px; font-weight: 600; min-width: 2.6em; color: var(--muted); }
+:is(#elitra-root, html body) .ec .ec-tbtns button { padding: 0 8px; font-size: 12px; line-height: 20px; }
+:is(#elitra-root, html body) .ec .ec-tbtns button:active:not(:disabled) { padding: 0 8px; }
+:is(#elitra-root, html body) .ec .ec-done-btn { background: transparent; border: 0; box-shadow: none; text-decoration: none; color: var(--muted); padding: 0 8px; font-size: 12px; line-height: 20px; }
+:is(#elitra-root, html body) .ec .ec-done-btn:hover:not(:disabled) { background: transparent; color: var(--fg); text-decoration: underline; border: 0; }
+:is(#elitra-root, html body) .ec .ec-done-btn:active:not(:disabled) { background: transparent; padding: 0 8px; }
+:is(#elitra-root, html body) .ec .ec-origin { padding: 2px 8px; gap: 6px; }
+:is(#elitra-root, html body) .ec .ec-origin .ec-field { padding: 1px 8px; font-size: 12px; line-height: 20px; }
+:is(#elitra-root, html body) .ec .ec-odot { background: var(--muted); border-radius: 50%; box-shadow: none; }
+:is(#elitra-root, html body) .ec .ec-odot.live { background: var(--ok); box-shadow: none; }
+

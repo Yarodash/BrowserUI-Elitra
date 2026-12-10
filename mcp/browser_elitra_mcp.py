@@ -1,0 +1,340 @@
+"""MCP server of Browser Elitra: Claude sees and drives the Chrome tabs Yarik shares (Tampermonkey badge
+«Elitra: раздать доступ к вкладке») and talks with the Elitra browser console. A thin wrapper over
+bridge/elitra_bridge.py: every tool sends one command to the bridge API (127.0.0.1:8766, hosted by the Browser
+Elitra server, server.py) and starts that server first if it is not running.
+
+Register (user scope):  claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py
+"""
+import asyncio
+import json
+import os
+import pathlib
+import sys
+
+import anyio
+from mcp import types
+from mcp.server.fastmcp import FastMCP
+from mcp.server.stdio import stdio_server
+from mcp.shared.message import SessionMessage
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bridge"))
+import elitra_bridge as bb  # noqa: E402
+import elitra_link as elitra  # noqa: E402  (link to the Elitra browser console: silent while the server is down)
+
+INSTRUCTIONS = """Browser Elitra: the Chrome tabs Yarik shares with you (badge bottom-left «Elitra: раздать доступ к вкладке») and his browser console.
+Typical flow: tabs → snapshot (elements with refs like [data-cb-ref=r12]) → fill / select / click by that selector → snapshot again.
+Without `tab`, a command goes to the shared tab Yarik used last. `frame`: top | frame id | part of the frame url (default: top, then each frame).
+Yarik presses Send / Submit himself: click refuses send / submit buttons; never touch captchas. Passwords come as ***.
+`events` returns what Yarik did in shared tabs (pages, clicks, typing, dialogs, selected text); pass `since` = the last `seq` you saw.
+A `selection` event means Yarik highlighted that text: usually he wants you to look at it (explain, use or answer it).
+If you were started with a prompt like «чекни вкладку tXXXX», call `tabs`, then `snapshot` / `text` for that tab, then
+run the Monitor tool (persistent) on `python -I D:/BrowserUI-Elitra/bridge/elitra_bridge.py watch --tab tXXXX` to see live events
+(it also follows every tab opened from that tab: their events carry their own tab id, see `share` with reason child).
+`screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
+`bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude opens there with --continue).
+Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
+badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
+on every load); a script may declare its own (buttons, toggles, sliders, selects, text, statuses, free slots), like
+Explorer Panels (see script_save). The code is the body of `async function (panel)` run in the page; return a
+function that undoes it (the ■ button calls it).
+`script_run` runs one in a shared tab. Prefer a page script to repeated eval_js: on GitHub and some other sites
+Tampermonkey runs only the first script added to a page, so a second eval_js there needs a reload.
+
+Elitra browser console (the user's chat with Claude in a web page). If the user says something like «используй browser
+elitra», «подключись к браузеру / к Elitra / к браузерной консоли», "use browser elitra" / "connect to the browser
+console", call the tool `connect_browser` right away (no questions) and follow what it returns; `disconnect_browser`
+undoes it. Messages typed in that console arrive as <channel source="browser-elitra" via="browser_console" ...> events
+when the session was started with --dangerously-load-development-channels server:browser-elitra: treat each as a
+message from the user and answer in plain text (the console shows the transcript, no reply tool needed). Lines
+'[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page."""
+
+mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
+
+
+def _call(cmd):
+    """Send one command; start the Elitra server (it hosts the bridge) once if it is down."""
+    cmd = {k: v for k, v in cmd.items() if v is not None and v != ""}
+    if "timeout" in cmd:
+        cmd["timeout"] = float(cmd["timeout"])
+    res = bb.send(cmd)
+    if res.get("down"):
+        started = bb.start()
+        if not started.get("ok", True) and not started.get("started"):
+            return started
+        res = bb.send(cmd)
+    return res
+
+
+async def run(cmd):
+    res = await anyio.to_thread.run_sync(_call, cmd)
+    return json.dumps(res, ensure_ascii=False, indent=1)
+
+
+def target(tab, frame, timeout):
+    return {"tab": tab, "frame": frame, "timeout": timeout}
+
+
+@mcp.tool()
+async def status() -> str:
+    """Start the Browser Elitra server if needed; the bridge version, shared tabs and the default tab."""
+    return json.dumps(await anyio.to_thread.run_sync(bb.start), ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def tabs() -> str:
+    """Shared tabs: id, url, title, seconds since last seen, frames. `default` is the tab commands go to."""
+    return await run({"op": "tabs"})
+
+
+@mcp.tool()
+async def events(since: int = 0, level: str = "key", wait: float = 0) -> str:
+    """Events from shared tabs after `since` (seq). level: key (pages, shares, submits, dialogs, files, launches) or
+    all (also clicks, typing, changes, new chat messages). wait: long-poll up to 25 s for new events."""
+    def go():
+        r = bb.request("GET", f"/events?since={int(since)}&wait={min(float(wait), 25)}", timeout=40)
+        if r.get("down"):
+            bb.start()
+            r = bb.request("GET", f"/events?since={int(since)}&wait=0", timeout=10)
+        if level == "key" and "events" in r:
+            r["events"] = [e for e in r["events"] if e.get("type") in bb.KEY_TYPES]
+        return r
+    return json.dumps(await anyio.to_thread.run_sync(go), ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def snapshot(tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Form elements with refs (use selector `[data-cb-ref=r12]`), dialogs, frames (with their elements) and the
+    start of the page text."""
+    return await run({"op": "snapshot", **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def text(selector: str = "", max: int = 20000, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Visible text of the page or of one element."""
+    return await run({"op": "text", "selector": selector, "max": max, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def fill(selector: str, value: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Set an input / textarea / React-controlled field / contenteditable editor (LinkedIn) to `value`."""
+    return await run({"op": "fill", "selector": selector, "value": value, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def click(selector_or_text: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Click an element by CSS selector or by its visible text. Refused for send / submit buttons (Yarik presses those)."""
+    return await run({"op": "click", "selector": selector_or_text, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def select(selector: str, text: str, free: bool = False, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Choose an option whose text equals (or starts with / contains) `text`.
+
+    Works on a native <select> and on comboboxes (react-select, Oracle picklists, MUI Autocomplete, [role=combobox]):
+    `selector` is the combobox input or its container; the text is typed, the list awaited and the option clicked.
+    free=True: only an option with exactly this text is picked; otherwise the typed text is kept as the value
+    (for skills / schools missing from the list: «Python» stays «Python», not «Python in Azure»).
+    """
+    return await run({"op": "select", "selector": selector, "text": text, "free": free, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def check(selector: str, checked: bool = True, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Check or uncheck a checkbox."""
+    return await run({"op": "check", "selector": selector, "checked": checked, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def radio(name: str, text: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Pick the radio button in group `name` whose label equals (or starts with) `text`."""
+    return await run({"op": "radio", "name": name, "text": text, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def upload(path: str, selector: str = "", tab: str = "", frame: str = "", timeout: float = 30) -> str:
+    """Attach a file under cv/ (e.g. cv/CV.pdf) to a file input; without a selector, the CV-looking one."""
+    return await run({"op": "upload", "path": path, "selector": selector, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def scroll(selector: str = "", tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Scroll an element (or the page) into view."""
+    return await run({"op": "scroll", "selector": selector, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def navigate(url: str, tab: str = "", timeout: float = 20) -> str:
+    """Load `url` in the shared tab (answers first, then leaves). Never repeat a navigate that timed out: check tabs."""
+    return await run({"op": "navigate", "url": url, "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def open_tab(url: str, tab: str = "", timeout: float = 20) -> str:
+    """Open `url` in a new tab; it shares itself if it opens on the same host."""
+    return await run({"op": "open", "url": url, "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def eval_js(js: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Run JavaScript in the page and return its value (an expression, or `(() => {...})()`)."""
+    return await run({"op": "eval", "js": js, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def css(css: str, persist: bool = False, tab: str = "", timeout: float = 20) -> str:
+    """Add CSS to the page; persist keeps it for this site on every load ("" with persist clears it)."""
+    return await run({"op": "css", "css": css, "persist": persist, "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def screenshot(tab: str = "", full_page: bool = False, timeout: float = 45) -> str:
+    """PNG of a shared tab, also when it is in the background or behind other windows (Yarik need not show it).
+    Saved as D:/BrowserUI-Elitra/uploads/shots/<tab>-<YYYYmmdd-HHMMSS>.png; returns {path, width, height, method}:
+    Read the path to look at it. full_page: the whole page, cut at 16384 px (`truncated`). Needs the Chrome extension
+    BrowserUI Elitra 1.1.0+ (extension/); a background capture briefly shows Chrome's «started debugging» bar.
+    A minimized Chrome window may fail (the error then asks to restore it)."""
+    return await run({"op": "screenshot", "fullPage": full_page, "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def command(json_cmd: str) -> str:
+    """Any bridge op as JSON, e.g. {"op":"wait","ms":1500} or {"op":"text","selector":"main","tab":"tabc12"}."""
+    try:
+        cmd = json.loads(json_cmd)
+    except ValueError as e:
+        return json.dumps({"ok": False, "error": f"bad json: {e}"})
+    return await run(cmd)
+
+
+@mcp.tool()
+async def scripts(host: str = "") -> str:
+    """Page scripts saved for sites (without code): id, name, match (hosts), auto, file. host: only those for it."""
+    return await run({"op": "scripts", "host": host})
+
+
+@mcp.tool()
+async def script_get(id: str) -> str:
+    """One page script with its code."""
+    return await run({"op": "script_get", "id": id})
+
+
+@mcp.tool()
+async def script_save(name: str, match: str = "", code: str = "", file: str = "", auto: bool | None = None,
+                      id: str = "", widgets: list | None = None, css: str | None = None) -> str:
+    """Save a page script for sites; their pages show its widgets on the badge (default: «▶ name» and «авто»).
+    match: hosts, comma separated (github.com covers its subdomains; * = every site); kept as is when updating.
+    code (or file: path to a .js file): the body of `async function (panel)` run in the page; it may return a
+    function that stops it (the ■ button calls it). Checked with `node --check` before saving.
+    auto: run on every page load (None: keep the current value; a new script starts with False).
+    widgets: its controls on the badge, left to right (None: keep; []: back to the default), like Explorer Panels:
+      {type: run} ▶/■ · {type: auto} · {type: button, label, do} (do: run|stop|toggle|auto or the script's action,
+      panel.on(do, fn)) · {type: toggle, value, label, default} · {type: slider, value, min, max, step, default,
+      label, width, unit} · {type: select, value, options, label, default} · {type: text, text: "wind {wind}"} ·
+      {type: status, value, label} (running/ok green, starting yellow, failed red) · {type: slot, name} (the script
+      fills panel.slot(name) with any HTML) · {type: separator}. Any widget: tooltip, when: running|stopped.
+      In the script: panel.get(name), panel.on(name, fn(value)), panel.set(name, value), panel.slot(name),
+      panel.flash(text). Settings (slider / toggle / select) are kept per script across reloads.
+    css: static CSS of the script (None: keep; "": remove). While the script is «авто» the userscript injects it
+      before the first paint (document-start, from its stored copy), so the page never shows its default look
+      between navigations; put the look there and keep only the logic in code. Removed when the script stops.
+    id: defaults to a slug of name; the same id replaces the script. Pages already open run new code after a reload
+    (widgets update at once)."""
+    if file:
+        try:
+            code = pathlib.Path(file).read_text(encoding="utf-8-sig")
+        except OSError as e:
+            return json.dumps({"ok": False, "error": f"file: {e}"}, ensure_ascii=False)
+    cmd = {"op": "script_save", "name": name, "match": match, "code": code, "id": id}
+    if auto is not None:
+        cmd["auto"] = auto
+    if widgets is not None:
+        cmd["widgets"] = widgets if widgets else ""
+    if css is not None:
+        cmd["css"] = css
+    return await run(cmd)
+
+
+@mcp.tool()
+async def script_auto(id: str, auto: bool = True) -> str:
+    """Turn a page script's auto-run (on every load of its sites) on or off; the badge's «авто» does the same."""
+    return await run({"op": "script_auto", "id": id, "auto": auto})
+
+
+@mcp.tool()
+async def script_remove(id: str) -> str:
+    """Delete a page script (its file and its badge buttons)."""
+    return await run({"op": "script_remove", "id": id})
+
+
+@mcp.tool()
+async def script_run(id: str, action: str = "run", tab: str = "", timeout: float = 20) -> str:
+    """Run (action=run) or stop (action=stop) a page script in a shared tab, like its «▶» / «■» button."""
+    return await run({"op": "script", "script": id, "action": action, "tab": tab, "frame": "top", "timeout": timeout})
+
+
+@mcp.tool()
+async def launchers() -> str:
+    """Folders bound to the badge's «▸ Claude» button."""
+    return await run({"op": "launchers"})
+
+
+@mcp.tool()
+async def bind_folder(folder: str = "", label: str = "") -> str:
+    """Bind a project folder to the badge's «▸ Claude» button: pressing it (or Alt+Shift+C) shares the tab and
+    opens `claude --continue "чекни вкладку ..."` in that folder. Default folder: this Claude session's folder."""
+    return await run({"op": "bind", "folder": folder or os.getcwd(), "label": label})
+
+
+@mcp.tool()
+async def unbind_folder(id_or_folder: str) -> str:
+    """Remove a bound folder (by launcher id or folder path)."""
+    return await run({"op": "unbind", "id": id_or_folder})
+
+
+@mcp.tool()
+async def connect_browser() -> str:
+    """Connect this session to the Elitra browser console («используй browser elitra», «подключись к браузеру»): the user
+    then continues the chat with this session from the browser. Returns what to do next."""
+    return await anyio.to_thread.run_sync(elitra.set_chat, True)
+
+
+@mcp.tool()
+async def disconnect_browser() -> str:
+    """Remove this session from the Elitra browser console's chat list (undo connect_browser)."""
+    return await anyio.to_thread.run_sync(elitra.set_chat, False)
+
+
+@mcp.tool()
+async def console_status() -> str:
+    """Is the Elitra browser console reachable, and under which session id this session is registered."""
+    return json.dumps(elitra.status(), ensure_ascii=False)
+
+
+async def serve():
+    """FastMCP's stdio loop, plus the experimental `claude/channel` capability and channel notifications."""
+    server = mcp._mcp_server
+    loop = asyncio.get_running_loop()
+    opts = server.create_initialization_options(experimental_capabilities={"claude/channel": {}})
+    handler = server.request_handlers[types.ListToolsRequest]
+
+    async def list_tools(req):  # the client lists tools right after initialization: channel pushes are safe from here on
+        elitra.READY.set()
+        return await handler(req)
+    server.request_handlers[types.ListToolsRequest] = list_tools
+
+    async with stdio_server() as (read, write):
+        async def notify(item):
+            meta = {"via": "browser_console", "msg_id": str(item.get("id", "")), "ts": str(item.get("ts", ""))}
+            note = types.JSONRPCNotification(jsonrpc="2.0", method="notifications/claude/channel",
+                                             params={"content": item["text"], "meta": meta})
+            await write.send(SessionMessage(types.JSONRPCMessage(note)))
+        elitra.start(lambda item: asyncio.run_coroutine_threadsafe(notify(item), loop).result(10))
+        try:
+            await server.run(read, write, opts)
+        finally:
+            await anyio.to_thread.run_sync(elitra.shutdown)
+
+
+if __name__ == "__main__":
+    anyio.run(serve)

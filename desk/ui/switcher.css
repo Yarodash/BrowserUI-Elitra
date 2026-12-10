@@ -1,0 +1,13 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:rgba(1,4,9,.55);font:14px "Segoe UI",system-ui,sans-serif;color:#e6edf3;user-select:none}
+#box{width:min(640px,92vw);margin:12vh auto 0;background:#0d1117;border:1px solid #30363d;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}
+#q{width:100%;height:46px;border:0;border-bottom:1px solid #21262d;background:#010409;color:#e6edf3;padding:0 16px;font:inherit;font-size:16px;outline:none;user-select:text}
+#list{max-height:56vh;overflow:auto;padding:6px}
+.it{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-radius:8px;cursor:pointer}
+.it.sel{background:#1f6feb}
+.it .k{flex:none;font-size:11px;color:#8b949e;min-width:78px}
+.it.sel .k{color:#cfe3ff}
+.it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .u{flex:none;max-width:40%;font-size:12px;color:#8b949e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.help .it{cursor:default}
+#hint{padding:8px 14px;font-size:12px;color:#8b949e;border-top:1px solid #21262d}

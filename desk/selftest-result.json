@@ -1,0 +1,95 @@
+{
+  "ok": true,
+  "tabs": [
+    {
+      "url": "https://github.com/",
+      "title": "GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub",
+      "ids": [
+        "elitra-root",
+        "elitra-console"
+      ],
+      "claudeButtons": 2,
+      "panelVisibleToSite": false,
+      "trustedTypes": true
+    },
+    {
+      "url": "https://www.youtube.com/",
+      "title": "YouTube",
+      "ids": [
+        "elitra-root",
+        "elitra-console"
+      ],
+      "claudeButtons": 2,
+      "panelVisibleToSite": false,
+      "trustedTypes": true
+    }
+  ],
+  "events": [
+    "console:dom-ready",
+    "console:did-stop-loading",
+    "gh:dom-ready",
+    "gh:did-stop-loading",
+    "yt:dom-ready",
+    "yt:did-stop-loading",
+    "yt:did-start-loading",
+    "yt:did-stop-loading"
+  ],
+  "step": "png",
+  "loaded": [
+    true,
+    true,
+    true
+  ],
+  "pageScriptErrors": [],
+  "scriptFile": "D:\\BrowserUI-Elitra\\browser\\page-script.js",
+  "consoleFill": true,
+  "consoleComposer": "[ПКМ на https://github.com/] «тест»",
+  "windowOpenNewTab": true,
+  "keys": {
+    "ctrl1": true,
+    "f11On": true,
+    "f11Off": true,
+    "switcherOn": true,
+    "htmlFullscreen": true,
+    "htmlFsBounds": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1174
+    },
+    "winFs": true,
+    "htmlFsLeft": true
+  },
+  "png": {
+    "switcher": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-switcher.png",
+      "w": 1500,
+      "h": 874
+    },
+    "help": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-help.png",
+      "w": 1500,
+      "h": 874
+    },
+    "strip": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-strip.png",
+      "w": 1484,
+      "h": 76
+    },
+    "console": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-console.png",
+      "w": 420,
+      "h": 785
+    },
+    "github": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-github.png",
+      "w": 1074,
+      "h": 824
+    },
+    "youtube": {
+      "file": "D:\\BrowserUI-Elitra\\desk\\selftest-youtube.png",
+      "w": 1074,
+      "h": 824
+    }
+  }
+}

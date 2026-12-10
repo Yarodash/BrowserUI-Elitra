@@ -1,8 +1,9 @@
-// React side of the Elitra panel: renders every component from components/*.jsx (see build.py).
-// Each component gets props { api, location }: api.get(path) / api.post(path, obj) talk to server.py.
+// Entry of the React console: ElitraUI.mount(container, {api, onPoll, height, state}) -> unmount().
+// All data is in store.js, all visuals in ui/App.jsx. ctx.state.draft mirrors the site-style draft flag.
 import { Component } from 'react';
 import { createRoot } from 'react-dom/client';
-import components from '../components/_index.gen.js';
+import App from '../ui/App.jsx';
+import { createStore } from './store.js';
 
 class Boundary extends Component {
   state = { error: null };
@@ -10,9 +11,8 @@ class Boundary extends Component {
   render() {
     if (this.state.error) {
       return (
-        <div style={{ color: '#f85149', font: '12px ui-monospace,Consolas,monospace', padding: '6px 10px',
-          background: '#0d1117', border: '1px solid #f85149', borderRadius: 8 }}>
-          ⚠ {this.props.name}: {String(this.state.error.message || this.state.error)}
+        <div style={{ color: '#f85149', font: '12px monospace', padding: '6px 10px', background: '#161b22', border: '1px solid #f85149', borderRadius: 8 }}>
+          ⚠ консоль: {String(this.state.error.message || this.state.error)}
         </div>
       );
     }
@@ -20,19 +20,11 @@ class Boundary extends Component {
   }
 }
 
-function App({ ctx }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {components.map(({ name, Component: C }) => (
-        <Boundary key={name} name={name}><C {...ctx} /></Boundary>
-      ))}
-    </div>
-  );
-}
-
-export const count = components.length;
 export function mount(container, ctx) {
+  ctx = ctx || {};
+  ctx.state = ctx.state || {};
+  const store = createStore(ctx);
   const root = createRoot(container);
-  root.render(<App ctx={ctx} />);
-  return () => root.unmount();
+  root.render(<Boundary><App store={store} /></Boundary>);
+  return () => { store.stop(); root.unmount(); };
 }

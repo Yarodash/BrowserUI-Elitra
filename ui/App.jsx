@@ -1,0 +1,1537 @@
+// The whole look of the Elitra console in ONE file: every component below, plus the CSS block `const CSS`.
+// Data and logic live in ../browser/store.js (polling, actions); this file only draws what the store holds.
+// To change the interface edit this file only. CSS edits apply live in open pages (no reload): server.py takes the
+// text of `const CSS` (it must stay in exactly this form, no backticks or dollar-brace inside) and the store swaps
+// a constructable stylesheet. Nothing here may reference CSS, so esbuild drops it from the bundle.
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+
+let DOC = document;  // the document the console lives in: the page, or the Picture-in-Picture window
+
+// Page-level roots (cluster, panel, cards, menus) live under <html>, not <body>: a filter / transform / padding on the site's body must not
+// move or clip position:fixed things. Re-attached if a site script drops it.
+const PAGE_HOSTS = new WeakMap();
+function pageHost() {
+  const d = DOC;
+  let h = PAGE_HOSTS.get(d);
+  if (!h) {
+    h = d.createElement('div');
+    h.className = 'ec-pagehost';
+    h.style.cssText = 'display: contents;';
+    PAGE_HOSTS.set(d, h);
+    const MO = (d.defaultView && d.defaultView.MutationObserver) || MutationObserver;
+    h._mo = new MO(() => { if (!h.isConnected && d.documentElement) d.documentElement.appendChild(h); });
+    h._mo.observe(d.documentElement, { childList: true });
+  }
+  if (!h.isConnected && d.documentElement) d.documentElement.appendChild(h);
+  return h;
+}
+function releasePageHost(d) {  // the console was unmounted: leave nothing behind in the page
+  const h = PAGE_HOSTS.get(d);
+  if (!h) return;
+  PAGE_HOSTS.delete(d);
+  if (h._mo) h._mo.disconnect();
+  h.remove();
+}
+
+const CSS = /* css */ `/*@elitra-css*/
+.ec, .ecm, .ecm-toast, .ecm-light {
+  --bg: #0f1216; --panel: #161b22; --panel2: #1c232d; --line: #ffffff14; --line2: #ffffff26;
+  --fg: #d7dce2; --fg-strong: #f0f3f6; --muted: #8b949e; --accent: #7aa2f7; --accent-bg: #7aa2f71a;
+  --name: #7fd49b; --gt: #8bc34a; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+  --ui: system-ui, "Segoe UI", -apple-system, Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+  font: 13.5px/1.45 var(--ui); color: var(--fg); text-align: left; letter-spacing: normal;
+}
+.ec *, .ec *::before, .ec *::after, .ecm *, .ecm *::before, .ecm *::after { box-sizing: border-box; }
+.ec {
+  background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; display: flex; flex-direction: column;
+  overflow: hidden; box-shadow: 0 8px 28px rgba(0,0,0,.35);
+}
+.ec button, .ecm button { font: 500 12.5px/1.2 var(--ui); cursor: pointer; color: var(--fg); background: #ffffff0d;
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; margin: 0; white-space: nowrap; transition: background .12s, border-color .12s, color .12s; }
+.ec button:hover, .ecm button:hover { background: #ffffff1c; border-color: var(--line2); color: var(--fg-strong); }
+.ec button:disabled, .ecm button:disabled { opacity: .45; cursor: default; }
+.ec button.ec-primary, .ecm button.ecm-primary { background: #4c7bd9; border-color: transparent; color: #fff; font-weight: 600; }
+.ec button.ec-primary:hover, .ecm button.ecm-primary:hover { background: #5f8ae6; color: #fff; }
+.ec a, .ecm a { color: var(--accent); text-decoration: none; }
+.ec a:hover, .ecm a:hover { text-decoration: underline; color: #9bb8fa; }
+.ec ::selection, .ecm ::selection { background: #7aa2f744; }
+.ec-body,
+.ec-input,
+.ecm-input { scrollbar-width: thin; scrollbar-color: #ffffff30 transparent; }
+
+/* header */
+
+.ec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; box-shadow: 0 0 0 3px #d299221f; }
+.ec-dot[data-state="ok"] { background: var(--ok); box-shadow: 0 0 0 3px #3fb9501f; }
+.ec-dot[data-state="warn"] { background: var(--warn); }
+.ec-dot[data-state="err"] { background: var(--err); box-shadow: 0 0 0 3px #f851491f; }
+
+.ec-main { display: flex; flex-direction: column; position: relative; min-height: 0; }
+.ec.collapsed .ec-main { display: none; }
+.ec-pane { display: flex; flex-direction: column; min-height: 0; }
+.ec-pane[hidden] { display: none; }
+/* the bridge's badge row sits right under the header (collapsed behind «Кнопки» by default) */
+
+.ec-main { order: 2; }
+.ec-vgrip { order: 3; position: relative; flex: none; height: 9px; cursor: ns-resize; touch-action: none; background: var(--panel); border-top: 1px solid var(--line); }
+.ec-vgrip::after { content: ""; position: absolute; left: 50%; top: 3px; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: #ffffff30; transition: background .12s; }
+.ec-vgrip:hover::after { background: var(--accent); }
+.ec.collapsed .ec-vgrip { display: none; }
+
+/* full-window mode (in the page, not the browser's Fullscreen API) */
+.ec.ec-full { position: fixed; left: 0; top: 0; right: 0; bottom: 0; width: auto; max-width: none; height: auto; margin: 0; z-index: 2147483500; border-radius: 0; }
+.ec.ec-full .ec-main { flex: 1; min-height: 0; }
+.ec.ec-full .ec-pane:not([hidden]) { flex: 1; min-height: 0; }
+.ec.ec-full .ec-feedbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ec.ec-full .ec-body { flex: 1; height: auto; min-height: 0; }
+
+/* shelf */
+
+.ec-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 300px; height: 24px; padding: 0 3px 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #ffffff08; }
+.ec-chip a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.ec .ec-chip button { background: transparent; border-color: transparent; color: var(--muted); padding: 2px 8px; font-size: 11.5px; border-radius: 999px; }
+.ec .ec-chip button:hover { background: #ffffff14; color: var(--fg-strong); }
+.ec-note { color: var(--muted); font-size: 12.5px; }
+.ec-qs { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.ec-q { padding: 8px 12px; border: 1px solid #7aa2f740; border-radius: 8px; background: var(--accent-bg); }
+.ec-q-text { font-weight: 600; margin-bottom: 6px; white-space: pre-wrap; color: var(--fg-strong); }
+.ec-q-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ec .ec-q-opts button { border-color: #7aa2f766; color: var(--accent); }
+.ec .ec-q-opts button:hover { background: #7aa2f726; color: #b4c9fb; }
+
+/* tasks */
+
+.ec-task-name { font-weight: 600; color: var(--fg-strong); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-task-meta { color: var(--muted); }
+
+.ec-task-wait { color: var(--warn); padding-right: 8px; }
+.ec-bar { width: 72px; height: 6px; border-radius: 3px; background: #ffffff14; flex: none; overflow: hidden; }
+.ec-bar > i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #4c7bd9, #7aa2f7); }
+.ec-task-note { color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* feed */
+.ec-feedbox { position: relative; }
+.ec-body { scroll-behavior: auto; overflow: auto; overscroll-behavior: contain; padding: 12px; height: var(--h, 360px); background: var(--bg); }
+.ec-postwrap { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; }
+.ec-arrows { color: #ffffff30; padding: 8px 0 0; flex: none; font: 600 11px/1.2 var(--mono); }
+.ec-post { flex: 0 1 auto; min-width: min(260px, 100%); max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; }
+.ec-post.ec-mine { background: #7aa2f71c; border-color: #7aa2f750; }
+.ec-ph { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; font-size: 12px; }
+.ec-name { color: var(--name); font-weight: 650; font-size: 13px; }
+.ec-you { color: var(--muted); }
+.ec-time { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ec .ec-no { color: var(--muted); font-size: 11.5px; margin-left: auto; cursor: pointer; padding-left: 8px; }
+.ec .ec-no:hover { color: var(--accent); text-decoration: none; }
+.ec-pb { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+.ec-gt { color: var(--gt); }
+.ec-quote { color: var(--accent); cursor: pointer; background: var(--accent-bg); border-radius: 4px; padding: 0 3px; }
+.ec-quote:hover { text-decoration: underline; }
+.ec-pic { display: block; max-height: 260px; max-width: 100%; margin: 6px 0 2px; border: 1px solid var(--line); border-radius: 8px; }
+.ec .ec-pic { cursor: zoom-in; }
+.ec-pstatus { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+.ec .ec-ctxq { margin-top: 6px; padding: 2px 0 2px 10px; border-left: 2px solid var(--line2); color: var(--muted); font-size: 11.5px; word-break: break-word; }
+.ec-sys { text-align: center; color: var(--muted); font-size: 12px; margin: 4px 0 10px; }
+.ec-down { position: absolute; right: 22px; bottom: 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.ec .ec-down { background: #4c7bd9; border-color: transparent; color: #fff; padding: 6px 14px; }
+.ec .ec-down:hover { background: #5f8ae6; color: #fff; }
+
+/* agents */
+.ec .ec-pct { font: 800 18px/1 var(--ui); font-variant-numeric: tabular-nums; min-width: 3.1em; text-align: right; color: var(--accent); }
+
+.ec .ec-small { font-size: 10.5px; }
+.ec .ec-agent-top { display: flex; align-items: center; gap: 14px; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ec .ec-agent-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.ec .ec-agent-task { font-weight: 600; color: var(--fg-strong); white-space: pre-wrap; max-height: 4.4em; overflow: auto; }
+.ec .ec-bar-wide { width: 100%; height: 8px; border-radius: 4px; }
+
+/* composer */
+.ec-form { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); align-items: flex-end; }
+.ec-input { flex: 1; min-width: 0; field-sizing: content; min-height: 1.45em; max-height: calc(9.45em + 18px); overflow-y: auto; resize: none;
+  padding: 8px 12px; margin: 0; background: var(--bg); color: var(--fg-strong); border: 1px solid var(--line2); border-radius: 10px;
+  font: 13.5px/1.45 var(--ui); outline: none; }
+.ec-input::placeholder, .ecm-input::placeholder { color: #6b7480; }
+.ec-input:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
+.ec .ec-btns-col { display: flex; flex-direction: row; gap: 6px; }
+.ec .ec-btns-col button { padding: 8px 14px; border-radius: 8px; }
+.ec .ec-thumbs, .ecm .ec-thumbs { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; width: 100%; }
+.ec .ec-thumbs:empty, .ecm .ec-thumbs:empty { display: none; }
+.ec .ec-thumb, .ecm .ec-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px; }
+.ec .ec-thumb img, .ecm .ec-thumb img { display: block; max-width: 72px; max-height: 72px; border-radius: 5px; }
+.ec .ec-thumb.err, .ecm .ec-thumb.err { color: var(--err); }
+.ec .ec-thumb button, .ecm .ec-thumb button { padding: 1px 8px; font-size: 11px; }
+
+/* project tab */
+
+  /* children keep their height; the tab scrolls (overflow:hidden .ec-files used to shrink and clip) */
+
+.ec-svcs { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ec-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.ec-err { color: var(--err); font-weight: 600; }
+
+/* context menu, toast, picture viewer */
+.ecm { position: fixed; z-index: 2147483600; width: 376px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line2);
+  border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.55); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.ecm button.ecm-item { text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 7px 10px; background: transparent; border-color: transparent; }
+.ecm button.ecm-item:hover { background: #ffffff14; }
+.ecm-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
+.ecm-sep { height: 1px; background: var(--line); margin: 0 4px; }
+.ecm-ctx { color: var(--name); font-size: 12px; max-height: 3.9em; overflow: hidden; word-break: break-word; padding: 0 6px; }
+.ecm-input { width: 100%; field-sizing: content; min-height: 1.45em; max-height: calc(9.45em + 18px); overflow-y: auto; resize: none; padding: 8px 10px; margin: 0;
+  background: var(--bg); color: var(--fg-strong); border: 1px solid var(--line2); border-radius: 8px; font: 13.5px/1.45 var(--ui); outline: none; }
+.ecm-input:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
+.ecm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 2px; min-width: 0; }
+.ecm .ecm-row > button, .ecm .ecm-row > .ecm-auto { flex: none; white-space: nowrap; }
+.ecm .ecm-row .ecm-primary { margin-left: auto; }
+.ecm .ecm-row .ecm-grow { display: none; }
+.ecm .ecm-row button { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.ecm .ecm-row .ecm-auto { height: 26px; display: inline-flex; align-items: center; gap: 6px; line-height: 1; white-space: nowrap; }
+.ecm .ecm-row .ecm-auto input { width: 14px; height: 14px; margin: 0; flex: none; }
+.ecm-grow { flex: 1; }
+.ecm-auto { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.ecm-auto input { margin: 0; accent-color: #4c7bd9; }
+.ecm button.ecm-mic.on { background: #f8514926; border-color: #f8514980; color: #ffb4ae; }
+.ecm-status { min-height: 16px; font-size: 12px; color: var(--muted); padding: 0 6px 2px; }
+.ecm-toast { position: fixed; z-index: 2147483600; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--panel2);
+  border: 1px solid var(--line2); border-radius: 10px; padding: 9px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); color: var(--fg-strong); }
+.ecm-light { position: fixed; z-index: 2147483600; left: 0; top: 0; right: 0; bottom: 0; background: rgba(5,7,10,.85);
+  display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+.ecm-light img { max-width: 95vw; max-height: 95vh; border-radius: 8px; background: #fff; }
+/* adaptive layout: narrow first (the floating window, ~420px), the wide variant from 720px of the console's own width */
+.ec { container-type: inline-size; }
+.ec-form { flex: none; }
+
+.ec-dot { order: 0; }
+
+.ec-task-name { flex: 0 1 auto; min-width: 0; }
+.ec-task-meta,
+.ec-task-wait,
+.ec .ec-pct { flex: none; white-space: nowrap; }
+
+.ec-task-note { flex: 1 1 100%; max-width: 100%; order: 3; }
+
+.ec-post { min-width: min(200px, 100%); }
+.ec .ec-q-opts button { white-space: normal; text-align: left; }
+.ec-q { min-width: 0; }
+
+/* console inside a box of fixed height (the floating window): the feed takes what is left, nothing overlaps */
+.ec.ec-fill { height: 100%; }
+.ec.ec-fill .ec-main { flex: 1; min-height: 0; }
+.ec.ec-fill .ec-pane:not([hidden]) { flex: 1; min-height: 0; }
+.ec.ec-fill .ec-feedbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ec.ec-fill .ec-body { flex: 1; height: auto; min-height: 0; }
+/* hover / pressed / keyboard focus for everything clickable */
+.ec button,
+.ecm button,
+.ec-chip,
+.ec-post,
+.ec-quote,
+.ec-vgrip::after,
+.ec-input,
+.ecm-input {
+  transition: background-color .12s, border-color .12s, color .12s, transform .12s, box-shadow .12s; }
+.ec button:active:not(:disabled), .ecm button:active:not(:disabled) { transform: translateY(1px) scale(.98); background: #ffffff08; border-color: var(--line2); }
+.ec button.ec-primary:active:not(:disabled), .ecm button.ecm-primary:active:not(:disabled) { background: #3b66bf; }
+.ec button.ec-down:active:not(:disabled) { background: #3b66bf; }
+
+.ec .ec-chip button:active { background: #ffffff26; }
+.ec .ec-q-opts button:active { background: #7aa2f745; color: #c3d3fb; }
+.ecm button.ecm-item:active { background: #ffffff24; }
+.ecm button.ecm-mic.on:hover { background: #f8514938; }
+.ec button:focus-visible, .ecm button:focus-visible, .ec a:focus-visible, .ecm a:focus-visible, .ec-vgrip:focus-visible,
+.ec .ec-no:focus-visible, .ec .ec-quote:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ec a:active, .ecm a:active { color: #c3d3fb; }
+.ec .ec-no:hover { color: var(--accent); }
+.ec .ec-no:active { color: #c3d3fb; }
+.ec-quote:hover { background: #7aa2f733; }
+.ec-quote:active { background: #7aa2f755; }
+.ec-chip:hover { border-color: var(--line2); background: #ffffff10; }
+.ec-post:hover { border-color: var(--line2); }
+.ec-post.ec-mine:hover { border-color: #7aa2f780; }
+
+.ec-input:hover:not(:focus), .ecm-input:hover:not(:focus) { border-color: #ffffff3d; }
+.ec-vgrip:hover { background: var(--panel2); }
+.ec-vgrip:active { background: #232b38; }
+.ec-vgrip:active::after { background: var(--accent); }
+.ec-thumb button:hover { border-color: var(--err); color: #ffb4ae; }
+.ecm-auto:hover { color: var(--fg-strong); }
+@media (prefers-reduced-motion: reduce) {
+  .ec *, .ecm *, .ec-vgrip::after { transition: none !important; }
+  .ec button:active:not(:disabled), .ecm button:active:not(:disabled) { transform: none !important; }
+}
+/* projects row, dark native controls */
+.ec, .ecm { color-scheme: dark; }
+.ec-projbar { position: relative; display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 10px; background: var(--panel2); border-bottom: 1px solid var(--line); }
+.ec-bar-label { flex: none; font-weight: 600; font-size: 12px; color: var(--muted); }
+.ec .ec-pill { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; background: #ffffff08; color: var(--muted); }
+.ec .ec-pill:hover { color: var(--fg-strong); }
+.ec .ec-pill.on { background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
+.ec .ec-pill.done { opacity: .55; }
+.ec-pdot { width: 7px; height: 7px; border-radius: 50%; background: #6b7480; display: inline-block; flex: none; }
+.ec-pdot.ok { background: var(--ok); box-shadow: 0 0 0 3px #3fb9502b; }
+.ec-pdot.start { background: transparent; border: 1px solid var(--warn); }
+.ec .ec-add { flex: none; padding: 3px 11px; }
+.ec-addpop { display: flex; flex-direction: column; gap: 6px; padding: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+.ec-field { width: 100%; padding: 7px 10px; margin: 0; background: var(--bg); color: var(--fg-strong); border: 1px solid var(--line2); border-radius: 8px; font: 13px/1.4 var(--ui); outline: none; }
+.ec-field:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
+.ec-field::placeholder { color: #6b7480; }
+.ec-pop-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ec-pop-msg { font-size: 12px; color: var(--muted); }
+/* horizontal rows: no scrollbar, fades and edge buttons only where there is more to see */
+
+
+.ec-body { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.ec-body:hover { scrollbar-color: #ffffff40 transparent; }
+
+/* size levels, from the console's own box: XS button / S compact + menu / M / L / XL with a sidebar */
+
+.ec .ec-mini { display: none; }
+
+/* XS: one button */
+.ec[data-size="XS"] { border-radius: 12px; box-shadow: none; }
+.ec[data-size="XS"] > :not(.ec-mini) { display: none !important; }
+.ec[data-size="XS"] .ec-mini { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; position: relative;
+  width: 100%; height: 100%; min-height: 40px; padding: 2px; border: 0; border-radius: inherit; background: var(--panel); color: var(--fg-strong); overflow: hidden; }
+.ec[data-size="XS"] .ec-mini:hover { background: #222b38; }
+.ec .ec-mini-top { display: inline-flex; align-items: center; gap: 4px; }
+.ec .ec-mini-label { font: 650 11px/1 var(--ui); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ec .ec-unread { width: 8px; height: 8px; border-radius: 50%; background: #4c7bd9; box-shadow: 0 0 0 2px #4c7bd966; }
+.ec .ec-mini-bar { position: absolute; left: 6px; right: 6px; bottom: 3px; width: auto; height: 3px; }
+
+/* S: compact header with «Меню», short posts, one-line composer */
+
+.ec[data-size="S"] .ec-vgrip { display: none; }
+
+.ec[data-size="S"] .ec-time,
+.ec[data-size="S"] .ec-no,
+.ec[data-size="S"] .ec-arrows { display: none; }
+.ec[data-size="S"] .ec-body { padding: 6px; }
+.ec[data-size="S"] .ec-postwrap { margin: 0 0 4px; }
+.ec[data-size="S"] .ec-post { padding: 4px 8px 6px; border-radius: 8px; min-width: 0; font-size: 12.5px; }
+.ec[data-size="S"] .ec-ph { margin-bottom: 1px; }
+.ec[data-size="S"] .ec-form { padding: 6px; gap: 6px; flex-wrap: nowrap; }
+.ec[data-size="S"] .ec-btns-col button:first-child { display: none; }
+.ec[data-size="S"] .ec-btns-col button { padding: 6px 10px; }
+.ec[data-size="S"] .ec-input { padding: 6px 8px; min-width: 0; }
+
+/* L: shelf and tasks side by side */
+
+
+/* «Ещё» dropdown of the header actions */
+
+/* calmer UI: chip buttons and post numbers only on hover, «Фото» as a text link */
+
+.ec .ec-no { opacity: 0; }
+.ec .ec-post:hover .ec-no, .ec .ec-no:focus-visible { opacity: 1; }
+.ec .ec-link-btn { background: transparent; border-color: transparent; color: var(--muted); text-decoration: underline; padding: 6px 6px; font-size: 12px; }
+.ec .ec-link-btn:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--accent); }
+
+/* bare console: the feed and the composer only; resize grip appears on hover */
+.ec { position: relative; }
+.ec .ec-vgrip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; background: transparent; border: 0; opacity: 0; transition: opacity .15s; }
+.ec:hover .ec-vgrip, .ec .ec-vgrip:active { opacity: 1; }
+.ec-body .ec-qs { margin: 4px 0 8px; }
+.ec .ec-grip { flex: none; position: relative; display: flex; justify-content: flex-end; align-items: stretch; height: 28px; background: var(--panel); border-bottom: 1px solid var(--line); user-select: none; touch-action: none; transition: background-color .12s; }
+.ec .ec-grip::before { content: ""; position: absolute; left: 50%; top: 12px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: #ffffff30; transition: background-color .12s; }
+.ec .ec-grip-drag { cursor: grab; }
+.ec .ec-grip-drag:hover { background: #1c242f; }
+.ec .ec-grip-drag:hover::before { background: var(--accent); }
+.ec .ec-grip-drag:active { cursor: grabbing; }
+.ec .ec-x { width: 36px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 600 15px/1 var(--ui); opacity: .7; }
+.ec .ec-fs { width: 34px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 500 15px/1 var(--ui); opacity: .8; }
+.ec .ec-pop { width: 34px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 500 15px/1 var(--ui); opacity: .8; }
+.ec .ec-grip svg { width: 16px; height: 16px; }
+.ec .ec-pop:hover { opacity: 1; background: #ffffff14; color: var(--fg-strong); border: 0; }
+.ec .ec-pop:focus-visible { outline-offset: -2px; }
+.ec .ec-fs:hover { opacity: 1; background: #ffffff14; color: var(--fg-strong); border: 0; }
+.ec .ec-fs:focus-visible { outline-offset: -2px; }
+.ec .ec-x:hover { opacity: 1; background: #5a2a2f; color: #ffd0cc; border: 0; }
+.ec .ec-x:focus-visible { opacity: 1; outline-offset: -2px; }
+.ec .ec-agent-bar { display: flex; align-items: center; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ec .ec-pct-big { font-size: 28px; min-width: 2.4em; }
+
+/* the page-level ⋮ button and its panel (portal into <body>, inside a display:contents .ec wrapper) */
+.ec.ec-dotsroot { display: contents; container-type: normal; background: none; border: 0; box-shadow: none; overflow: visible; height: auto; }
+/* voice auto-record indicator: always visible while the microphone is on */
+.ec .ec-cluster .ec-rec { pointer-events: auto; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px 0 8px; border-radius: 11px; white-space: nowrap;
+  background: #3a1a1ee6; border: 1px solid #f8514980; color: #ffb4ae; font: 600 11.5px/1 var(--ui); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.ec .ec-cluster .ec-rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #f85149; animation: ec-rec 1.6s ease-in-out infinite; }
+.ec .ec-cluster .ec-rec.err::before { display: none; }
+.ec .ec-cluster button.ec-rec:hover { background: #4a2024; color: #ffd0cc; }
+@keyframes ec-rec { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ec .ec-cluster .ec-rec::before { animation: none; } }
+/* progress pills of agents working on this page (top right) */
+.ec .ec-pills { position: fixed; top: 12px; right: 12px; z-index: 2147483540; width: 260px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.ec .ec-pill { pointer-events: auto; touch-action: none; user-select: none; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 8px 10px 9px; cursor: pointer; text-align: left;
+  background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 6px 22px rgba(0,0,0,.45); color: var(--fg); font: 12px/1.35 var(--ui);
+  animation: ec-pill-in .2s ease-out both; transition: opacity .4s ease; }
+.ec .ec-pill:hover { border-color: var(--accent); }
+.ec .ec-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec .ec-pill.out { opacity: 0; pointer-events: none; }
+.ec .ec-pill-top { display: flex; justify-content: space-between; gap: 8px; }
+.ec .ec-pill-top b { color: var(--fg-strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec .ec-pill-top time { flex: none; color: var(--muted); font-size: 11px; }
+.ec .ec-pill-task { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec .ec-pill-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ec .ec-pill-bar { display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: #ffffff1c; overflow: hidden; }
+.ec .ec-pill-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .6s ease; }
+.ec .ec-pill.done .ec-pill-bar i { background: var(--ok); }
+.ec .ec-pill.pulse { animation: ec-pill-pulse .9s ease-out; }
+@keyframes ec-pill-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes ec-pill-pulse { 0% { box-shadow: 0 6px 22px rgba(0,0,0,.45), 0 0 0 0 #7aa2f7aa; } 100% { box-shadow: 0 6px 22px rgba(0,0,0,.45), 0 0 0 9px #7aa2f700; } }
+@media (prefers-reduced-motion: reduce) { .ec .ec-pill { animation: none; } .ec .ec-pill.pulse { animation: none; border-color: var(--accent); } .ec .ec-pill-bar i { transition: none; } }
+/* new-message cards (Telegram-style), bottom-right above the cluster */
+.ec .ec-toasts { position: fixed; right: 12px; bottom: 52px; z-index: 2147483540; width: 320px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.ec .ec-toast { pointer-events: auto; position: relative; display: flex; gap: 10px; align-items: flex-start; padding: 9px 28px 9px 9px; text-align: left; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.5); color: var(--fg); font: 12.5px/1.35 var(--ui);
+  animation: ec-toast-in .2s ease-out both; }
+.ec .ec-toast:hover { border-color: var(--accent); }
+.ec .ec-toast:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec .ec-toast.old { opacity: .85; }
+.ec .ec-toast-ava { flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent-bg); color: #b4c9fb; font: 700 14px/1 var(--ui); }
+.ec .ec-toast-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ec .ec-toast-head { display: flex; justify-content: space-between; gap: 8px; }
+.ec .ec-toast-head b { color: var(--fg-strong); font-weight: 600; }
+.ec .ec-toast-head time { color: var(--muted); font-size: 11px; }
+.ec .ec-toast-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.ec .ec-toast.old .ec-toast-text { -webkit-line-clamp: 1; }
+.ec .ec-toast-x { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; padding: 0; display: flex; align-items: center; justify-content: center; background: none; border: 0; border-radius: 50%; color: var(--muted); font-size: 11px; cursor: pointer; }
+.ec .ec-toast-x:hover { background: #ffffff1a; color: var(--fg-strong); }
+@keyframes ec-toast-in { from { opacity: 0; transform: translate(24px, 12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ec .ec-toast { animation: ec-toast-fade .15s linear both; } @keyframes ec-toast-fade { from { opacity: 0; } to { opacity: 1; } } }
+/* the bottom-right cluster «✳ ⋮»: ONE look per button (themes may restyle it freely); the reveal only changes opacity / pointer-events.
+   Hidden until the pointer is within 150px; then the outline is drawn and the button fades in. */
+.ec .ec-cluster { position: fixed; right: 12px; bottom: 12px; z-index: 2147483550; display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.ec .ec-cbtn { --d: 0s; position: relative; flex: none; display: flex; width: 26px; height: 26px; }
+.ec .ec-cbtn + .ec-cbtn { --d: .02s; }
+.ec .ec-cluster .ec-cbtn > button { width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: #161b22e6; border: 1px solid var(--line2); color: var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.35); font: 700 16px/1 var(--ui);
+  opacity: 0 !important; pointer-events: none !important;
+  transition: opacity .15s ease-in, background .12s, color .12s, transform .12s, box-shadow .12s !important; }
+.ec .ec-cluster .ec-open { font-size: 14px; }
+.ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { opacity: 1 !important; pointer-events: auto !important;
+  transition: opacity .12s ease-out calc(.12s + var(--d)), background .12s, color .12s, transform .12s, box-shadow .12s !important; }
+.ec .ec-cluster .ec-cbtn > button:hover, .ec .ec-cluster .ec-dots[aria-expanded="true"] { background: #232b38; color: var(--fg-strong); transform: scale(1.1); box-shadow: 0 3px 12px rgba(0,0,0,.5); }
+.ec .ec-cluster .ec-open.on { background: var(--accent-bg); border-color: #7aa2f780; color: #b4c9fb; }
+.ec .ec-cluster .ec-cbtn > button:active:not(:disabled) { transform: scale(.96); }
+.ec .ec-cluster .ec-cbtn > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec .ec-cbtn > .ec-outline { position: absolute; left: 0; top: 0; width: 26px; height: 26px; pointer-events: none; overflow: visible; }
+.ec .ec-outline rect { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; }
+.ec .ec-cluster.ec-near .ec-outline rect, .ec .ec-cluster:has(button:focus-visible) .ec-outline rect { animation: ec-draw .4s ease-out var(--d) both; }
+@keyframes ec-draw { 0% { stroke-dashoffset: 100; opacity: 1; } 45% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ec .ec-outline { display: none; }
+  .ec .ec-cluster .ec-cbtn > button, .ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { transition: opacity .2s !important; }
+}
+.ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.ec .ec-dots[data-state="err"]::after { background: var(--err); }
+.ec .ec-dotsmenu { position: fixed; bottom: 50px; right: 12px; z-index: 2147483560; width: 420px; min-width: min(280px, calc(100vw - 16px)); max-width: calc(100vw - 24px); max-height: min(60vh, calc(100vh - 62px)); overflow: auto;
+  overscroll-behavior: contain; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.55);
+  display: flex; flex-direction: column; gap: 6px; outline: none; scrollbar-width: thin; scrollbar-color: #ffffff30 transparent; }
+.ec .ec-dotsmenu[hidden] { display: none; }
+.ec-dsec-scripts, .ec-dock { overflow: visible; }
+.ec-dstatus { font-size: 11.5px; color: var(--err); overflow-wrap: anywhere; }
+.ec-dsec { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ec-dsec-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 11.5px; color: var(--muted); }
+.ec-dlist { display: flex; flex-direction: column; gap: 0; }
+.ec .ec-dlist button { width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 2px 8px; font-size: 12px; line-height: 16px; }
+.ec .ec-dlist button:hover { background: #ffffff14; }
+.ec-dsec-scripts:has(> .ec-dock:empty) { display: none; }
+.ec-dock { color: var(--muted); font-size: 11.5px; }
+.ec-dock > * { max-width: 100%; }
+.ec-trows { display: flex; flex-direction: column; }
+.ec-trow { display: flex; align-items: center; gap: 8px; min-height: 22px; padding: 1px 2px; border-bottom: 1px solid var(--line); }
+.ec-trow:last-child { border-bottom: 0; }
+.ec-trow:hover { background: #ffffff0a; }
+.ec-trow.wait { opacity: .65; }
+.ec-trow .ec-task-name { flex: 1; min-width: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 12.5px; }
+.ec .ec-trow .ec-pct { flex: none; min-width: 2.6em; font: 700 12px/1 var(--ui); text-align: right; }
+.ec-tbtns { display: none; gap: 3px; flex: none; }
+.ec-trow:hover .ec-tbtns, .ec-trow:focus-within .ec-tbtns, .ec-tbtns-on { display: flex; }
+.ec-trow:hover .ec-pct, .ec-trow:focus-within .ec-pct { display: none; }
+.ec .ec-tbtns button { padding: 1px 8px; font-size: 11.5px; }
+.ec-sessions { gap: 0; }
+.ec .ec-sess { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 2px 8px; border-color: transparent; background: transparent; text-align: left; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
+.ec .ec-sess-chat { flex: none; margin-left: auto; font-size: 10.5px; color: var(--ok); }
+.ec-sess-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec .ec-sess:hover { background: #ffffff14; }
+.ec .ec-sess.on { background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
+.ec .ec-sess i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7480; }
+.ec .ec-sess.live i { background: var(--ok); animation: ec-pulse 2s ease-out infinite; }
+@keyframes ec-pulse { 0% { box-shadow: 0 0 0 0 #3fb95099; } 70% { box-shadow: 0 0 0 6px #3fb95000; } 100% { box-shadow: 0 0 0 0 #3fb95000; } }
+@media (prefers-reduced-motion: reduce) { .ec .ec-sess.live i { animation: none; box-shadow: 0 0 0 3px #3fb9502b; } }
+.ec-dock, .ec-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; align-items: center; }
+.ec-links .ec-chip { max-width: none; width: 100%; min-width: 0; }
+.ec-links .ec-note { grid-column: 1 / -1; }
+.ec .ec-dotsmenu .ec-projbar { padding: 0; background: transparent; border: 0; }
+.ec .ec-dotsmenu .ec-bar-label { display: none; }
+.ec-plist { display: flex; flex-direction: column; gap: 2px; }
+.ec .ec-plist .ec-pill { width: 100%; justify-content: flex-start; align-items: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: 6px; padding: 4px 8px; }
+.ec .ec-plist .ec-pill .ec-pdot { margin-top: 5px; }
+.ec-pop-row { flex-wrap: nowrap; }
+.ec .ec-pop-row button { flex: 1 1 auto; min-width: 0; padding: 5px 6px; white-space: normal; }
+.ec .ec-pop-del { width: 100%; text-align: left; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .ec-trow { transition: none !important; } }
+
+`;
+
+// ------------------------------------------------------------------ helpers
+const WEEK = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const p2 = (n) => String(n).padStart(2, '0');
+function fmtTime(ts) {  // dd.mm.yy(Пн)HH:MM:SS, local time
+  const d = ts ? new Date(ts) : null;
+  if (!d || isNaN(d)) return '';
+  return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + p2(d.getFullYear() % 100) + '(' + WEEK[d.getDay()] + ')' +
+    p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
+function hash32(s, seed) {
+  let h = seed >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h;
+}
+const idOf = (name, session) => hash32(name + '|' + session, 2166136261).toString(16).padStart(8, '0');
+const colorOf = (name) => 'hsl(' + (hash32(name, 7) % 360) + ',48%,40%)';
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+// markdown image, markdown link, [url=..]inner[/url], [img]..[/img], bare address, >>quote
+const TOKEN_SRC = [
+  /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/.source,               // 1 alt, 2 src     ![alt](src)
+  /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/.source,          // 3 text, 4 href   [text](href)
+  /\[url=(https?:\/\/[^\]\s]+)\]([\s\S]*?)\[\/url\]/.source,      // 5 href, 6 inner  [url=href]inner[/url]
+  /\[img\](https?:\/\/[^\s[\]]+)\[\/img\]/.source,                // 7 src            [img]src[/img]
+  /(https?:\/\/[^\s<>"'`[\]()\\]+[^\s<>"'`[\]().,;:!?\\])/.source, // 8 bare address
+  />>(\d{1,9})/.source,                                           // 9 quote
+].join('|');
+const INNER_IMG = /^\s*\[img\](https?:\/\/[^\s[\]]+)\[\/img\]\s*$/;
+const PERSONA = /^\[([^\]\n]{1,40})\](?!\()\s*/;
+
+const FeedCtx = createContext({ goto() {}, onImg() {}, zoom() {}, photo: () => Promise.reject(new Error('no store')) });
+
+function Pic({ src }) {
+  const fc = useContext(FeedCtx);
+  return <img className="ec-pic" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={fc.onImg} onClick={(e) => { if (!e.target.closest('a')) fc.zoom(src); }} />;
+}
+const PHOTO_LINE = /^\s*\[фото:\s*(.+?)\]\s*$/;
+function Photo({ path }) {  // a picture uploaded to the server: [фото: <path>] in a user message
+  const fc = useContext(FeedCtx);
+  const name = path.split(/[\\/]/).pop();
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    fc.photo(name).then((u) => { if (live) setUrl(u); }, (e) => { if (live) setErr(String((e && e.message) || e)); });
+    return () => { live = false; };
+  }, [fc, name]);
+  if (err) return <span className="ec-note">{'[фото не загрузилось: ' + name + ']'}</span>;
+  if (!url) return <span className="ec-note">{'⏳ фото ' + name + '…'}</span>;
+  return <img className="ec-pic" src={url} alt={name} onLoad={fc.onImg} onClick={() => fc.zoom(url)} />;
+}
+const Anchor = ({ href, children }) => <a className="ec-link" href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+
+function lineNodes(line, keyBase, fc) {
+  const out = [];
+  let last = 0, n = 0;
+  for (const m of line.matchAll(new RegExp(TOKEN_SRC, 'g'))) {
+    if (m.index > last) out.push(line.slice(last, m.index));
+    const k = keyBase + '-' + n++;
+    if (m[2]) out.push(<Pic key={k} src={m[2]} />);
+    else if (m[4]) out.push(<Anchor key={k} href={m[4]}>{m[3]}</Anchor>);
+    else if (m[5]) {
+      const inner = INNER_IMG.exec(m[6]);
+      out.push(<Anchor key={k} href={m[5]}>{inner ? <Pic src={inner[1]} /> : m[6]}</Anchor>);
+    } else if (m[7]) out.push(<Pic key={k} src={m[7]} />);
+    else if (m[8]) out.push(<Anchor key={k} href={m[8]}>{m[8]}</Anchor>);
+    else out.push(<a key={k} className="ec-quote" onClick={() => fc.goto(m[9])}>{'>>' + m[9]}</a>);
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) out.push(line.slice(last));
+  return out;
+}
+function Rich({ text }) {
+  const fc = useContext(FeedCtx);
+  const lines = text.split('\n');
+  return lines.map((line, i) => {
+    const ph = PHOTO_LINE.exec(line);
+    if (ph) return [<Photo key={'f' + i} path={ph[1]} />, i < lines.length - 1 ? '\n' : null];
+    const gt = line.startsWith('>') && !line.startsWith('>>');
+    const nodes = lineNodes(line, 'l' + i, fc);
+    return [gt ? <span key={'g' + i} className="ec-gt">{nodes}</span> : nodes, i < lines.length - 1 ? '\n' : null];
+  });
+}
+
+// ------------------------------------------------------------------ feed
+function splitItem(text) {  // [Имя] at a line start begins a post by that persona; before it: Аноним
+  const posts = [];
+  let cur = { name: 'Аноним', lines: [] };
+  const push = () => {
+    const body = cur.lines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
+    if (body) posts.push({ name: cur.name, text: body });
+  };
+  for (const line of text.split('\n')) {
+    const m = PERSONA.exec(line);
+    if (m) { push(); cur = { name: m[1], lines: [line.slice(m[0].length)] }; } else cur.lines.push(line);
+  }
+  push();
+  return posts;
+}
+function buildPosts(entries, session) {
+  const out = [];
+  for (const e of entries) {
+    if (e.kind === 'system') { out.push({ key: e.key, system: true, text: e.text }); continue; }
+    const parts = e.kind === 'user' ? [{ name: 'Аноним', text: e.text }] : e.kind === 'agent' ? [{ name: e.name, text: e.text || '' }] : splitItem(e.text || '');
+    parts.forEach((p, k) => out.push({
+      key: e.key + '.' + k, no: e.no != null ? e.no : 100000 + e.i * 10 + k, name: p.name, id: idOf(p.name, session), color: colorOf(p.name),
+      ts: e.ts, text: p.text, images: k === 0 ? e.images : undefined, you: e.kind === 'user', status: e.status, statusColor: e.color,
+    }));
+  }
+  return out;
+}
+
+const Post = memo(function Post({ post, reply, onNo }) {
+  const status = post.status === 'delivered' ? '✓ передано Claude' : post.status;
+  let main = post.text, rmb = null;  // a right-click message: the page and its context are shown as a small grey quote
+  const m = /\n*\[ПКМ на ([^\]\n]+)\]\n([\s\S]*)$/.exec(main);
+  if (m) { rmb = { url: m[1], first: clip(m[2].split('\n')[0].trim(), 120), full: m[2] }; main = main.slice(0, m.index); }
+  const sc = post.status === 'delivered' ? 'var(--ok)' : post.statusColor;
+  return (
+    <div className={'ec-postwrap' + (reply ? ' reply' : '')} data-no={post.no}>
+      {reply ? <span className="ec-arrows">{'>>'}</span> : null}
+      <div className={'ec-post' + (post.you ? ' ec-mine' : '')}>
+        <div className="ec-ph" data-ec-ctx={'пост №' + post.no + ' (' + post.name + ')'}>
+          <span className="ec-name">{post.name}</span>
+          {post.you ? <span className="ec-you"> (ты)</span> : null}{' '}
+          <span className="ec-id" style={{ background: post.color }} title={'ID ' + post.id}>{post.id}</span>
+          <span className="ec-time">{fmtTime(post.ts)}</span>
+          <a className="ec-no" title="ответить на этот пост" onClick={() => onNo(post.no)}>{'№' + post.no}</a>
+        </div>
+        <div className="ec-pb"><Rich text={main} /></div>
+        {rmb ? <div className="ec-ctxq" title={rmb.full}>{'ПКМ на ' + rmb.url + (rmb.first ? ' · ' + rmb.first : '')}</div> : null}
+        {post.images ? post.images.map((u) => <Pic key={u} src={u} />) : null}
+        {status ? <div className="ec-pstatus" style={sc ? { color: sc } : undefined}>{status}</div> : null}
+      </div>
+    </div>
+  );
+});
+
+function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) {
+  const [zoom, setZoom] = useState('');
+  const bodyRef = useRef(null);
+  const stick = useRef(true);
+  const prev = useRef({ n: 0, seq: 0, session: '' });
+  const [showDown, setShowDown] = useState(false);
+  const posts = useMemo(() => buildPosts(entries, session), [entries, session]);
+  const scrollDown = useCallback(() => {
+    const b = bodyRef.current;
+    if (b) b.scrollTop = b.scrollHeight;
+    stick.current = true;
+    setShowDown(false);
+  }, []);
+  const onScroll = () => {
+    const b = bodyRef.current;
+    if (!b.clientHeight) return;  // hidden (display:none resets the scroll): keep the intent, not the reset position
+    stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
+    if (stick.current) setShowDown(false);
+  };
+  useLayoutEffect(() => {  // the console was shown / resized / re-laid out: a reader at the bottom stays at the bottom, instantly
+    const b = bodyRef.current;
+    if (!b || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new (b.ownerDocument.defaultView.ResizeObserver || ResizeObserver)(() => { if (stick.current && b.clientHeight) b.scrollTop = b.scrollHeight; });
+    ro.observe(b);
+    if (b.firstElementChild) ro.observe(b.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const p = prev.current;
+    const grew = posts.length > p.n;
+    const forced = seq !== p.seq || session !== p.session || p.n === 0;
+    prev.current = { n: posts.length, seq, session };
+    if (forced || (grew && stick.current)) scrollDown();
+    else if (grew) setShowDown(true);
+  });
+  useEffect(() => {
+    if (!zoom) return undefined;
+    const k = (e) => { if (e.key === 'Escape') setZoom(''); };
+    DOC.addEventListener('keydown', k, true);
+    return () => DOC.removeEventListener('keydown', k, true);
+  }, [zoom]);
+  const fc = useMemo(() => ({
+    zoom: setZoom,
+    photo: store.photo,
+    onImg() { if (stick.current && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight; },  // a late picture must not lift the feed
+    goto(no) {
+      const b = bodyRef.current;
+      const t = b && b.querySelector('[data-no="' + no + '"]');
+      if (!t) return;
+      b.scrollTop += t.getBoundingClientRect().top - b.getBoundingClientRect().top - 40;
+      t.animate([{ backgroundColor: 'rgba(122,162,247,.35)' }, { backgroundColor: 'transparent' }], { duration: 1500 });
+    },
+  }), [store]);
+  return (
+    <FeedCtx.Provider value={fc}>
+      <div className="ec-feedbox">
+        <div className="ec-body" ref={bodyRef} onScroll={onScroll} style={height ? { '--h': height } : undefined}>
+          {(limit ? posts.slice(-limit) : posts).map((p, i) => (p.system
+            ? <div key={p.key} className="ec-sys">{p.text}</div>
+            : <Post key={p.key} post={p} reply={i > 0} onNo={onQuoteNo} />))}
+          {tail}
+        </div>
+        {showDown ? <button className="ec-down" onClick={scrollDown}>↓ Вниз</button> : null}
+      </div>
+      {zoom ? createPortal(<div className="ecm-light" onClick={() => setZoom('')}><img src={zoom} alt="" /></div>, pageHost()) : null}
+    </FeedCtx.Provider>
+  );
+}
+
+const MAX_PHOTO = 10 * 1024 * 1024;
+function useAttach(store) {  // photos attached to a message: pick, paste, drop; each is uploaded at once
+  const [items, setItems] = useState([]);  // {id, url, state: 'up'|'ok'|'err', file, error}
+  const ref = useRef(items);
+  ref.current = items;
+  const seq = useRef(0);
+  const inputRef = useRef(null);
+  const patch = (id, p) => setItems((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const add = (files) => {
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      const id = ++seq.current, url = URL.createObjectURL(f);
+      if (f.size > MAX_PHOTO) { setItems((l) => [...l, { id, url, state: 'err', error: 'слишком большое' }]); continue; }
+      setItems((l) => [...l, { id, url, state: 'up' }]);
+      store.upload(f).then((r) => patch(id, { state: 'ok', file: r.file }), (e) => patch(id, { state: 'err', error: String((e && e.message) || e).slice(0, 60) }));
+    }
+  };
+  const remove = (id) => {
+    const x = ref.current.find((i) => i.id === id);
+    if (x) URL.revokeObjectURL(x.url);
+    setItems((l) => l.filter((i) => i.id !== id));
+  };
+  const take = () => {  // the uploaded ones go with the message (their blob URLs live on in the feed); the rest are dropped
+    const ok = ref.current.filter((i) => i.state === 'ok').map((i) => ({ file: i.file, url: i.url }));
+    ref.current.filter((i) => i.state !== 'ok').forEach((i) => URL.revokeObjectURL(i.url));
+    setItems([]);
+    return ok;
+  };
+  useEffect(() => () => ref.current.forEach((i) => URL.revokeObjectURL(i.url)), []);
+  const files = (e) => Array.from((e.clipboardData || e.dataTransfer || {}).files || []).filter((f) => f.type.startsWith('image/'));
+  return {
+    items, add, remove, take, inputRef,
+    busy: items.some((i) => i.state === 'up'),
+    ready: items.filter((i) => i.state === 'ok').length,
+    pick: () => inputRef.current && inputRef.current.click(),
+    onPick: (e) => { add(Array.from(e.target.files || [])); e.target.value = ''; },
+    onPaste: (e) => { const f = files(e); if (f.length) { e.preventDefault(); add(f); } },
+    onDragOver: (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault(); },
+    onDrop: (e) => { const f = files(e); if (f.length) { e.preventDefault(); add(f); } },
+  };
+}
+function Thumbs({ at }) {
+  return (
+    <div className="ec-thumbs">
+      {at.items.map((i) => (
+        <div key={i.id} className={'ec-thumb ' + i.state}>
+          <img src={i.url} alt="" />
+          <span>{i.state === 'up' ? '⏳ загрузка…' : i.state === 'err' ? i.error : '✓'}</span>
+          <button onClick={() => at.remove(i.id)}>Убрать</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Composer({ store, text, setText, onSend, placeholder, pickRef }) {
+  const at = useAttach(store);
+  useEffect(() => { if (pickRef) pickRef.current = at.pick; });
+  const send = () => {
+    const t = text.trim();
+    if (at.busy || (!t && !at.ready)) return;
+    const atts = at.take();
+    setText('');
+    onSend(t, (back) => setText((cur) => cur || back), atts);
+  };
+  return (
+    <div className="ec-form" onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}>
+      <Thumbs at={at} />
+      <textarea
+        className="ec-input" value={text} title="Enter — отправить, Shift+Enter — новая строка"
+        placeholder={placeholder}
+        onChange={(e) => { window.__elitraTyping = Date.now(); setText(e.target.value); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();  // keep the site's keyboard shortcuts out of the text field
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }  // Enter and Ctrl/Cmd+Enter send, Shift+Enter = new line
+        }}
+      />
+      <div className="ec-btns-col">
+        <button className="ec-link-btn" onClick={at.pick}>Фото</button>
+        <button className="ec-primary" onClick={send} disabled={at.busy}>Отправить</button>
+      </div>
+      <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ questions (inline at the end of the feed) and tasks (in the ⋮ panel)
+function Questions({ s, store }) {
+  const qs = (s.ui.questions || []).filter((q) => !s.answered[q.id]);
+  if (!qs.length) return null;
+  return (
+    <div className="ec-qs">
+      {qs.map((q) => (
+        <div key={q.id} className="ec-q" data-ec-ctx={'вопрос Claude: «' + q.text + '»'}>
+          <div className="ec-q-text">{q.text}</div>
+          <div className="ec-q-opts">
+            {(q.options || []).map((o) => <button key={o} onClick={() => store.answer(q, o)}>{o}</button>)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// one line per task: «Имя … 55%»; the note and details are in the tooltip; on hover the line shows its buttons
+const pctOf = (t) => Math.max(0, Math.min(100, Math.round(t.percent || 0)));
+// a finished agent (100%) stays in the list for a minute after its last update, then it is not shown any more
+const shownTasks = (tasks) => tasks.filter((t) => t.kind !== 'agent' || pctOf(t) < 100 || !t.updated_s || Date.now() / 1000 - t.updated_s < 60);
+function TaskRows({ s, store, tasks, onChat }) {
+  const rows = shownTasks(tasks);
+  const row = (t) => {
+    if (t.kind === 'agent') {
+      const pct = pctOf(t);
+      return (
+        <div key={t.id} className="ec-trow agent" title={(t.name || t.title) + (t.note ? '\n' + t.note : '') + '\nагент ' + t.id + (t.model ? ' · ' + t.model : '')}
+          data-ec-ctx={'агент ' + (t.name || t.id) + ': ' + (t.note || '') + ' (' + pct + '%)'}>
+          <span className="ec-task-name">{t.name || t.title}</span>
+          <span className="ec-pct">{pct + '%'}</span>
+          <span className="ec-tbtns"><button onClick={() => onChat(t)}>Чат</button></span>
+        </div>
+      );
+    }
+    const kind = t.kind === 'monitor' ? 'монитор' : 'фоновая команда';
+    const w = s.taskWait[t.id];
+    let left = '';
+    if (t.timeout_ms) {
+      const m = Math.max(0, Math.round((t.started_s * 1000 + t.timeout_ms - Date.now()) / 60000));
+      left = m >= 1 ? ' · ещё ' + m + ' мин' : ' · меньше минуты';
+    }
+    return (
+      <div key={t.id} className={'ec-trow ' + t.kind + (w ? ' wait' : '')} title={kind + ' ' + t.id + left + '\n' + t.command}
+        data-ec-ctx={'задача ' + t.id + ': ' + kind + ' «' + t.title + '» — ' + t.command}>
+        <span className="ec-task-name">{(t.kind === 'monitor' ? 'Монитор: ' : 'Команда: ') + t.title}</span>
+        {w ? <span className="ec-task-wait">{w === 'stop' ? 'стоп…' : 'перезапуск…'}</span> : (
+          <span className="ec-tbtns ec-tbtns-on">
+            <button onClick={() => store.taskAction(t, 'stop')}>Стоп</button>
+            <button onClick={() => store.taskAction(t, 'restart')}>Перезапуск</button>
+          </span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="ec-trows">
+      {rows.map(row)}
+    </div>
+  );
+}
+
+const Outline = () => <svg className="ec-outline" viewBox="0 0 26 26" aria-hidden="true" focusable="false"><rect x="1" y="1" width="24" height="24" rx="12" pathLength="100" /></svg>;
+// ------------------------------------------------------------------ the ⋮ button (page level, top right) and its panel
+// Rendered through a portal into <body> inside a `display: contents` .ec wrapper, so every console rule and theme applies.
+// aria-haspopup / aria-expanded on the button, Escape and an outside press close the panel, Escape returns the focus.
+// Progress pills (top right of a SHARED tab): an agent that works on this page (agents/<key>.json with "tab" = this tab's bridge id, or "host")
+// shows what it is doing; it says «готово» for ~3 s when done and fades out.
+const agoText = (t) => { const d = Math.max(0, Math.round(Date.now() / 1000 - t)); return d < 5 ? 'только что' : d < 60 ? d + ' с назад' : Math.round(d / 60) + ' мин назад'; };
+function Pill({ row, onOpen }) {
+  const { a, done, out } = row;
+  const [pulse, setPulse] = useState(false);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return undefined; }
+    setPulse(true);
+    const t = setTimeout(() => setPulse(false), 900);
+    return () => clearTimeout(t);
+  }, [a.note, a.percent]);
+  const pct = done ? 100 : a.percent;
+  return (
+    <div className={'ec-pill' + (done ? ' done' : '') + (out ? ' out' : '') + (pulse ? ' pulse' : '')} role="button" tabIndex={0} title="Открыть чат с агентом · потяни, чтобы переместить"
+      onClick={() => onOpen(a.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(a.key); } }}>
+      <span className="ec-pill-top"><b>{a.name}</b><time>{done ? 'готово' : agoText(a.updated_s)}</time></span>
+      {a.command ? <span className="ec-pill-task">{a.command}</span> : null}
+      <span className="ec-pill-note">{done ? 'готово' : (a.note || 'работает…')}</span>
+      <span className="ec-pill-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: pct + '%' }} /></span>
+    </div>
+  );
+}
+function Pills({ s, store, onOpen }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t); }, []);
+  const doneAt = useRef({});
+  // Drag the stack by any pill (a click without movement still opens the chat); the place is remembered per site.
+  const PKEY = 'elitra-pills:' + location.host;
+  const box = useRef(null), drag = useRef(null);
+  const [pos, setPos] = useState(() => { try { const v = JSON.parse(localStorage.getItem(PKEY) || 'null'); return v && isFinite(v.x) && isFinite(v.y) ? v : null; } catch (_) { return null; } });
+  const fit = (x, y) => { const r = box.current ? box.current.getBoundingClientRect() : { width: 260, height: 60 }; return { x: Math.max(4, Math.min(x, innerWidth - r.width - 4)), y: Math.max(4, Math.min(y, innerHeight - r.height - 4)) }; };
+  const down = (e) => {
+    if (e.button !== 0 || !box.current) return;
+    const r = box.current.getBoundingClientRect();
+    drag.current = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false, id: e.pointerId };
+  };
+  const move = (e) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) < 5) return;
+      d.moved = true;
+      try { box.current.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    }
+    setPos(fit(d.ox + e.clientX - d.sx, d.oy + e.clientY - d.sy));
+  };
+  const up = (e) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (d.moved) { try { localStorage.setItem(PKEY, JSON.stringify(pos)); } catch (_) { /* ignore */ } setTimeout(() => { drag.current = null; }, 0); } else drag.current = null;
+  };
+  if (!s.connected || store.poppedOut) return null;
+  const myTab = document.documentElement.getAttribute('data-cb-tab') || '';
+  const norm = (h) => String(h || '').replace(/^www\./, '');
+  const now = Date.now();
+  const rows = [];
+  for (const a of s.tasks) {
+    if (a.kind !== 'agent') continue;
+    if (!(a.tab ? a.tab === myTab : a.host && norm(a.host) === norm(location.host))) continue;
+    if (a.done || a.percent >= 100) {
+      if (!doneAt.current[a.key]) doneAt.current[a.key] = now / 1000 - a.updated_s > 15 ? now - 10000 : now;  // finished long ago: no «готово» flash on load
+      const age = now - doneAt.current[a.key];
+      if (age < 3400) rows.push({ a, done: true, out: age > 3000 });
+    } else {
+      delete doneAt.current[a.key];
+      if (now / 1000 - a.updated_s <= 600) rows.push({ a, done: false });
+    }
+  }
+  if (!rows.length) return null;
+  return createPortal(
+    <div className="ec ec-dotsroot">
+      <div className="ec-pills" ref={box} aria-live="polite" style={pos ? { left: pos.x, top: pos.y, right: 'auto' } : undefined}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onClickCapture={(e) => { if (drag.current && drag.current.moved) { e.stopPropagation(); e.preventDefault(); drag.current = null; } }}>
+        {rows.map((r) => <Pill key={r.a.key} row={r} onOpen={onOpen} />)}
+      </div>
+    </div>,
+    pageHost());
+}
+
+// Telegram-style cards for Claude's new messages while the console is closed (bottom-right, above the ✳/⋮ cluster).
+function Toasts({ s, store }) {
+  const open = store.isShown ? store.isShown() !== false : true;  // s.shownAt re-renders this when the console is shown / hidden
+  const [vis, setVis] = useState(() => DOC.visibilityState === 'visible');
+  useEffect(() => {
+    const f = () => setVis(DOC.visibilityState === 'visible');
+    DOC.addEventListener('visibilitychange', f);
+    return () => DOC.removeEventListener('visibilitychange', f);
+  }, []);
+  const show = !open && vis && s.toasts.length > 0;
+  const hover = useRef(false);
+  const clock = useRef({});  // item index -> ms on screen
+  useEffect(() => {
+    if (!show) return undefined;
+    const t = setInterval(() => {
+      if (hover.current) return;
+      for (const x of s.toasts) {
+        clock.current[x.i] = (clock.current[x.i] || 0) + 250;
+        if (clock.current[x.i] >= 8000) store.expireToast(x.i);
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, [show, s.toasts, store]);
+  const hm = (ts) => { const d = ts ? new Date(ts) : new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  return createPortal(
+    <div className="ec ec-dotsroot">
+      <div className="ec-toasts" aria-live="polite" onMouseEnter={() => { hover.current = true; }} onMouseLeave={() => { hover.current = false; }}>
+        {show ? s.toasts.map((t, k) => (
+          <div key={t.i} className={'ec-toast' + (k < s.toasts.length - 1 ? ' old' : '')} role="button" tabIndex={0} title="Открыть консоль"
+            onClick={() => store.openToast()} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); store.openToast(); } }}>
+            <span className="ec-toast-ava" aria-hidden="true">C</span>
+            <span className="ec-toast-main">
+              <span className="ec-toast-head"><b>Claude</b><time>{hm(t.ts)}</time></span>
+              <span className="ec-toast-text">{t.text}</span>
+            </span>
+            <button className="ec-toast-x" title="Закрыть" aria-label="Закрыть" onClick={(e) => { e.stopPropagation(); store.dismissToast(t.i); }}>✕</button>
+          </div>
+        )) : null}
+      </div>
+    </div>,
+    pageHost());
+}
+
+function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
+  const [open, setOpen] = useState(false);
+  const [projOpen, setProjOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const btnRef = useRef(null);
+  const panelRef = useRef(null);
+  const clusterRef = useRef(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {  // proximity reveal: the cluster shows only while the pointer is within 150px of it
+    const win = DOC.defaultView || window;
+    if (win.matchMedia && win.matchMedia('(hover: none)').matches) { setNear(true); return undefined; }
+    let raf = 0, hideT = 0, x = -9999, y = -9999, on = false;
+    const apply = (v) => { if (v !== on) { on = v; setNear(v); } };
+    const check = () => {
+      raf = 0;
+      const el = clusterRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));  // distance to the rect, not to its centre
+      if (d <= 150) { clearTimeout(hideT); hideT = 0; apply(true); } else if (on && !hideT) hideT = setTimeout(() => { hideT = 0; apply(false); }, 250);
+    };
+    const mv = (e) => { x = e.clientX; y = e.clientY; if (!raf) raf = requestAnimationFrame(check); };
+    const out = () => { x = -9999; y = -9999; if (!raf) raf = requestAnimationFrame(check); };
+    win.addEventListener('pointermove', mv, { passive: true });
+    DOC.documentElement.addEventListener('mouseleave', out);
+    return () => { win.removeEventListener('pointermove', mv); DOC.documentElement.removeEventListener('mouseleave', out); cancelAnimationFrame(raf); clearTimeout(hideT); };
+  }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const dn = (e) => {
+      if ((panelRef.current && panelRef.current.contains(e.target)) || (btnRef.current && btnRef.current.contains(e.target))) return;
+      setOpen(false);
+    };
+    const k = (e) => {
+      if (e.key !== 'Escape' || DOC.querySelector('.ecm, .ecm-light')) return;
+      setOpen(false);
+      if (btnRef.current) btnRef.current.focus();
+    };
+    DOC.addEventListener('pointerdown', dn, true);
+    DOC.addEventListener('keydown', k, true);
+    if (panelRef.current) panelRef.current.focus({ preventScroll: true });
+    return () => { DOC.removeEventListener('pointerdown', dn, true); DOC.removeEventListener('keydown', k, true); };
+  }, [open]);
+  useEffect(() => {  // the badge (bottom left) picked a session: the console connects to it too
+    const win = DOC.defaultView || window;
+    const h = (e) => {  // detail arrives as a JSON string from the userscript sandbox
+      try {
+        const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
+        if (d && d.id) store.switchOrigin(d.default ? '' : String(d.id), true);
+      } catch (_) { /* bad detail */ }
+    };
+    win.addEventListener('cb-origin', h);
+    return () => win.removeEventListener('cb-origin', h);
+  }, [store]);
+  const shown = store.isShown ? store.isShown() : null;
+  const pinned = s.ui.pinned || [];
+  const task = s.ui.task && ((s.ui.task.links && s.ui.task.links.length) || s.ui.task.title) ? s.ui.task : null;
+  const pinnedSet = new Set(pinned.map((p) => p.href));
+  const act = (fn) => () => { setOpen(false); fn(); };
+  const shownRows = shownTasks(tasks);
+  useEffect(() => {  // not connected: the session list needs a light origins fetch while ⋮ is open
+    if (!open || s.connected) return undefined;
+    store.refreshOrigins();
+    const t = setInterval(() => store.refreshOrigins(), 4000);
+    return () => clearInterval(t);
+  }, [open, s.connected, store]);
+  const body = open && sub ? <div className="ec-dstatus">{sub}</div> : null;
+  const rest = open && s.connected ? (
+    <>
+      <div className="ec-dlist"><button aria-pressed={!!s.rec} onClick={() => store.setAutoRec(!s.rec)} title="Пока вкладка открыта и в фокусе, всё сказанное уходит Claude кусками «[голос] …»">{'Автозапись голоса: ' + (s.rec ? 'вкл' : 'выкл')}</button></div>
+      {shownRows.length ? (
+        <section className="ec-dsec">
+          <div className="ec-dsec-title"><span>Задачи</span></div>
+          <TaskRows s={s} store={store} tasks={tasks} onChat={(t) => { setOpen(false); onChat(t); }} />
+        </section>
+      ) : null}
+      {pinned.length || task ? (
+        <section className="ec-dsec">
+          <div className="ec-links">
+            {task && task.title ? <span className="ec-note">{task.title}</span> : null}
+            {pinned.map((l) => (
+              <span key={l.href} className="ec-chip" title={l.href}>
+                <Anchor href={l.href}>{l.label || l.href}</Anchor>
+                <button onClick={() => store.unpin(l.href)}>Открепить</button>
+              </span>
+            ))}
+            {((task && task.links) || []).filter((l) => !pinnedSet.has(l.href)).map((l) => (
+              <span key={l.href} className="ec-chip" title={l.href}>
+                <Anchor href={l.href}>{l.label || l.href}</Anchor>
+                <button onClick={() => store.pin(l.href, l.label)}>Закрепить</button>
+              </span>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {s.projects.length ? (
+        <section className="ec-dsec">
+          <ProjectsBar s={s} store={store} open={projOpen} setOpen={setProjOpen} />
+        </section>
+      ) : null}
+      {s.draft ? (
+        <section className="ec-dsec">
+          <div className="ec-dlist">
+            <button onClick={() => store.siteDraft(true).then(setNote)}>Сохранить правку навсегда</button>
+            <button onClick={() => store.siteDraft(false).then(setNote)}>Отменить правку</button>
+          </div>
+          {note ? <div className="ec-note">{note}</div> : null}
+        </section>
+      ) : null}
+    </>
+  ) : null;
+  return createPortal(
+    <div className="ec ec-dotsroot">
+      <div ref={clusterRef} className={'ec-cluster' + (near || open ? ' ec-near' : '')}>
+        {s.recLive ? <button className="ec-rec" onClick={() => store.setAutoRec(false)} title="Идёт автозапись голоса. Клик: выключить" aria-label="Автозапись голоса: слушаю. Выключить">слушаю</button>
+          : (s.recNote ? <span className="ec-rec err" role="status">{s.recNote}</span> : null)}
+        {store.setShown && !store.poppedOut && s.connected ? (
+          <span className="ec-cbtn"><Outline /><button className={'ec-open' + (shown !== false ? ' on' : '')} aria-pressed={shown !== false} title="Claude: открыть/скрыть консоль" aria-label="Claude: открыть/скрыть консоль"
+            onClick={() => store.setShown(shown === false)}>✳</button></span>
+        ) : null}
+        <span className="ec-cbtn"><Outline /><button ref={btnRef} className="ec-dots" data-state={dotState} title="Claude и скрипты сайта" aria-label="Claude и скрипты сайта"
+          aria-haspopup="true" aria-expanded={open} aria-controls="ec-dotsmenu" onClick={() => setOpen((o) => !o)}>⋮</button></span>
+      </div>
+      <div ref={panelRef} id="ec-dotsmenu" className="ec-dotsmenu" role="dialog" aria-label="Claude и скрипты сайта" tabIndex={-1} hidden={!open}
+        onKeyDown={(e) => e.stopPropagation()}>
+        {body}
+        <section className="ec-dsec ec-dsec-scripts">
+          <div className="ec-dsec-title">Вкладка и скрипты</div>
+          <div className="ec-dock" data-cb-badge-dock="" data-cb-scripts-dock="" />
+        </section>
+        {open ? (
+          <section className="ec-dsec ec-sessions" aria-label="Сессии Claude">
+            {s.connected ? null : <div className="ec-dsec-title"><span>Подключить вкладку к Claude</span></div>}
+            {s.connected ? null : (s.origins.length ? null : <div className="ec-note">Нет запущенных сессий Claude</div>)}
+            {s.origins.map((o) => {
+              const on = s.origin === o.id || (o.default && !s.origin);  // unshared: the preselected (last) choice
+              const label = o.default ? 'Эта сессия (главная)' : (o.folder || o.name || o.id) + (o.title ? ' · ' + clip(o.title, 32) : '');
+              return (
+                <button key={o.id} className={'ec-sess' + (o.live || o.chat ? ' live' : '') + (o.chat ? ' chat' : '') + (on ? ' on' : '')} aria-pressed={on}
+                  title={label + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') + (o.cwd ? '\n' + o.cwd : '')}
+                  onClick={() => store.switchOrigin(s.connected ? (on || o.default ? '' : o.id) : (o.default ? '' : o.id))}>
+                  <i /><span className="ec-sess-t">{label}</span>{o.chat ? <span className="ec-sess-chat">готова к чату</span> : null}
+                </button>
+              );
+            })}
+          </section>
+        ) : null}
+        {rest}
+      </div>
+    </div>,
+    pageHost());
+}
+
+// ------------------------------------------------------------------ agent chat tab
+function AgentPane({ s, store, agent, agentKey, name, height, onBack }) {
+  const a = s.agents[agentKey];
+  const [text, setText] = useState('');
+  useEffect(() => store.watchAgent(agentKey), [store, agentKey]);
+  const entries = useMemo(() => {
+    const out = [];
+    for (const l of (a && a.lines) || []) {
+      const ts = l.ts ? new Date(l.ts * 1000).toISOString() : null;
+      if (l.from === 'progress') {
+        const line = { key: 'ap' + l.n, kind: 'system', text: (l.percent != null ? Math.round(l.percent) + '% · ' : '') + (l.note || '') };
+        if (out.length && out[out.length - 1].progress) out[out.length - 1] = { ...line, progress: true };  // consecutive ones collapse into the latest
+        else out.push({ ...line, progress: true });
+      } else out.push({ key: 'a' + l.n, kind: l.from === 'user' ? 'user' : 'agent', i: l.n, ts, text: l.text || '', name });
+    }
+    return out.concat((a && a.local) || []);
+  }, [a, name]);
+  const pct = Math.max(0, Math.min(100, Math.round((a && a.percent != null ? a.percent : agent && agent.percent) || 0)));
+  const task = (a && a.task) || (agent && agent.title) || '';
+  const note = (a && a.note) || (agent && agent.note) || '';
+  const quote = useCallback((no) => setText((t) => t + (t && !/\s$/.test(t) ? ' ' : '') + '>>' + no + ' '), []);
+  return (
+    <div className="ec-pane">
+      {onBack ? <div className="ec-agent-bar"><button className="ec-link-btn" onClick={onBack}>← Назад</button></div> : null}
+      <div className="ec-agent-top">
+        <span className="ec-pct ec-pct-big">{(agent ? '' : '✓ ') + pct + '%'}</span>
+        <div className="ec-agent-info">
+          <div className="ec-agent-task">{task}</div>
+          <span className="ec-bar ec-bar-wide"><i style={{ width: pct + '%' }} /></span>
+          {note ? <div className="ec-task-note">{note}</div> : null}
+          {a && a.error ? <div className="ec-err">{'нет связи с сервером: ' + clip(a.error, 80)}</div> : null}
+        </div>
+      </div>
+      <Feed entries={entries} session={'agent:' + agentKey} seq={a ? a.seq : 0} height={height} store={store} onQuoteNo={quote} />
+      <Composer store={store} text={text} setText={setText} placeholder={'Написать агенту ' + name + '…'}
+        onSend={(t, restore, atts) => store.agentSend(agentKey, t, restore, atts)} />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ context menu (right click anywhere on the page)
+const AUTO = 'elitra-autorec';
+function describe(target) {
+  const parts = [];
+  const own = target.closest('[data-ec-ctx]');
+  if (own) parts.push(own.getAttribute('data-ec-ctx'));
+  const sel = String(getSelection() || '').trim().replace(/\s+/g, ' ');
+  if (sel) parts.push('выделено: «' + clip(sel, 400) + '»');
+  const a = target.closest('a[href]');
+  if (a) parts.push('ссылка: ' + (clip((a.innerText || '').trim().replace(/\s+/g, ' '), 80) + ' ').trimStart() + a.href);
+  const img = target.closest('img');
+  if (img && img.src) parts.push('картинка: ' + (img.alt ? img.alt + ' ' : '') + img.src);
+  if (!parts.length) {
+    const t = target.closest('button, [role=button], summary, label, h1, h2, h3, h4, li, td, p, .ec-postwrap') || target;
+    const text = clip((t.innerText || t.textContent || '').trim().replace(/\s+/g, ' '), 160);
+    parts.push('элемент <' + t.tagName.toLowerCase() + '>' + (text ? ' «' + text + '»' : ''));
+  }
+  if (!own) parts.push('путь: ' + domPath(target));
+  return { short: clip(parts[0], 200), full: parts.join('\n') };
+}
+// the element and its ancestors as CSS-ish names with heights, so Claude can write a selector without seeing the page
+function domPath(el) {
+  const name = (e) => {
+    const cls = typeof e.className === 'string' ? e.className.trim().split(/\s+/).filter(Boolean).slice(0, 4) : [];
+    return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls.map((c) => '.' + c).join('') + ' h=' + Math.round(e.getBoundingClientRect().height);
+  };
+  const out = [];
+  for (let e = el; e && e.nodeType === 1 && e !== DOC.body && out.length < 14; e = e.parentElement) out.push(name(e));
+  if (!out.length && el && el.nodeType === 1) out.push(name(el));  // the target is <body> itself
+  return out.join(' < ');
+}
+
+let CTX_DRAFT = '';  // text typed into the right-click menu: survives closing (the native browser menu, Escape) until it is sent
+function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
+  const [text, setTextState] = useState(CTX_DRAFT);
+  const setText = (v) => { const n = typeof v === 'function' ? v(CTX_DRAFT) : v; CTX_DRAFT = n; setTextState(n); };
+  const [status, setStatus] = useState('');
+  const [sending, setSending] = useState(false);
+  const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
+  const [micOn, setMicOn] = useState(false);
+  const [auto, setAuto] = useState(() => { try { return localStorage.getItem(AUTO) === '1'; } catch (_) { return false; } });
+  const [pos, setPos] = useState({ left: menu.x, top: menu.y });
+  const inputRef = useRef(null);
+  const at = useAttach(store);
+  const stopMic = useRef(null);
+  const micOnFn = () => {
+    if (stopMic.current) return;
+    setMicOn(true);
+    stopMic.current = store.startMic({
+      status: setStatus,
+      text: (t) => setText((v) => v + (v && !/\s$/.test(v) ? ' ' : '') + t),
+      end: () => { stopMic.current = null; setMicOn(false); },
+    });
+  };
+  const micOffFn = () => {
+    if (stopMic.current) { stopMic.current(); stopMic.current = null; }
+    setMicOn(false); setStatus('');
+  };
+  useLayoutEffect(() => {
+    const el = elRef.current;
+    if (!el) return;
+    const x = Math.min(menu.x, innerWidth - el.offsetWidth - 8), y = Math.min(menu.y, innerHeight - el.offsetHeight - 8);
+    setPos({ left: Math.max(8, x), top: Math.max(8, y) });
+  }, [menu, elRef]);
+  useEffect(() => {
+    store.recHold(true);  // the always-listening mode pauses while this menu is open (the menu's own mic may dictate into its field)
+    if (inputRef.current) inputRef.current.focus({ preventScroll: true });
+    if (auto) micOnFn();
+    return () => { if (stopMic.current) { stopMic.current(); stopMic.current = null; } store.recHold(false); };  // closing stops the mic
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const sendIt = async () => {
+    if (inflight.current) return;
+    const t = text.trim();
+    if (at.busy) { setStatus('⏳ фото ещё загружается…'); return; }
+    if (!t && !at.ready) { if (inputRef.current) inputRef.current.focus(); return; }
+    setStatus('… отправка');
+    inflight.current = true; setSending(true);
+    try {
+      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + menu.ctx.full, at.items.filter((i) => i.state === 'ok').map((i) => i.file));
+      at.take();
+      micOffFn();
+      CTX_DRAFT = '';
+      setStatus('✓ отправлено Claude');
+      setTimeout(() => onClose(menu.id), 700);
+    } catch (e) { inflight.current = false; setSending(false); setStatus('✗ не отправлено: ' + String((e && e.message) || e)); }  // after success it stays locked until the menu closes
+  };
+  return createPortal(
+    <div className="ecm" ref={elRef} style={pos} onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}
+      onKeyDown={(e) => {
+        e.stopPropagation();  // keep the site's keyboard shortcuts out
+        if (e.key === 'Escape') onClose(menu.id);
+        else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendIt(); }
+      }}>
+      <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ ещё раз · Shift+ПКМ</span></button>
+      {draft ? (
+        <>
+          <button className="ecm-item" onClick={() => onDraft(true)}>💾 Сохранить навсегда<span className="ecm-hint">правку вида сайта</span></button>
+          <button className="ecm-item" onClick={() => onDraft(false)}>↩ Отменить правку</button>
+        </>
+      ) : null}
+      <div className="ecm-sep" />
+      <div className="ecm-ctx" title={menu.ctx.full}>{menu.ctx.short}</div>
+      <Thumbs at={at} />
+      <textarea className="ecm-input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Что сделать с этим? Enter — отправить Claude" />
+      <div className="ecm-row">
+        <button className={'ecm-mic' + (micOn ? ' on' : '')} title="Микрофон: диктовка через D:/claude_voice_record"
+          onClick={() => (micOn ? micOffFn() : micOnFn())}>{micOn ? '🎙 Микрофон: выключить' : '🎙 Микрофон'}</button>
+        <label className="ecm-auto" title="Автозапись: всё, что вы говорите на этой вкладке, уходит Claude кусками">
+          <input type="checkbox" checked={auto} onChange={(e) => {
+            const on = e.target.checked;
+            setAuto(on);
+            store.setAutoRec(on);  // the global always-listening mode (elitra-autorec)
+            if (on && !stopMic.current) micOnFn();
+          }} />автозапись
+        </label>
+        <span className="ecm-grow" />
+        <button onClick={at.pick}>📎 Фото</button>
+        <button className="ecm-primary" onClick={sendIt} disabled={at.busy || sending}>Отправить</button>
+        <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
+      </div>
+      <div className="ecm-status">{status}</div>
+    </div>,
+    pageHost(),
+  );
+}
+
+function ContextMenuHost({ s, store }) {
+  const [menu, setMenu] = useState(null);
+  const [toast, setToast] = useState('');
+  const cur = useRef(null);
+  const elRef = useRef(null);
+  const bypass = useRef(0);
+  const idSeq = useRef(0);
+  const toastTimer = useRef(0);
+  const showToast = useCallback((t) => {
+    setToast(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2600);
+  }, []);
+  const close = useCallback((id) => {
+    if (id != null && (!cur.current || cur.current.id !== id)) return;
+    cur.current = null;
+    setMenu(null);
+  }, []);
+  useEffect(() => {
+    const inside = (t) => !!(elRef.current && elRef.current.contains(t));
+    const onContext = (e) => {
+      if (!store.getState().connected) return;  // not connected to a Claude session: the page's own right-click menu stays
+      if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
+      if (cur.current) { close(); return; }          // right-click again / Shift+right-click: the browser's menu opens and ours goes away (the typed text stays as a draft)
+      if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
+      e.preventDefault();
+      cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target) };
+      setMenu(cur.current);
+    };
+    const onDown = (e) => { if (cur.current && !inside(e.target) && e.button === 0) close(); };
+    const onKey = (e) => { if (cur.current && e.key === 'Escape') close(); };
+    DOC.addEventListener('contextmenu', onContext, true);
+    DOC.addEventListener('mousedown', onDown, true);
+    DOC.addEventListener('keydown', onKey, true);
+    return () => {
+      DOC.removeEventListener('contextmenu', onContext, true);
+      DOC.removeEventListener('mousedown', onDown, true);
+      DOC.removeEventListener('keydown', onKey, true);
+      clearTimeout(toastTimer.current);
+    };
+  }, [close]);
+  return (
+    <>
+      {menu ? (
+        <Menu key={menu.id} menu={menu} draft={s.draft} store={store} elRef={elRef} onClose={close}
+          onNative={() => { close(); bypass.current = Date.now() + 8000; showToast('Нажмите правую кнопку ещё раз — откроется меню браузера'); }}
+          onDraft={(keep) => { close(); store.siteDraft(keep).then(showToast); }} />
+      ) : null}
+      {toast ? createPortal(<div className="ecm-toast">{toast}</div>, pageHost()) : null}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ projects
+function ProjectsBar({ s, store, open, setOpen }) {
+  const [path, setPath] = useState('');
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!s.projects.length) return null;  // one project: no row, «Проекты…» lives in the menu
+  const cur = s.projects.find((p) => p.id === s.proj);
+  const msgOf = (e) => clip(String((e && e.message) || e), 90);
+  const pick = async () => {
+    setBusy(true); setMsg('выбери папку в окне Windows…');
+    try {
+      const p = await store.pickFolder();
+      if (p) { setPath(p); setMsg(''); } else setMsg('папка не выбрана');
+    } catch (e) { setMsg('✗ ' + msgOf(e)); }
+    setBusy(false);
+  };
+  const add = async () => {
+    const pth = path.trim();
+    if (!pth) return;
+    setBusy(true); setMsg('… добавляю');
+    try {
+      await store.addProject(pth, name.trim());
+      setOpen(false); setPath(''); setName(''); setMsg('');
+    } catch (e) { setMsg('✗ не добавлено: ' + msgOf(e)); }
+    setBusy(false);
+  };
+  const keys = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } };
+  return (
+    <div className="ec-projbar">
+      {s.projects.length > 1 ? (
+        <div className="ec-plist">
+          {s.projects.map((p) => (
+            <button key={p.id} className={'ec-pill' + (p.id === s.proj ? ' on' : '')} onClick={() => store.switchProject(p.id)}
+              title={p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…')}>
+              <i className={'ec-pdot ' + (!p.has_session ? 'start' : p.listening ? 'ok' : '')} />{p.name + (p.has_session ? '' : ' · запускается…')}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {open ? (
+        <div className="ec-addpop">
+          <input className="ec-field" value={path} placeholder="Путь к папке проекта" onChange={(e) => setPath(e.target.value)} onKeyDown={keys} />
+          <input className="ec-field" value={name} placeholder="Название (необязательно)" onChange={(e) => setName(e.target.value)} onKeyDown={keys} />
+          <div className="ec-pop-row">
+            <button disabled={busy} onClick={pick}>Выбрать папку…</button>
+            <button className="ec-primary" disabled={busy || !path.trim()} onClick={add}>Добавить</button>
+            <button onClick={() => setOpen(false)}>Отмена</button>
+          </div>
+          {cur && cur.id !== 'elitra' ? <button className="ec-pop-del" onClick={() => store.removeProject(cur.id).catch((e) => setMsg('✗ ' + msgOf(e)))}>{'Убрать «' + cur.name + '»'}</button> : null}
+          {msg ? <div className="ec-pop-msg">{msg}</div> : null}
+        </div>
+      ) : <div className="ec-dlist"><button onClick={() => setOpen(true)}>+ Проект…</button></div>}
+    </div>
+  );
+}
+// ------------------------------------------------------------------ window
+const Ico = ({ d }) => <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={d} /></svg>;
+const ICO_BACK = 'M2.5 2.5h7v7h-7z M8.5 3.5L5 7 M5 4.5V7h2.5';
+const ICO_POP = 'M5 2.5H2.5v7h7V7 M7 2h3v3 M10 2L5.5 6.5';
+const ICO_MAX = 'M1.5 4.5v-3h3 M7.5 1.5h3v3 M10.5 7.5v3h-3 M4.5 10.5h-3v-3';
+const ICO_MIN = 'M4.5 1.5v3h-3 M10.5 4.5h-3v-3 M7.5 10.5v-3h3 M1.5 7.5h3v3';
+// The console is bare: the conversation and the composer. Everything else (menu, site scripts, tasks, projects) is in <Dots>.
+export default function App({ store }) {
+  DOC = store.doc || document;
+  const s = useSyncExternalStore(store.subscribe, store.getState);
+  const host = location.hostname;
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage off */ } return null; };
+  const rootRef = useRef(null);
+  const [full, setFullState] = useState(() => ls('elitra-full:' + host) === '1');
+  const [peek, setPeek] = useState(false);  // XS «Claude» button without ctx.expand: the console opens over the whole window
+  const isFull = full || peek;
+  const sized = !!(store.onCollapse || store.sized);  // the parent gives the console a fixed box
+  const [size, setSize] = useState('M');  // XS | S | M, from the console's own box
+  const [seen, setSeen] = useState(s.next);
+  const [custom, setCustom] = useState(() => { const n = parseInt(ls('elitra-height:' + host), 10); return n >= 240 ? n : null; });
+  const drag = useRef(null);
+  const setFull = useCallback((v) => { setFullState(v); setPeek(false); ls('elitra-full:' + host, v ? '1' : '0'); }, [host]);
+  useEffect(() => {  // Escape leaves the full-window mode (unless a menu, the ⋮ panel or the picture viewer is open)
+    if (!isFull) return undefined;
+    const k = (e) => { if (e.key === 'Escape' && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden])')) { setFull(false); setPeek(false); } };
+    DOC.addEventListener('keydown', k, true);
+    return () => DOC.removeEventListener('keydown', k, true);
+  }, [isFull, setFull]);
+  useEffect(() => {  // size level from the console's own box; height counts only when the parent really gives one
+    const el = rootRef.current;
+    const calc = () => {
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const hm = el.classList.contains('ec-fill') || el.classList.contains('ec-full');
+      setSize(w < 140 || (hm && h < 90) ? 'XS' : (w < 300 || (hm && h < 260) ? 'S' : 'M'));
+    };
+    calc();
+    const ro = new ResizeObserver(calc);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => { if (size !== 'XS') setSeen(s.next); }, [size, s.next]);
+  const gripDown = (e) => {
+    e.preventDefault();
+    const root = rootRef.current;
+    if (store.setWindowHeight) {  // floating window: the mount resizes the window, the console fills it
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { y: e.clientY, h: root.offsetHeight, max: Math.max(240, innerHeight - 40), cur: root.offsetHeight, win: true };
+      return;
+    }
+    const body = Array.from(root.querySelectorAll('.ec-body')).find((x) => x.offsetHeight > 0);
+    if (!body) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const startH = body.offsetHeight;
+    drag.current = { y: e.clientY, h: startH, max: Math.max(240, innerHeight - 40 - (root.offsetHeight - startH)), cur: startH };
+  };
+  const gripMove = (e) => {
+    const d = drag.current;
+    if (!d) return;
+    d.cur = Math.round(Math.min(d.max, Math.max(240, d.h + e.clientY - d.y)));
+    if (d.win) store.setWindowHeight(d.cur); else setCustom(d.cur);
+  };
+  const gripUp = (e) => {
+    const d = drag.current;
+    drag.current = null;
+    if (d) { try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) { /* already released */ } if (!d.win) ls('elitra-height:' + host, String(d.cur)); }
+  };
+  const gripReset = () => { if (store.setWindowHeight) { store.setWindowHeight(null); return; } setCustom(null); ls('elitra-height:' + host, null); };
+  const height = custom ? custom + 'px' : s.height;
+  const names = useRef({});  // agent key -> last known name (a finished agent keeps its chat while it is open)
+  const [text, setText] = useState(() => { try { return sessionStorage.getItem('elitra-draft') || ''; } catch (_) { return ''; } });  // survives a reload
+  useEffect(() => { try { sessionStorage.setItem('elitra-draft', text); } catch (_) { /* storage off */ } }, [text]);
+  const quote = useCallback((no) => setText((t) => t + (t && !/\s$/.test(t) ? ' ' : '') + '>>' + no + ' '), []);
+  const consoleEntries = useMemo(() => {  // transcript items and inbox messages interleave by time (stable); pending own posts go last
+    let last = 0;
+    const rows = s.feed.map((e) => {
+      const t = e.ts ? Date.parse(e.ts) : NaN;
+      if (!isNaN(t)) last = t;
+      return { e, t: last };
+    });
+    for (const m of s.inbox) {
+      const t = Date.parse(m.ts);
+      rows.push({ t: isNaN(t) ? last : t, e: {
+        key: 'm' + m.id, kind: 'user', i: 0, no: 200000 + m.id, ts: m.ts, text: m.text,
+        status: m.id <= s.delivered ? 'delivered' : '⏳ ждёт Claude', color: '#d29922',
+      } });
+    }
+    rows.sort((a, b) => a.t - b.t);
+    return rows.map((x) => x.e).concat(s.local);
+  }, [s.feed, s.inbox, s.local, s.delivered]);
+  const [chat, setChat] = useState('');  // key of the agent whose chat replaces the console (a temporary view), '' = the console
+  const agents = s.tasks.filter((t) => t.kind === 'agent').map((t) => ({ ...t, akey: t.key || t.id }));
+  useEffect(() => () => releasePageHost(store.doc || document), [store]);  // unmount: take the page-level host away
+  useEffect(() => { setChat(''); }, [s.proj, s.origin]);  // a new project starts on its console
+  agents.forEach((t) => { names.current[t.akey] = t.name || t.title; });
+  const chatAgent = chat ? agents.find((t) => t.akey === chat) : null;
+
+  const dotState = s.net ? 'err' : (s.buildError || !s.styleOk ? 'warn' : 'ok');
+  const sub = s.net ? (/fetch is not a function/.test(s.net) ? 'обнови userscript моста в Tampermonkey до 2.14+' : 'нет связи с сервером')
+    : [s.styleOk ? '' : 'стили не применились', s.buildError ? 'ошибка сборки: ' + clip(s.buildError.split('\n')[0], 60) : ''].filter(Boolean).join(' · ');  // only problems are shown
+  const live = s.tasks.filter((x) => x.kind === 'agent' && (x.percent || 0) < 100);
+  const avg = live.length ? Math.round(live.reduce((n, x) => n + (x.percent || 0), 0) / live.length) : 0;
+  const unread = size === 'XS' && s.next > seen;
+  const compact = size === 'S';
+  const qn = (s.ui.questions || []).filter((q) => !s.answered[q.id]).length;
+  return (
+    <div ref={rootRef} data-size={size}
+      className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '')}
+      style={{ visibility: s.ready ? 'visible' : 'hidden', '--h': height }}>
+      <div className={'ec-grip' + (store.startMove || store.setWindowHeight ? ' ec-grip-drag' : '')} title={store.startMove || store.setWindowHeight ? 'потяни, чтобы переместить консоль' : undefined}>
+        {store.poppedOut
+          ? (store.popBack ? <button className="ec-pop ec-back" onClick={store.popBack} title="Вернуть на страницу" aria-label="Вернуть на страницу"><Ico d={ICO_BACK} /></button> : null)
+          : (store.popOut ? <button className="ec-pop" onClick={store.popOut} title="В отдельное окно" aria-label="В отдельное окно"><Ico d={ICO_POP} /></button> : null)}
+        {store.poppedOut ? null : <button className="ec-fs" onClick={() => setFull(!isFull)} title={isFull ? 'Обычный размер' : 'На весь экран'} aria-label={isFull ? 'Обычный размер' : 'На весь экран'}><Ico d={isFull ? ICO_MIN : ICO_MAX} /></button>}
+        {store.setShown ? <button className="ec-x" title="Закрыть консоль" aria-label="Закрыть консоль" onClick={() => store.setShown(false)}>✕</button> : null}
+      </div>
+      <div className="ec-main">
+        {chat ? (
+          <AgentPane s={s} store={store} agent={chatAgent} height={height} agentKey={chat} name={names.current[chat] || chat} onBack={() => setChat('')} />
+        ) : (
+          <div className="ec-pane">
+            <Feed entries={consoleEntries} session={s.session} seq={s.sendSeq + '/' + qn + '/' + s.bump} height={height} limit={compact ? 6 : 0} store={store} onQuoteNo={quote}
+              tail={<Questions s={s} store={store} />} />
+            <Composer store={store} text={text} setText={setText} onSend={store.send}
+              placeholder={s.listening === false ? 'Claude не слушает: подождёт в очереди' : 'Написать Claude…'} />
+          </div>
+        )}
+      </div>
+      {isFull || (sized && !store.setWindowHeight) ? null : <div className="ec-vgrip" title="потяни, чтобы изменить высоту" onPointerDown={gripDown} onPointerMove={gripMove}
+        onPointerUp={gripUp} onPointerCancel={gripUp} onDoubleClick={gripReset} />}
+      <button className="ec-mini" title="Открыть консоль" onClick={() => { if (store.expand) store.expand(); else setPeek(true); }}>
+        <span className="ec-mini-top"><span className="ec-dot" data-state={dotState} />{unread ? <i className="ec-unread" /> : null}</span>
+        <span className="ec-mini-label">Claude</span>
+        {live.length ? <span className="ec-bar ec-mini-bar"><i style={{ width: avg + '%' }} /></span> : null}
+      </button>
+      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull}
+        onChat={(t) => setChat(t.key || t.id)} dotState={dotState} sub={sub} />
+      <Toasts s={s} store={store} />
+      <Pills s={s} store={store} onOpen={(k) => { setChat(k); if (store.setShown) store.setShown(true); }} />
+      <ContextMenuHost s={s} store={store} />
+    </div>
+  );
+}
