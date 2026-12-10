@@ -105,31 +105,44 @@ shown in a terminal window). `—` = intentionally absent.
 
 | Function | UI | MCP | Panel |
 |---|---|---|---|
-| Route a prompt (router) | ⋮ «Открыть Claude…» / Alt+Shift+C | `route_prompt` | menu Infra → «Роутер» (clipboard) |
-| Infra request: create | — (Claude-to-Claude) | `infra_request` | Infra → «запрос» (clipboard) |
-| Infra requests: list | — | `infra_requests` | Infra → «список запросов»; value `infra` counter |
-| Infra request: set status | — | `infra_update` | Infra → «статус» (clipboard «id статус заметка») |
-| Cron: add / list | — | `cron_add` / `cron_list` | Infra → «Cron: добавить» (clipboard) / «список» |
-| Cron: update (enable/disable) | — | `cron_update` | Infra → «включить / выключить» (id from clipboard); cron/prompt/target edits: MCP or API only |
-| Cron: remove / run now | — | `cron_remove` / `cron_run` | Infra → «удалить» / «запустить сейчас» (id from clipboard) |
+| Route a prompt (router) | ⋮ «Открыть Claude…» / Alt+Shift+C | `route_prompt` | Infra menu → «Роутер» (clipboard) |
+| Infra request: create | ⋮ «Запросы к инфре» (field + «Отправить») | `infra_request` | Infra → «Infra: запрос» (clipboard) |
+| Infra requests: list | ⋮ «Запросы к инфре» (open ones) | `infra_requests` | Infra → «Infra: список»; value `infra` counter |
+| Infra request: set status | — (infra agent's job) | `infra_update` | Infra → «Infra: статус» (clipboard «id статус заметка») |
+| Cron: add / list | ⋮ «Cron» («Создать» + list) | `cron_add` / `cron_list` | Infra → «Cron: добавить» (clipboard) / «список» |
+| Cron: enable / disable | ⋮ «Cron» «Вкл / Выкл» | `cron_update` | Infra → «включить / выключить» (id from clipboard); cron/prompt/target edits: MCP / API only |
+| Cron: remove / run now | ⋮ «Cron» «Удалить» / «Запустить сейчас» | `cron_remove` / `cron_run` | Infra → «удалить» / «запустить сейчас» (id from clipboard) |
+| Infra agent: status | ⋮ «Инфра-агент» status line; `/admin` | `infra_agent_status` | value `infra-agent`; CLI `agent status` |
+| Infra agent: restart (continue) / new session / stop / start | ⋮ «Перезапустить» / «Новая сессия»; `/admin` (+ «Остановить») | `infra_restart(mode)` | Infra → «Инфра-агент: Перезапустить / Новая сессия / Остановить / Запустить» |
+| Infra agent: write to it | `/admin` chat | `infra_agent_send` | Infra → «Написать (текст из буфера)» |
+| Infra agent: base prompt get / set / history | `/admin` editor | `infra_prompt_get` / `infra_prompt_set` | «Базовый промпт (файл)» (opens infra/BASE_PROMPT.md), «Показать промпт»; set / history: CLI `prompt set|history` |
+| Infra agent: settings | `/admin` form | `infra_settings_get` / `infra_settings_set` | «Настройки» (get); set: CLI `settings set k=v` |
+| Open admin page | ⋮ «Открыть админку» | — (URL `http://127.0.0.1:8790/admin`) | Infra → «Инфра-агент: Админка» |
 | Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
 | Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
 | Connect session to console / list sessions | ⋮ session list, badge «Консоль ▾» | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
 | Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
-| Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only, no UI by design) |
+| Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only by design) |
 | Tab events | — | `events` | «Лог событий вкладок» |
 | Page scripts: list / get / save / auto / remove / run | badge «▶», «авто», «■» | `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`, `script_run` | — (per-site, lives on the page) |
 | Bound folders («▸ Claude») | badge, Alt+Shift+C | `launchers`, `bind_folder`, `unbind_folder` | «Claude здесь» (current folder) |
+| Projects: list / add / remove | ⋮ ProjectsBar | `project_list` / `project_add` / `project_remove` | Infra → «Проекты: список / добавить (путь из буфера) / убрать (id из буфера)» |
+| Background tasks: list / stop / restart | ⋮ «Задачи» | `task_list` / `task_control` | Infra → «Задачи: список / остановить / перезапустить (id из буфера)» |
+| Pin / unpin links | ⋮ chips | `pin_list` / `pin_add` / `pin_remove` | Infra → «Ссылки: закреплённые / закрепить / открепить» (URL from clipboard) |
 | Voice auto-record | ⋮ «Автозапись голоса», mic in context menu | — | — (needs the browser microphone) |
-| Tasks (stop / restart / chat with agent) | ⋮ «Задачи» | — (agents are started by Claude itself) | — |
-| Pin / unpin links | ⋮ chips | — | — |
-| Projects: switch / add / remove | ⋮ ProjectsBar | — | — (`projects.json`; `claude` button opens this one) |
+| Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
+| Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
 | Install userscript | — | — | «userscript» button |
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |
 | Logs | — | — | server log, events log, route log, infra log, cron file, `/health` |
 
-Gaps left on purpose: functions that need the live page (voice, drafts, pins, share-tab click) or the browser
-microphone have no MCP/panel twin; project add/remove and task control have no MCP/panel face yet (candidates for a
-later `/api/projects/*` wrapper if needed).
+Phase-2 audit (2026-12-10): phase 1 wrongly said cron and infra requests had no browser UI; InfraMenu has «Открыть Claude…»,
+«Инфра-агент», «Cron», «Запросы к инфре». Closed gaps: projects, tasks, pins, infra agent (all three faces).
+
+Gaps left on purpose:
+- Voice, site drafts, share-tab click, page scripts: need the live page or the microphone (a human click or page-bound).
+- Agent chat and UI-question answers: tied to one session's conversation; Claude itself is the other party, MCP twin would be circular.
+- Panel text input: Explorer Panels has no free-text field, so text actions read the clipboard; long edits (base prompt set, settings set, cron edits) are CLI/MCP/`/admin` only.
+- Infra requests status change in the browser: infra agent's job, no human button on purpose.

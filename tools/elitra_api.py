@@ -4,9 +4,15 @@ and the MCP tools (docs/INFRA.md, «Parity table»). stdlib only.
   route "<prompt>" [--tab tXXXX] | route --clipboard
   infra list [--status new] | infra request "<task>" [--priority urgent] | infra update <id> <status> [note...]
   cron list | cron add "<text>" | cron run|remove|enable|disable <id>
+  agent status|line|stop|start | agent send "<text>" | agent restart [continue|fresh]     (infra agent, INFRA.md §5)
+  prompt get | prompt set "<text>" | prompt history                                  (infra base prompt)
+  settings get | settings set key=value ...   (model, permission_mode, autostart, review_every_min)
+  project list | project add "<path>" [--name N] [--dry-run] | project remove <id>
+  task list [--project id] | task stop|restart <id> [--project id]                   (background tasks of a session)
+  pin list | pin add "<url>" [label...] | pin remove "<url>"   (links in the ⋮ menu)
   summary            one line for the panel: open infra requests, cron jobs
-Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `infra update` and
-`cron run|remove|enable|disable` the clipboard holds «<id> [status] [note]»). Env: ELITRA_PORT."""
+Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `infra update`,
+`project remove`, `task stop|restart` and `cron run|remove|enable|disable` the clipboard holds «<id> [status] [note]»). Env: ELITRA_PORT."""
 import json
 import os
 import subprocess
@@ -67,7 +73,9 @@ def summary():
     rows = inf.get("requests") if isinstance(inf, dict) else inf
     openn = len([r for r in (rows or []) if r.get("status") in ("new", "accepted", "in_progress")])
     jobs = cr.get("jobs") if isinstance(cr, dict) else cr
-    print(f"запросов {openn} · cron {len([j for j in (jobs or []) if j.get('enabled', True)])}")
+    ag = api("GET", "/api/infra/agent", timeout=5)
+    agt = "" if ag.get("ok") is False and "error" in ag else (" · агент " + ("работает" if ag.get("alive") else "остановлен"))
+    print(f"запросов {openn} · cron {len([j for j in (jobs or []) if j.get('enabled', True)])}{agt}")
     return 0
 
 
@@ -106,6 +114,93 @@ def main(argv):
             if agent:
                 body["agent"] = agent
             return out(api("POST", "/api/infra/update", body))
+    if cmd == "agent":
+        sub = a.pop(0) if a else "status"
+        if sub == "status":
+            return out(api("GET", "/api/infra/agent"))
+        if sub == "line":  # one line for the panel value
+            r = api("GET", "/api/infra/agent", timeout=5)
+            if r.get("ok") is False and "error" in r:
+                print("сервер ещё не обновлён" if "endpoint missing" in r["error"] else "нет связи")
+            else:
+                print(("работает · pid %s · %s" % (r.get("pid"), r.get("model") or "?")) if r.get("alive") else "остановлен")
+            return 0
+        if sub == "send":
+            text = text_arg(a)
+            return out(api("POST", "/api/infra/agent/send", {"text": text}) if text else {"ok": False, "error": "empty text"})
+        if sub == "restart":
+            mode = a[0] if a else "continue"
+            if mode not in ("continue", "fresh"):
+                return out({"ok": False, "error": "mode: continue | fresh"})
+            return out(api("POST", "/api/infra/agent/restart", {"mode": mode}))
+        if sub == "stop":
+            return out(api("POST", "/api/infra/agent/stop", {}))
+        if sub == "start":  # start = restart in continue mode (the server starts it when it is not running)
+            return out(api("POST", "/api/infra/agent/restart", {"mode": "continue"}))
+    if cmd == "prompt":
+        sub = a.pop(0) if a else "get"
+        if sub == "get":
+            r = api("GET", "/api/infra/prompt")
+            if isinstance(r, dict) and isinstance(r.get("text"), str):
+                print(r["text"])
+                return 0
+            return out(r)
+        if sub == "set":
+            text = text_arg(a)
+            return out(api("POST", "/api/infra/prompt", {"text": text}) if text else {"ok": False, "error": "empty text"})
+        if sub == "history":
+            return out(api("GET", "/api/infra/prompt/history"))
+    if cmd == "settings":
+        sub = a.pop(0) if a else "get"
+        if sub == "get":
+            return out(api("GET", "/api/infra/settings"))
+        if sub == "set":
+            body = {}
+            for kv in a:
+                k, _, v = kv.partition("=")
+                if not k or not _:
+                    return out({"ok": False, "error": f"bad argument {kv!r}, need key=value"})
+                lv = v.lower()
+                body[k] = True if lv == "true" else False if lv == "false" else int(v) if v.lstrip("-").isdigit() else v
+            return out(api("POST", "/api/infra/settings", body) if body else {"ok": False, "error": "need key=value"})
+    if cmd == "project":
+        sub = a.pop(0) if a else "list"
+        if sub == "list":
+            return out(api("GET", "/api/projects"))
+        if sub == "add":
+            name = opt(a, "--name")
+            dry = "--dry-run" in a
+            if dry:
+                a.remove("--dry-run")
+            path = text_arg(a).strip('"')
+            body = {"path": path, **({"name": name} if name else {}), **({"dry_run": True} if dry else {})}
+            return out(api("POST", "/api/projects/add", body) if path else {"ok": False, "error": "need folder path"})
+        if sub == "remove":
+            pid = text_arg(a).split()[:1]
+            return out(api("POST", "/api/projects/remove", {"id": pid[0]}) if pid else {"ok": False, "error": "need project id"})
+    if cmd == "task":
+        sub = a.pop(0) if a else "list"
+        proj = opt(a, "--project", "elitra")
+        if sub == "list":
+            r = api("GET", "/api/console?project=" + proj, timeout=30)
+            return out({"ok": True, "tasks": r.get("tasks", [])} if "tasks" in r else r)
+        if sub in ("stop", "restart"):
+            words = text_arg(a).split()
+            if not words:
+                return out({"ok": False, "error": "need task id"})
+            return out(api("POST", "/api/task", {"id": words[0], "action": sub, "project": proj}))
+    if cmd == "pin":
+        sub = a.pop(0) if a else "list"
+        if sub == "list":
+            r = api("GET", "/api/console?project=elitra", timeout=30)
+            return out({"ok": True, "pinned": (r.get("ui") or {}).get("pinned", [])} if "ui" in r else r)
+        if sub in ("add", "remove"):
+            words = text_arg(a).split()
+            if not words:
+                return out({"ok": False, "error": "need url"})
+            if sub == "add":
+                return out(api("POST", "/api/pin", {"href": words[0], "label": " ".join(words[1:]), "project": "elitra"}))
+            return out(api("POST", "/api/unpin", {"href": words[0], "project": "elitra"}))
     if cmd == "cron":
         sub = a.pop(0) if a else "list"
         if sub == "list":

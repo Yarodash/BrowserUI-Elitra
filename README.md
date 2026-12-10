@@ -56,3 +56,8 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 - **Cron:** `cron_add("каждый будний день в 9:00 …")` → расписание хранится в `data/cron.json`.
 - **Автозапуск:** сервер стартует при входе в Windows (скрытый ярлык в Startup → `elitra_bridge.py start`).
 - **Из Проводника / командной строки:** `python -I tools/elitra_api.py route|infra|cron|summary ...`; в панели — меню «Infra» (текст берётся из буфера обмена).
+
+### Инфра-агент и админка
+Инфра-сессия запускается сервером как управляемый процесс; управление: страница `http://127.0.0.1:8790/admin`, секция «Инфра-агент»
+в меню ⋮, меню «Infra» панели Проводника, MCP-инструменты `infra_agent_*`, `infra_restart`, `infra_prompt_*`, `infra_settings_*`,
+CLI `python -I tools/elitra_api.py agent|prompt|settings|project|task|pin ...`. Базовый промпт: `infra/BASE_PROMPT.md`.

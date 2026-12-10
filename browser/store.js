@@ -577,6 +577,9 @@ export function createStore(ctx) {
   const cronRemove = (id) => api.post('/api/cron/remove', { id });
   const cronRun = (id) => api.post('/api/cron/run', { id });
   const infraRequests = async () => listOf(await api.get('/api/infra/requests'), 'requests');
+  const infraAgent = () => api.get('/api/infra/agent');
+  const infraAgentRestart = (mode) => api.post('/api/infra/agent/restart', { mode });
+  const openAdmin = () => { try { recWin.open('http://127.0.0.1:8790/admin', '_blank', 'noopener'); } catch (_) { /* popup blocked */ } };
   const infraRequest = (task) => api.post('/api/infra/request', { from_folder: 'browser', task });
 
   // ---------------------------------------------------------------- toasts + read marker (shared across tabs by the server)
@@ -633,7 +636,7 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, infraErr, shareTab, routePrompt, cronList, cronAdd, cronUpdate, cronRemove, cronRun, infraRequests, infraRequest, pickFolder, addProject, removeProject,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, infraErr, shareTab, routePrompt, cronList, cronAdd, cronUpdate, cronRemove, cronRun, infraRequests, infraRequest, infraAgent, infraAgentRestart, openAdmin, pickFolder, addProject, removeProject,
     draftKey: DRAFT_KEY,
   };
 }

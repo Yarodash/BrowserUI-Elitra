@@ -57,3 +57,10 @@
 - **Роутер:** `POST /api/route {prompt, tab?}` — Sonnet выбирает: живая сессия / папка (`--continue` или новая) / infra-сессия. MCP `route_prompt`.
 - **Infra-запросы:** `POST /api/infra/request {from_folder, task}` → в inbox infra-сессии `[запрос из <папка> #id] …`; статусы возвращаются `[infra #id] статус: заметка`. MCP `infra_request`, `infra_requests`, `infra_update`.
 - **Cron:** `POST /api/cron/add {text}` (Haiku разбирает один раз), далее задача — обычные данные в `data/cron.json`; в inbox приходит `[cron «title»] prompt`. MCP `cron_*`.
+
+## Инфра-агент и /admin
+Инфра-сессия — управляемый процесс Claude, которым владеет server.py (спецификация: docs/INFRA.md §5). Работу для любой папки просят
+у него через `infra_request`. Он может сам перезапуститься (`infra_restart`) и поправить свой базовый промпт `infra/BASE_PROMPT.md`
+(`infra_prompt_set`). API: `GET /api/infra/agent`, `POST /api/infra/agent/send|restart|stop`, `GET/POST /api/infra/prompt`,
+`GET/POST /api/infra/settings`. Админка: `http://127.0.0.1:8790/admin` (чат, промпт, настройки). MCP: `infra_agent_status|send`,
+`infra_restart`, `infra_prompt_get|set`, `infra_settings_get|set`; а также `project_*`, `task_*`, `pin_*`.

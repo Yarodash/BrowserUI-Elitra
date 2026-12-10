@@ -134,6 +134,111 @@
       "needs": [
         "console"
       ]
+    },
+    "infra-admin": {
+      "open": "http://127.0.0.1:8790/admin",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agent-restart": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent restart continue\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agent-fresh": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent restart fresh\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agent-stop": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent stop\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agent-start": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent start\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-agent-send-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent send --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-prompt-file": {
+      "open": "infra\\BASE_PROMPT.md"
+    },
+    "infra-prompt-get": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py prompt get\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "infra-settings": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py settings get\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "project-list": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py project list\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "project-add-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py project add --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "project-remove-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py project remove --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "task-list": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py task list\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "task-stop-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py task stop --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "task-restart-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py task restart --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "pin-list": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py pin list\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "pin-add-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py pin add --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "pin-remove-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py pin remove --clipboard\"",
+      "needs": [
+        "console"
+      ]
     }
   },
   "values": {
@@ -156,6 +261,10 @@
     "infra": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py summary",
       "every": 30
+    },
+    "infra-agent": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent line",
+      "every": 15
     }
   },
   "widgets": [
@@ -187,6 +296,12 @@
       "icon": "inbox",
       "text": "{infra}",
       "tooltip": "Запросы к infra-сессии (открытые) · cron-задачи"
+    },
+    {
+      "type": "text",
+      "icon": "bot",
+      "text": "{infra-agent}",
+      "tooltip": "Инфра-агент Elitra: {infra-agent}"
     },
     {
       "type": "separator"
@@ -257,8 +372,44 @@
     {
       "type": "menu",
       "icon": "workflow",
-      "tooltip": "Infra: роутер, запросы, cron",
+      "tooltip": "Infra: инфра-агент, роутер, запросы, cron, проекты, задачи",
       "items": [
+        {
+          "label": "Инфра-агент: Админка (/admin)",
+          "do": "infra-admin"
+        },
+        {
+          "label": "Инфра-агент: Перезапустить (с историей)",
+          "do": "infra-agent-restart"
+        },
+        {
+          "label": "Инфра-агент: Новая сессия",
+          "do": "infra-agent-fresh"
+        },
+        {
+          "label": "Инфра-агент: Остановить",
+          "do": "infra-agent-stop"
+        },
+        {
+          "label": "Инфра-агент: Запустить",
+          "do": "infra-agent-start"
+        },
+        {
+          "label": "Инфра-агент: Написать (текст из буфера)",
+          "do": "infra-agent-send-clip"
+        },
+        {
+          "label": "Инфра-агент: Базовый промпт (файл)",
+          "do": "infra-prompt-file"
+        },
+        {
+          "label": "Инфра-агент: Показать промпт",
+          "do": "infra-prompt-get"
+        },
+        {
+          "label": "Инфра-агент: Настройки",
+          "do": "infra-settings"
+        },
         {
           "label": "Роутер: отправить промпт из буфера обмена",
           "do": "route-clip"
@@ -322,6 +473,42 @@
         {
           "label": "Файл cron-задач",
           "do": "cron-file"
+        },
+        {
+          "label": "Проекты: список",
+          "do": "project-list"
+        },
+        {
+          "label": "Проекты: добавить (путь из буфера)",
+          "do": "project-add-clip"
+        },
+        {
+          "label": "Проекты: убрать (id из буфера)",
+          "do": "project-remove-clip"
+        },
+        {
+          "label": "Задачи: список фоновых",
+          "do": "task-list"
+        },
+        {
+          "label": "Задачи: остановить (id из буфера)",
+          "do": "task-stop-clip"
+        },
+        {
+          "label": "Задачи: перезапустить (id из буфера)",
+          "do": "task-restart-clip"
+        },
+        {
+          "label": "Ссылки: закреплённые",
+          "do": "pin-list"
+        },
+        {
+          "label": "Ссылки: закрепить (URL из буфера)",
+          "do": "pin-add-clip"
+        },
+        {
+          "label": "Ссылки: открепить (URL из буфера)",
+          "do": "pin-remove-clip"
         }
       ]
     },

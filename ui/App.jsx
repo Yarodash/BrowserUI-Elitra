@@ -1010,7 +1010,26 @@ function InfraMenu({ s, store, open, focusN }) {
   const [reqErr, setReqErr] = useState('');
   const [reqText, setReqText] = useState('');
   const [reqBusy, setReqBusy] = useState(false);
+  const [agOpen, setAgOpen] = useState(false);
+  const [ag, setAg] = useState(null);
+  const [agErr, setAgErr] = useState('');
+  const [agBusy, setAgBusy] = useState('');
   const inRef = useRef(null);
+  const loadAg = useCallback(async () => {
+    try { setAg(await store.infraAgent()); setAgErr(''); } catch (e) { setAg(null); setAgErr(store.infraErr(e)); }
+  }, [store]);
+  useEffect(() => {
+    if (!open || !agOpen) return undefined;
+    loadAg();
+    const t = setInterval(loadAg, 6000);
+    return () => clearInterval(t);
+  }, [open, agOpen, loadAg]);
+  const agRestart = async (mode) => {
+    setAgBusy(mode); setAgErr('');
+    try { const r = await store.infraAgentRestart(mode); if (r && r.ok === false) throw new Error(r.error || 'ошибка'); setTimeout(loadAg, 2500); } catch (e) { setAgErr(clip(store.infraErr(e), 120)); }
+    setAgBusy('');
+  };
+  const agLine = ag ? (ag.alive ? 'работает' : 'остановлен') + (ag.pid ? ' · pid ' + ag.pid : '') + (ag.model ? ' · ' + ag.model : '') + (ag.mode ? ' · ' + ag.mode : '') : '';
   useEffect(() => { if (focusN && inRef.current) inRef.current.focus({ preventScroll: false }); }, [focusN]);
   const loadCron = useCallback(async () => {
     try { setJobs(await store.cronList()); setCronErr(''); } catch (e) { setCronErr(store.infraErr(e)); }
@@ -1079,6 +1098,20 @@ function InfraMenu({ s, store, open, focusN }) {
           <button className="ec-primary" disabled={busy || !prompt.trim()} onClick={send}>Открыть</button>
         </div>
         {routeMsg ? <div className="ec-pop-msg" role="status">{routeMsg}</div> : null}
+      </section>
+      <section className="ec-dsec ec-agent" aria-label="Инфра-агент">
+        <div className="ec-dlist"><button aria-expanded={agOpen} onClick={() => setAgOpen((v) => !v)}>{(agOpen ? '▾ ' : '▸ ') + 'Инфра-агент' + (agOpen && agLine ? ' — ' + (ag.alive ? 'работает' : 'остановлен') : '')}</button></div>
+        {agOpen ? (
+          <>
+            {agLine ? <div className="ec-note" role="status">{agLine}</div> : null}
+            {agErr ? <div className="ec-pop-msg ec-bad" role="status">{agErr}</div> : null}
+            <div className="ec-tbtns-row">
+              <button onClick={() => store.openAdmin()}>Открыть админку</button>
+              <button disabled={!!agBusy} onClick={() => agRestart('continue')}>{agBusy === 'continue' ? '…' : 'Перезапустить'}</button>
+              <button disabled={!!agBusy} onClick={() => agRestart('fresh')}>{agBusy === 'fresh' ? '…' : 'Новая сессия'}</button>
+            </div>
+          </>
+        ) : null}
       </section>
       <section className="ec-dsec ec-cron" aria-label="Cron">
         <div className="ec-dlist"><button aria-expanded={cronOpen} onClick={() => setCronOpen((v) => !v)}>{(cronOpen ? '▾ ' : '▸ ') + 'Cron' + (jobs && jobs.length ? ' (' + jobs.length + ')' : '')}</button></div>

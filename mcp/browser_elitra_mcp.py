@@ -54,6 +54,9 @@ message from the user and answer in plain text (the console shows the transcript
 Infra: `route_prompt` sends a prompt to the best session (router), `infra_request(task)` asks the infra session (the main
 Elitra session) to do work for another folder, `infra_requests` / `infra_update` list / answer such requests, `cron_*` manage
 scheduled prompts (`cron_add` takes free text like «каждый будний день в 9:00 …»).
+Agent work for any folder is requested from the infra agent (`infra_request`); the infra agent may restart itself (`infra_restart`) and edit its
+base prompt (`infra_prompt_set`). `infra_agent_*`, `infra_prompt_*`, `infra_settings_*` manage it; `project_*` and `task_*` register
+projects and control a session's background tasks (same as the browser ⋮ menu and Explorer Panels).
 Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
 http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and `-I tests/test_infra.py`
 in D:/BrowserUI-Elitra. You may fix Elitra there and commit a focused fix (`git add <files>`, never -A / amend / reset), then call
@@ -413,6 +416,120 @@ async def cron_remove(id: str) -> str:
 async def cron_run(id: str) -> str:
     """Run a cron job now (does not change its schedule)."""
     return await api("POST", "/api/cron/run", {"id": id})
+
+
+# ---- infra agent (docs/INFRA.md §5), projects, background tasks: same functions as the ⋮ menu and Explorer Panels
+
+@mcp.tool()
+async def infra_agent_status() -> str:
+    """Infra agent (managed Claude process owned by the server): pid, alive, started, mode, model, permission_mode, last output."""
+    return await api("GET", "/api/infra/agent")
+
+
+@mcp.tool()
+async def infra_agent_send(text: str) -> str:
+    """Write a user turn to the infra agent's stdin."""
+    return await api("POST", "/api/infra/agent/send", {"text": text})
+
+
+@mcp.tool()
+async def infra_restart(mode: str = "continue") -> str:
+    """Restart the infra agent: mode `continue` (keep history) or `fresh` (new session). The infra agent may call this on
+    itself: the server replies, waits ~2 s, then kills only that PID and starts it again."""
+    if mode not in ("continue", "fresh"):
+        return json.dumps({"ok": False, "error": "mode must be continue | fresh"})
+    return await api("POST", "/api/infra/agent/restart", {"mode": mode})
+
+
+@mcp.tool()
+async def infra_prompt_get() -> str:
+    """The infra agent's base prompt (infra/BASE_PROMPT.md)."""
+    return await api("GET", "/api/infra/prompt")
+
+
+@mcp.tool()
+async def infra_prompt_set(text: str) -> str:
+    """Replace the infra agent's base prompt (the old version goes to data/infra/prompt_history). Takes effect on restart."""
+    return await api("POST", "/api/infra/prompt", {"text": text})
+
+
+@mcp.tool()
+async def infra_settings_get() -> str:
+    """Infra agent settings: model, permission_mode, autostart, review_every_min."""
+    return await api("GET", "/api/infra/settings")
+
+
+@mcp.tool()
+async def infra_settings_set(model: str = "", permission_mode: str = "", autostart: bool | None = None,
+                             review_every_min: int | None = None) -> str:
+    """Change infra agent settings (only given fields). Model / permission mode apply on the next restart."""
+    body = {}
+    if model:
+        body["model"] = model
+    if permission_mode:
+        body["permission_mode"] = permission_mode
+    if autostart is not None:
+        body["autostart"] = autostart
+    if review_every_min is not None:
+        body["review_every_min"] = review_every_min
+    if not body:
+        return json.dumps({"ok": False, "error": "nothing to change"})
+    return await api("POST", "/api/infra/settings", body)
+
+
+@mcp.tool()
+async def project_list() -> str:
+    """Registered projects (the browser's ProjectsBar): id, name, path, has_session, listening."""
+    return await api("GET", "/api/projects")
+
+
+@mcp.tool()
+async def project_add(path: str, name: str = "", dry_run: bool = False) -> str:
+    """Register a folder as a project and open a Claude session there (dry_run: register only, no session)."""
+    return await api("POST", "/api/projects/add", {"path": path, **({"name": name} if name else {}), **({"dry_run": True} if dry_run else {})})
+
+
+@mcp.tool()
+async def project_remove(id: str) -> str:
+    """Unregister a project by id (the elitra project cannot be removed)."""
+    return await api("POST", "/api/projects/remove", {"id": id})
+
+
+@mcp.tool()
+async def task_list(project: str = "elitra") -> str:
+    """Running background commands / monitors / agents of a project's session (the ⋮ menu «Задачи»)."""
+    res = await anyio.to_thread.run_sync(_api, "GET", "/api/console?project=" + urllib.parse.quote(project), None, 30)
+    if isinstance(res, dict) and "tasks" in res:
+        res = {"ok": True, "tasks": res["tasks"]}
+    return json.dumps(res, ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def task_control(id: str, action: str, project: str = "elitra") -> str:
+    """Ask a project's Claude session to `stop` or `restart` a background command / monitor (id from task_list)."""
+    if action not in ("stop", "restart"):
+        return json.dumps({"ok": False, "error": "action must be stop | restart"})
+    return await api("POST", "/api/task", {"id": id, "action": action, "project": project})
+
+
+@mcp.tool()
+async def pin_list(project: str = "elitra") -> str:
+    """Pinned links of a project's console (the ⋮ menu chips)."""
+    res = await anyio.to_thread.run_sync(_api, "GET", "/api/console?project=" + urllib.parse.quote(project), None, 30)
+    ui = res.get("ui") if isinstance(res, dict) else None
+    return json.dumps({"ok": True, "pinned": (ui or {}).get("pinned", [])} if ui is not None else res, ensure_ascii=False, indent=1)
+
+
+@mcp.tool()
+async def pin_add(href: str, label: str = "", project: str = "elitra") -> str:
+    """Pin a link (http/https) to a project's console menu."""
+    return await api("POST", "/api/pin", {"href": href, "label": label, "project": project})
+
+
+@mcp.tool()
+async def pin_remove(href: str, project: str = "elitra") -> str:
+    """Unpin a link."""
+    return await api("POST", "/api/unpin", {"href": href, "project": project})
 
 
 async def serve():
