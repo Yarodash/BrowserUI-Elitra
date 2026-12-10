@@ -223,6 +223,12 @@
 .ec-dsec + .ec-dsec { border-top: 1px solid #d6dff7; padding-top: 6px; }
 .ec-dsec-title { color: #0b3f9e; font: 700 11px/1.3 var(--ui); }
 .ec-dock { color: #000; }
+/* the userscript's dock (tab chip, «Забрать», switches, page-script buttons): XP buttons via its --cbd-* variables */
+.ec .ec-dock { --cbd-font: 11px/1.3 Tahoma, Verdana, sans-serif; --cbd-btn-fg: #000; --cbd-btn-bg: var(--xp-face); --cbd-btn-border: 1px solid #003c74; --cbd-radius: 3px;
+  --cbd-btn-shadow: none; --cbd-hover-bg: var(--xp-face); --cbd-hover-line: #003c74; --cbd-hover-shadow: var(--xp-hover); --cbd-lift: none; --cbd-press: none;
+  --cbd-active-bg: var(--xp-face-down); --cbd-active-shadow: inset 1px 1px 2px #00000033; --cbd-on-bg: #316ac5; --cbd-on-fg: #fff; --cbd-on-line: #1f4f9c; --cbd-on-hover-bg: #3d7bd9;
+  --cbd-focus: #316ac5; --cbd-sw-off: #fff; --cbd-sw-line: #7f9db9; --cbd-sw-on: #2c9c2c; --cbd-sw-radius: 3px; --cbd-knob-radius: 2px; --cbd-pill-radius: 3px;
+  --cbd-knob: linear-gradient(180deg, #fff, #d8d0c4); --cbd-chip-bg: #fff; --cbd-chip-line: #7f9db9; --cbd-sep: 1px solid #d6dff7; }
 /* menu tiles: XP buttons (orange hover ring, pressed gradient, selected = pressed + blue ring) */
 .ec .ec-dlist button { background: var(--xp-face); border: 1px solid #003c74; border-radius: 4px; color: #000; font: 11px/1.25 var(--ui); box-shadow: none; }
 .ec .ec-dlist button:hover:not(:disabled) { background: var(--xp-face); border-color: #003c74; color: #000; transform: none; box-shadow: var(--xp-hover), 0 2px 4px rgba(0,0,0,.18); }

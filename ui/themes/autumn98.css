@@ -270,6 +270,15 @@
   box-shadow: inset 1px 1px 0 var(--dk), inset -1px -1px 0 var(--hi); }
 .ec .ec-sess-chat { color: #2f6b0c; font-weight: 600; }
 .ec .ec-dock { color: var(--fg-strong); }
+/* the userscript's dock: raised Win98 buttons, sunken when pressed / on, via its --cbd-* variables */
+.ec .ec-dock { --cbd-font: 12px/1.3 var(--ui); --cbd-btn-fg: var(--fg-strong); --cbd-btn-bg: #d8c8a8; --cbd-btn-border: 0 solid transparent; --cbd-radius: 0;
+  --cbd-btn-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--dk), inset 2px 2px 0 #efe2c4, inset -2px -2px 0 var(--sh);
+  --cbd-hover-bg: #e6d6b4; --cbd-hover-line: transparent; --cbd-hover-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--dk), inset 2px 2px 0 #efe2c4, inset -2px -2px 0 var(--sh), 0 0 0 1px #c8641e;
+  --cbd-lift: none; --cbd-press: none; --cbd-active-bg: #cdbb97; --cbd-active-shadow: inset 1px 1px 0 var(--dk), inset -1px -1px 0 var(--hi), inset 2px 2px 0 var(--sh);
+  --cbd-on-bg: #7a1f0c; --cbd-on-fg: #fff; --cbd-on-line: #3b0f06; --cbd-on-hover-bg: #8a2b0e; --cbd-focus: var(--dk);
+  --cbd-sw-off: #fffaf0; --cbd-sw-line: var(--sh); --cbd-sw-on: #3d7a12; --cbd-sw-radius: 0; --cbd-knob-radius: 0; --cbd-pill-radius: 0; --cbd-knob: #d8c8a8;
+  --cbd-chip-bg: #fffaf0; --cbd-chip-line: #6b4a2b; --cbd-sep: 1px solid #a8916a;
+  --cbd-seg-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--dk), inset 2px 2px 0 #efe2c4, inset -2px -2px 0 var(--sh); --cbd-seg-on-shadow: inset 1px 1px 0 #3b0f06, inset -1px -1px 0 #c8641e; }
 
 /* progress pills: a little Win98 window, maroon title bar, chunky progress bar */
 .ec .ec-pill { align-items: stretch; gap: 4px; padding: 3px 3px 8px; border: 0; border-radius: 0; background: #d8c8a8; color: var(--fg);

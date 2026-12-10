@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.12
+// @version      3.13
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1367,112 +1367,118 @@ ${defs}
   // its borders with currentColor, on a transparent background; else it is white on the badge's dark buttons.
   let themed = false;
   const LINE = () => (themed ? 'currentColor' : 'rgba(255,255,255,.5)');
+  const clickOn = (e, fn) => e.addEventListener('click', (ev) => { ev.stopPropagation(); if (ev.isTrusted) fn(); });
+  const shownNow = (w, running) => !((w.when === 'running' && !running) || (w.when === 'stopped' && running));
+  function widgetEl(s, w, vals, running, css) {  // one widget of a page script (the badge look; inline styles), null = unknown type
+    let e = null;
+    const click = clickOn;
+    const label = w.label === undefined ? '' : fill(w.label, vals);
+    switch (w.type) {
+      case 'mode': {  // segmented: name | выкл | вкл | авто
+        const mode = modeOf(s);
+        e = el('span', 'display:inline-flex;align-items:center;border:1px solid ' + LINE() + ';border-radius:5px;overflow:hidden;');
+        e.appendChild(el('span', 'padding:1px 7px;white-space:nowrap;' + (themed ? '' : 'background:rgba(0,0,0,.25);'), clip(label || s.name, 22)));
+        for (const [m, text, tip, on] of [
+          ['off', 'выкл', 'Остановить и не запускать при загрузке', '#57606a'],
+          ['on', 'вкл', 'Запустить только на этой странице', '#0969da'],
+          ['auto', 'авто', 'Запускать при каждой загрузке: ' + (s.match || []).join(', '), '#1a7f37'],
+        ]) {
+          const b = el('button', 'font:inherit;border:0;border-left:1px solid ' + LINE() + ';padding:1px 7px;cursor:pointer;' +
+            (mode === m ? 'color:#fff;background:' + on + ';font-weight:600;' : (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.15);opacity:.8;')), text);
+          b.title = tip;
+          click(b, () => { if (modeOf(s) !== m) setMode(s, m); });
+          e.appendChild(b);
+        }
+        break;
+      }
+      case 'run':
+        e = el('button', css, (running ? '■ ' : '▶ ') + clip(label || s.name, 22));
+        e.title = running ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`;
+        click(e, () => doAction(s, 'toggle'));
+        break;
+      case 'auto':
+        e = el('button', css + (s.auto ? 'background:#1a7f37;color:#fff;' : ''), (label || 'авто') + (s.auto ? ' ✓' : ''));
+        e.title = (s.auto ? 'Запускается сам при каждой загрузке: ' : 'Запускать сам при каждой загрузке: ') + (s.match || []).join(', ') + '. Клик: ' + (s.auto ? 'выключить' : 'включить');
+        click(e, () => doAction(s, 'auto'));
+        break;
+      case 'button':
+        e = el('button', css, label || w.do);
+        click(e, () => doAction(s, w.do));
+        break;
+      case 'toggle': {
+        const on = !!vals[w.value];
+        e = el('button', css + (on ? 'background:#1a7f37;color:#fff;' : ''), (label || w.value) + (on ? ' ✓' : ''));
+        click(e, () => setSetting(s, w.value, !on));
+        break;
+      }
+      case 'slider': {
+        e = el('label', 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;');
+        const out = el('span', 'min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums;');
+        const r = document.createElement('input');
+        r.type = 'range';
+        r.min = w.min ?? 0; r.max = w.max ?? 100; r.step = w.step ?? 1;
+        r.value = vals[w.value] ?? w.min ?? 0;
+        r.style.cssText = `width:${w.width || 80}px;margin:0;accent-color:${themed ? 'currentColor' : '#fff'};cursor:pointer;`;
+        const show = () => { out.textContent = r.value + (w.unit || ''); };
+        show();
+        r.addEventListener('pointerdown', () => { S.holdRender = true; });
+        const release = () => { if (S.holdRender) { S.holdRender = false; if (S.renderPending) { S.renderPending = false; render(); } } };
+        r.addEventListener('pointerup', release);
+        r.addEventListener('change', release);
+        r.addEventListener('input', (ev) => { if (!ev.isTrusted) return; show(); setSetting(s, w.value, Number(r.value), true); });
+        if (label) e.appendChild(el('span', '', label));
+        e.append(r, out);
+        break;
+      }
+      case 'select': {
+        e = el('label', 'display:inline-flex;align-items:center;gap:4px;');
+        const sel = el('select', 'font:inherit;border-radius:5px;padding:0 3px;border:1px solid ' + LINE() + ';' + (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.35);'));
+        for (const o of w.options) {
+          const opt = document.createElement('option');
+          const v = typeof o === 'object' ? o.value : o;
+          opt.value = JSON.stringify(v); opt.textContent = typeof o === 'object' ? (o.label ?? String(v)) : String(v);
+          opt.style.cssText = 'color:#000;';
+          if (JSON.stringify(vals[w.value]) === opt.value) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.addEventListener('change', (ev) => { if (ev.isTrusted) setSetting(s, w.value, JSON.parse(sel.value)); });
+        if (label) e.appendChild(el('span', '', label));
+        e.appendChild(sel);
+        break;
+      }
+      case 'text':
+        e = el('span', 'white-space:nowrap;', clip(fill(w.text, vals), 80));
+        break;
+      case 'status': {
+        const st = String(vals[w.value] ?? '');
+        e = el('span', 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;');
+        e.append(el('span', `width:8px;height:8px;border-radius:50%;background:${STATUS_COLORS[st.toLowerCase()] || '#8c959f'};box-shadow:0 0 0 1px ${themed ? 'currentColor' : 'rgba(255,255,255,.6)'};`));
+        if (label || st) e.append(el('span', '', label || st));
+        if (!w.tooltip) e.title = st;
+        break;
+      }
+      case 'slot':
+        e = document.createElement('slot');
+        e.name = 'cb-' + s.id + '-' + w.name;
+        break;
+      case 'separator':
+        e = el('span', 'width:1px;align-self:stretch;background:' + LINE() + ';margin:1px 2px;');
+        break;
+      default:
+        return null;
+    }
+    if (e && w.tooltip) e.title = fill(w.tooltip, vals);
+    return e;
+  }
   function scriptGroup(s, css) {  // the widgets of one page script, left to right (see widgetsOf)
     const running = PS.state[s.id] === 'running';
     const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
     const g = el('span', 'display:inline-flex;align-items:center;gap:4px;');
     g.title = s.name;
-    const click = (e, fn) => e.addEventListener('click', (ev) => { ev.stopPropagation(); if (ev.isTrusted) fn(); });
     for (const w of widgetsOf(s)) {
-      if ((w.when === 'running' && !running) || (w.when === 'stopped' && running)) continue;
-      let e = null;
-      const label = w.label === undefined ? '' : fill(w.label, vals);
-      switch (w.type) {
-        case 'mode': {  // segmented: name | выкл | вкл | авто
-          const mode = modeOf(s);
-          e = el('span', 'display:inline-flex;align-items:center;border:1px solid ' + LINE() + ';border-radius:5px;overflow:hidden;');
-          e.appendChild(el('span', 'padding:1px 7px;white-space:nowrap;' + (themed ? '' : 'background:rgba(0,0,0,.25);'), clip(label || s.name, 22)));
-          for (const [m, text, tip, on] of [
-            ['off', 'выкл', 'Остановить и не запускать при загрузке', '#57606a'],
-            ['on', 'вкл', 'Запустить только на этой странице', '#0969da'],
-            ['auto', 'авто', 'Запускать при каждой загрузке: ' + (s.match || []).join(', '), '#1a7f37'],
-          ]) {
-            const b = el('button', 'font:inherit;border:0;border-left:1px solid ' + LINE() + ';padding:1px 7px;cursor:pointer;' +
-              (mode === m ? 'color:#fff;background:' + on + ';font-weight:600;' : (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.15);opacity:.8;')), text);
-            b.title = tip;
-            click(b, () => { if (modeOf(s) !== m) setMode(s, m); });
-            e.appendChild(b);
-          }
-          break;
-        }
-        case 'run':
-          e = el('button', css, (running ? '■ ' : '▶ ') + clip(label || s.name, 22));
-          e.title = running ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`;
-          click(e, () => doAction(s, 'toggle'));
-          break;
-        case 'auto':
-          e = el('button', css + (s.auto ? 'background:#1a7f37;color:#fff;' : ''), (label || 'авто') + (s.auto ? ' ✓' : ''));
-          e.title = (s.auto ? 'Запускается сам при каждой загрузке: ' : 'Запускать сам при каждой загрузке: ') + (s.match || []).join(', ') + '. Клик: ' + (s.auto ? 'выключить' : 'включить');
-          click(e, () => doAction(s, 'auto'));
-          break;
-        case 'button':
-          e = el('button', css, label || w.do);
-          click(e, () => doAction(s, w.do));
-          break;
-        case 'toggle': {
-          const on = !!vals[w.value];
-          e = el('button', css + (on ? 'background:#1a7f37;color:#fff;' : ''), (label || w.value) + (on ? ' ✓' : ''));
-          click(e, () => setSetting(s, w.value, !on));
-          break;
-        }
-        case 'slider': {
-          e = el('label', 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;');
-          const out = el('span', 'min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums;');
-          const r = document.createElement('input');
-          r.type = 'range';
-          r.min = w.min ?? 0; r.max = w.max ?? 100; r.step = w.step ?? 1;
-          r.value = vals[w.value] ?? w.min ?? 0;
-          r.style.cssText = `width:${w.width || 80}px;margin:0;accent-color:${themed ? 'currentColor' : '#fff'};cursor:pointer;`;
-          const show = () => { out.textContent = r.value + (w.unit || ''); };
-          show();
-          r.addEventListener('pointerdown', () => { S.holdRender = true; });
-          const release = () => { if (S.holdRender) { S.holdRender = false; if (S.renderPending) { S.renderPending = false; render(); } } };
-          r.addEventListener('pointerup', release);
-          r.addEventListener('change', release);
-          r.addEventListener('input', (ev) => { if (!ev.isTrusted) return; show(); setSetting(s, w.value, Number(r.value), true); });
-          if (label) e.appendChild(el('span', '', label));
-          e.append(r, out);
-          break;
-        }
-        case 'select': {
-          e = el('label', 'display:inline-flex;align-items:center;gap:4px;');
-          const sel = el('select', 'font:inherit;border-radius:5px;padding:0 3px;border:1px solid ' + LINE() + ';' + (themed ? 'color:inherit;background:transparent;' : 'color:#fff;background:rgba(0,0,0,.35);'));
-          for (const o of w.options) {
-            const opt = document.createElement('option');
-            const v = typeof o === 'object' ? o.value : o;
-            opt.value = JSON.stringify(v); opt.textContent = typeof o === 'object' ? (o.label ?? String(v)) : String(v);
-            opt.style.cssText = 'color:#000;';
-            if (JSON.stringify(vals[w.value]) === opt.value) opt.selected = true;
-            sel.appendChild(opt);
-          }
-          sel.addEventListener('change', (ev) => { if (ev.isTrusted) setSetting(s, w.value, JSON.parse(sel.value)); });
-          if (label) e.appendChild(el('span', '', label));
-          e.appendChild(sel);
-          break;
-        }
-        case 'text':
-          e = el('span', 'white-space:nowrap;', clip(fill(w.text, vals), 80));
-          break;
-        case 'status': {
-          const st = String(vals[w.value] ?? '');
-          e = el('span', 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;');
-          e.append(el('span', `width:8px;height:8px;border-radius:50%;background:${STATUS_COLORS[st.toLowerCase()] || '#8c959f'};box-shadow:0 0 0 1px ${themed ? 'currentColor' : 'rgba(255,255,255,.6)'};`));
-          if (label || st) e.append(el('span', '', label || st));
-          if (!w.tooltip) e.title = st;
-          break;
-        }
-        case 'slot':
-          e = document.createElement('slot');
-          e.name = 'cb-' + s.id + '-' + w.name;
-          break;
-        case 'separator':
-          e = el('span', 'width:1px;align-self:stretch;background:' + LINE() + ';margin:1px 2px;');
-          break;
-        default:
-          continue;
-      }
-      if (w.tooltip) e.title = fill(w.tooltip, vals);
-      g.appendChild(e);
+      if (!shownNow(w, running)) continue;
+      const e = widgetEl(s, w, vals, running, css);
+      if (e) g.appendChild(e);
     }
     return g;
   }
@@ -1508,6 +1514,99 @@ ${defs}
     });
     return b;
   }
+  // The dock look (the console's ⋮ menu): real buttons, on/off switches and a segmented «выкл | вкл | авто», drawn by a
+  // stylesheet in the dock's shadow root. Colours come from --cbd-* custom properties that the console's look sets on
+  // .ec-dock (they inherit into the shadow tree), so every console theme restyles the dock; the fallbacks fit a dark panel.
+  const DOCK_CSS = `
+.cbd{display:flex;flex-direction:column;gap:8px;font:var(--cbd-font,12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif);color:inherit}
+.cbd-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.cbd-script{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding-top:8px;border-top:var(--cbd-sep,1px solid rgba(255,255,255,.12))}
+.cbd-name{font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.cbd-btn,.cbd-sw,.cbd-seg button{font:inherit;margin:0;min-height:30px;padding:5px 11px;display:inline-flex;align-items:center;gap:7px;line-height:1.2;white-space:nowrap;cursor:pointer;
+ color:var(--cbd-btn-fg,inherit);background:var(--cbd-btn-bg,linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.05)));border:var(--cbd-btn-border,1px solid rgba(255,255,255,.24));
+ border-radius:var(--cbd-radius,7px);box-shadow:var(--cbd-btn-shadow,0 1px 2px rgba(0,0,0,.35));transition:background-color .12s,border-color .12s,box-shadow .12s,transform .12s,color .12s}
+.cbd-btn:hover:not(:disabled),.cbd-sw:hover:not(:disabled){background:var(--cbd-hover-bg,rgba(122,162,247,.2));border-color:var(--cbd-hover-line,#7aa2f7);box-shadow:var(--cbd-hover-shadow,0 3px 10px rgba(0,0,0,.4));transform:var(--cbd-lift,translateY(-1px))}
+.cbd-btn:active:not(:disabled),.cbd-sw:active:not(:disabled){background:var(--cbd-active-bg,rgba(122,162,247,.1));box-shadow:var(--cbd-active-shadow,inset 0 2px 5px rgba(0,0,0,.5));transform:var(--cbd-press,translateY(1px))}
+.cbd :focus-visible{outline:2px solid var(--cbd-focus,#7aa2f7);outline-offset:2px}
+.cbd-btn.on,.cbd-btn.primary{background:var(--cbd-on-bg,#4c7bd9);color:var(--cbd-on-fg,#fff);border-color:var(--cbd-on-line,#9bb8fa);font-weight:600}
+.cbd-btn.on:hover:not(:disabled),.cbd-btn.primary:hover:not(:disabled){background:var(--cbd-on-hover-bg,#5f8ae6);color:var(--cbd-on-fg,#fff)}
+.cbd-btn.update{background:#8250df;color:#fff;border-color:#8250df}
+.cbd-tr{flex:none;position:relative;width:30px;height:17px;border-radius:var(--cbd-sw-radius,9px);background:var(--cbd-sw-off,rgba(255,255,255,.16));box-shadow:inset 0 0 0 1px var(--cbd-sw-line,rgba(255,255,255,.35));transition:background-color .12s}
+.cbd-tr::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:var(--cbd-knob-radius,50%);background:var(--cbd-knob,#fff);box-shadow:0 1px 2px rgba(0,0,0,.45);transition:transform .12s}
+.cbd-sw[aria-pressed="true"] .cbd-tr{background:var(--cbd-sw-on,#2ea043)}
+.cbd-sw[aria-pressed="true"] .cbd-tr::after{transform:translateX(13px)}
+.cbd-st{font-size:.9em;font-weight:700;padding:0 7px;line-height:16px;border-radius:var(--cbd-pill-radius,999px);background:var(--cbd-chip-bg,rgba(255,255,255,.1))}
+.cbd-sw[aria-pressed="true"] .cbd-st{background:var(--cbd-sw-on,#2ea043);color:#fff}
+.cbd-seg{display:inline-flex;border:var(--cbd-btn-border,1px solid rgba(255,255,255,.24));border-radius:var(--cbd-radius,7px);overflow:hidden;box-shadow:var(--cbd-btn-shadow,0 1px 2px rgba(0,0,0,.35))}
+.cbd-seg button{border:0;border-radius:0;box-shadow:var(--cbd-seg-shadow,none);min-width:58px;justify-content:center}
+.cbd-seg button+button{border-left:var(--cbd-btn-border,1px solid rgba(255,255,255,.24))}
+.cbd-seg button:hover:not(.on){background:var(--cbd-hover-bg,rgba(122,162,247,.2))}
+.cbd-seg button:active:not(.on){background:var(--cbd-active-bg,rgba(122,162,247,.1));box-shadow:var(--cbd-active-shadow,inset 0 2px 5px rgba(0,0,0,.5))}
+.cbd-seg button.on{background:var(--cbd-on-bg,#4c7bd9);color:var(--cbd-on-fg,#fff);font-weight:700;cursor:default;box-shadow:var(--cbd-seg-on-shadow,none)}
+.cbd-dot{flex:none;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px var(--cbd-chip-bg,rgba(255,255,255,.1))}
+.cbd-chip{font-family:ui-monospace,Consolas,monospace;padding:5px 9px;line-height:1.2;border-radius:var(--cbd-radius,7px);background:var(--cbd-chip-bg,rgba(255,255,255,.1));border:1px dashed var(--cbd-chip-line,rgba(255,255,255,.3));cursor:copy}
+.cbd-chip:hover{border-style:solid}
+.cbd-note{padding:4px 9px;border-radius:var(--cbd-radius,7px);background:var(--cbd-chip-bg,rgba(255,255,255,.1))}
+@media (prefers-reduced-motion:reduce){.cbd *,.cbd *::after{transition:none!important}.cbd-btn,.cbd-sw{transform:none!important}}`;
+  function dEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function dBtn(cls, text, tip, fn) { const b = dEl('button', 'cbd-btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; if (tip) b.title = tip; clickOn(b, fn); return b; }
+  function dSwitch(label, on, tip, fn) {  // an on/off switch: track + label + «вкл» / «выкл»
+    const b = dEl('button', 'cbd-sw'); b.type = 'button';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.append(dEl('span', 'cbd-tr'), dEl('span', '', label), dEl('span', 'cbd-st', on ? 'вкл' : 'выкл'));
+    if (tip) b.title = tip;
+    clickOn(b, fn);
+    return b;
+  }
+  function dockGroup(s) {  // one page script in the dock: «name» + segmented mode, or its widgets as buttons / switches
+    const running = PS.state[s.id] === 'running';
+    const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
+    const g = dEl('div', 'cbd-script');
+    g.title = s.name;
+    let row = null;
+    const put = (e) => { if (!row) { row = dEl('div', 'cbd-row'); g.appendChild(row); } row.appendChild(e); };
+    for (const w of widgetsOf(s)) {
+      if (!shownNow(w, running)) continue;
+      const label = w.label === undefined ? '' : fill(w.label, vals);
+      let e = null;
+      if (w.type === 'mode') {
+        g.appendChild(dEl('div', 'cbd-name', label || s.name));
+        const seg = dEl('div', 'cbd-seg');
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', label || s.name);
+        const mode = modeOf(s);
+        for (const [m, text, tip] of [['off', 'выкл', 'Остановить и не запускать при загрузке'], ['on', 'вкл', 'Запустить только на этой странице'],
+          ['auto', 'авто', 'Запускать при каждой загрузке: ' + (s.match || []).join(', ')]]) {
+          const b = dEl('button', mode === m ? 'on' : '', text); b.type = 'button'; b.title = tip;
+          b.setAttribute('aria-pressed', mode === m ? 'true' : 'false');
+          clickOn(b, () => { if (modeOf(s) !== m) setMode(s, m); });
+          seg.appendChild(b);
+        }
+        g.appendChild(seg);
+        row = null;
+        continue;
+      }
+      if (w.type === 'separator') continue;  // the dock lays rows out itself: no stray bars
+      if (w.type === 'run') {
+        e = dBtn(running ? 'on' : '', (running ? '■ ' : '▶ ') + (label || s.name), running ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`, () => doAction(s, 'toggle'));
+      } else if (w.type === 'auto') {
+        e = dSwitch(label || 'авто', !!s.auto, (s.auto ? 'Запускается сам при каждой загрузке: ' : 'Запускать сам при каждой загрузке: ') + (s.match || []).join(', ') + '. Клик: ' + (s.auto ? 'выключить' : 'включить'), () => doAction(s, 'auto'));
+      } else if (w.type === 'button') {
+        e = dBtn('', label || w.do, '', () => doAction(s, w.do));
+      } else if (w.type === 'toggle') {
+        const on = !!vals[w.value];
+        e = dSwitch(label || w.value, on, '', () => setSetting(s, w.value, !on));
+      } else {
+        themed = true;
+        e = widgetEl(s, w, vals, running, '');
+        themed = false;
+        if (!e) continue;
+      }
+      if (w.tooltip) e.title = fill(w.tooltip, vals);
+      put(e);
+    }
+    return g;
+  }
   // One dock for everything. The Elitra console (on every site) renders an element [data-cb-badge-dock] in its ⋮ menu
   // ([data-cb-scripts-dock] is the same, kept for compatibility). While it exists, everything the badge has goes into
   // it (share / «Забрать», the tab id, «⬆ обновить мост», notes, the controls of the other page scripts) and the
@@ -1534,7 +1633,10 @@ ${defs}
       sHost.setAttribute('data-cb-scripts', '');  // page scripts put their panel.slot() elements here when it exists
       sHost.style.cssText = 'all:initial;display:block;color:inherit;font:inherit;';
       const root = sHost.attachShadow({ mode: 'closed' });
-      sBox = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:12px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:inherit;');
+      let st = null;
+      try { st = GM_addElement(root, 'style', { textContent: DOCK_CSS }); } catch (e) { st = null; }  // GM_addElement: not blocked by a page's CSP
+      if (!st || st.parentNode !== root) { st = document.createElement('style'); st.textContent = DOCK_CSS; root.appendChild(st); }
+      sBox = dEl('div', 'cbd');
       root.appendChild(sBox);
     }
     if (sHost.parentNode !== dock) dock.appendChild(sHost);
@@ -1608,36 +1710,34 @@ ${defs}
       const done = () => flash('скопировано: ' + S.tab);
       try { navigator.clipboard.writeText(S.tab).then(done, () => flash('ID: ' + S.tab)); } catch (e) { flash('ID: ' + S.tab); }
     };
-    if (sBox) {  // everything goes into the page's dock, in the panel's own colours
+    if (sBox) {  // everything goes into the page's dock (the console's ⋮ menu), in the console's look (--cbd-* variables)
       sBox.replaceChildren();
-      themed = true;
-      const tcss = 'white-space:nowrap;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px;padding:1px 7px;cursor:pointer;';
+      const row = dEl('div', 'cbd-row');
       if (!S.shared) {
-        const b = el('button', tcss, 'Раздать вкладку');
-        b.title = 'Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.';
-        b.addEventListener('click', toggleShare);
-        sBox.appendChild(b);
+        row.appendChild(dBtn('primary', 'Раздать вкладку', 'Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.', toggleShare));
       } else {
-        const dot = el('span', `flex:none;width:8px;height:8px;border-radius:50%;background:${COLORS[S.status] || '#57606a'};box-shadow:0 0 0 1px currentColor;`);
+        const dot = dEl('span', 'cbd-dot');
+        dot.style.background = COLORS[S.status] || '#57606a';
         dot.title = state;
-        sBox.appendChild(dot);
+        row.appendChild(dot);
         if (S.tab) {
-          const id = el('span', 'font-family:ui-monospace,Consolas,monospace;border:1px solid currentColor;padding:0 4px;border-radius:4px;cursor:copy;', S.tab);
+          const id = dEl('span', 'cbd-chip', S.tab);
           id.title = state + '\nID этой вкладки для Claude. Клик: скопировать';
           id.addEventListener('click', copyId);
-          sBox.appendChild(id);
+          row.appendChild(id);
         }
-        const b = el('button', tcss, 'Забрать');
-        b.title = 'Забрать доступ: Claude больше не видит эту вкладку';
-        b.addEventListener('click', toggleShare);
-        sBox.appendChild(b);
+        row.appendChild(dBtn('', 'Забрать', 'Забрать доступ: Claude больше не видит эту вкладку', toggleShare));
+        const on = glowOn();
+        row.appendChild(dSwitch('подсветка', on, 'Подсветка действий Claude на странице (рамка и подпись ~5 с): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить'),
+          () => { GM_setValue('cbGlow', !on); render(); }));
       }
-      if (S.shared) sBox.appendChild(glowBtn(tcss));
-      const upD = updateBtn(tcss + 'background:#8250df;color:#fff;border-color:#8250df;');
-      if (upD) sBox.appendChild(upD);
-      if (S.note) sBox.appendChild(el('span', 'border:1px solid currentColor;padding:1px 5px;border-radius:4px;', S.note));
-      sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => scriptGroup(s, tcss)));
-      themed = false;
+      if (S.update) {
+        const up = updateBtn('');
+        if (up) { up.style.cssText = ''; up.className = 'cbd-btn update'; row.appendChild(up); }
+      }
+      if (S.note) row.appendChild(dEl('span', 'cbd-note', S.note));
+      sBox.appendChild(row);
+      sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => dockGroup(s)));
     }
     if (sHost) return;  // the badge stays empty (and hidden) while the dock exists
     if (!S.shared) {

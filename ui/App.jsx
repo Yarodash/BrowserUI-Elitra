@@ -155,6 +155,18 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-input:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
 .ec .ec-btns-col { display: flex; flex-direction: row; gap: 6px; }
 .ec .ec-btns-col button { padding: 8px 14px; border-radius: 8px; }
+/* icon-only buttons (photo / draw / send): square, fixed size, never shrink, so the text field gets all the rest of the row.
+   --ec-ib = the button size, --ec-ib-lift = how far above the field's bottom edge they sit (centred on a one-line field) */
+.ec-form { --ec-ib: 34px; --ec-ib-lift: 2px; }
+.ec .ec-form .ec-btns-col { flex: none; align-items: center; gap: 4px; margin-bottom: var(--ec-ib-lift); }
+.ec .ec-form .ec-btns-col button.ec-icon-btn, .ec .ec-form .ec-btns-col button.ec-icon-btn:active:not(:disabled),
+.ecm .ecm-row button.ec-icon-btn, .ecm .ecm-row button.ec-icon-btn:active:not(:disabled) {
+  flex: none; width: var(--ec-ib); height: var(--ec-ib); min-width: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
+.ec-icon-btn svg { display: block; flex: none; width: 18px; height: 18px; pointer-events: none; }
+.ecm .ecm-row { --ec-ib: 28px; }
+.ecm .ecm-row .ec-icon-btn svg { width: 16px; height: 16px; }
+.ecm .ecm-row .ecm-grow + .ec-icon-btn { margin-left: auto; }
+.ecm .ecm-row .ec-icon-btn.ecm-primary { margin-left: 0; }
 .ec .ec-thumbs, .ecm .ec-thumbs { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; width: 100%; }
 .ec .ec-thumbs:empty, .ecm .ec-thumbs:empty { display: none; }
 .ec .ec-thumb, .ecm .ec-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted);
@@ -314,8 +326,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec[data-size="S"] .ec-post { padding: 4px 8px 6px; border-radius: 8px; min-width: 0; font-size: 12.5px; }
 .ec[data-size="S"] .ec-ph { margin-bottom: 1px; }
 .ec[data-size="S"] .ec-form { padding: 6px; gap: 6px; flex-wrap: nowrap; }
-.ec[data-size="S"] .ec-btns-col button:first-child { display: none; }
-.ec[data-size="S"] .ec-btns-col button { padding: 6px 10px; }
+.ec[data-size="S"] .ec-form { --ec-ib: 30px; --ec-ib-lift: 1px; }
 .ec[data-size="S"] .ec-input { padding: 6px 8px; min-width: 0; }
 
 /* L: shelf and tasks side by side */
@@ -496,6 +507,10 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-links .ec-chip button:hover:not(:disabled) { background: #7aa2f733; border-color: #7aa2f7aa; }
 .ec .ec-links .ec-chip button:active:not(:disabled) { background: #7aa2f71a; box-shadow: inset 0 2px 4px rgba(0,0,0,.5); }
 .ec-links .ec-note { grid-column: 1 / -1; }
+/* the userscript's dock (tab share, page-script widgets): one block, drawn by the userscript in its shadow root; its colours
+   come from these --cbd-* variables (themes override them; the userscript's fallbacks fit this dark look) */
+.ec-dock { display: block; }
+.ec .ec-dock { --cbd-font: 12px/1.3 var(--ui); --cbd-focus: var(--accent); }
 /* session tabs: the console's own session / project picker, one row under the header */
 .ec-stabs-wrap { order: 1; flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
@@ -782,6 +797,21 @@ function Thumbs({ at }) {
   );
 }
 
+// Icon-only composer buttons (photo / draw / send): the name is on the button (aria-label + the same text in the tooltip),
+// the 24×24 stroke icon (currentColor, so every theme colours it) is hidden from assistive tech.
+const ICONS = {
+  photo: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" /></>,
+  draw: <><path d="M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z" /><path d="m15 5 4 4" /></>,
+  send: <><path d="M3.7 3a.5.5 0 0 0-.7.7l2.9 7.6a2 2 0 0 1 0 1.4L3 20.3a.5.5 0 0 0 .7.6l18-8.5a.5.5 0 0 0 0-.9z" /><path d="M6 12h16" /></>,
+};
+function IconBtn({ icon, label, title, className, ...rest }) {
+  return (
+    <button type="button" className={'ec-icon-btn' + (className ? ' ' + className : '')} aria-label={label} title={title || label} {...rest}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{ICONS[icon]}</svg>
+    </button>
+  );
+}
+
 function Composer({ store, text, setText, onSend, placeholder, pickRef, onDraw }) {
   const at = useAttach(store);
   useEffect(() => { if (pickRef) pickRef.current = at.pick; });
@@ -805,9 +835,9 @@ function Composer({ store, text, setText, onSend, placeholder, pickRef, onDraw }
         }}
       />
       <div className="ec-btns-col">
-        <button className="ec-link-btn" onClick={at.pick}>Фото</button>
-        {onDraw ? <button className="ec-link-btn" onClick={onDraw} title="Рисовать ручкой поверх страницы и отправить Claude">Рисовать</button> : null}
-        <button className="ec-primary" onClick={send} disabled={at.busy}>Отправить</button>
+        <IconBtn icon="photo" label="Фото" title="Фото: прикрепить картинку (или вставьте / перетащите её в поле)" onClick={at.pick} />
+        {onDraw ? <IconBtn icon="draw" label="Рисовать" title="Рисовать ручкой поверх страницы и отправить Claude" onClick={onDraw} /> : null}
+        <IconBtn icon="send" label="Отправить" title="Отправить (Enter)" className="ec-primary" onClick={send} disabled={at.busy} />
       </div>
       <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
     </div>
@@ -1398,9 +1428,9 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
           }} />автозапись
         </label>
         <span className="ecm-grow" />
-        <button onClick={at.pick}>📎 Фото</button>
-        <button title="Нарисовать поверх страницы: рисунок прикрепится к сообщению" onClick={() => { micOffFn(); setDrawing(true); }}>✏ Рисовать</button>
-        <button className="ecm-primary" onClick={sendIt} disabled={at.busy || sending}>Отправить</button>
+        <IconBtn icon="photo" label="Фото" title="Фото: прикрепить картинку" onClick={at.pick} />
+        <IconBtn icon="draw" label="Рисовать" title="Нарисовать поверх страницы: рисунок прикрепится к сообщению" onClick={() => { micOffFn(); setDrawing(true); }} />
+        <IconBtn icon="send" label="Отправить" title="Отправить Claude (Enter)" className="ecm-primary" onClick={sendIt} disabled={at.busy || sending} />
         <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
       </div>
       <div className="ecm-status">{status}</div>
