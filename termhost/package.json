@@ -1,0 +1,24 @@
+{
+  "name": "elitra-termhost",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser Elitra session host: runs the claude CLI in hidden ConPTY terminals and serves them to the browser (xterm.js).",
+  "type": "module",
+  "main": "host.mjs",
+  "scripts": {
+    "start": "node host.mjs",
+    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "smoke": "node test/smoke_claude.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0",
+    "ws": "8.23.2"
+  }
+}
