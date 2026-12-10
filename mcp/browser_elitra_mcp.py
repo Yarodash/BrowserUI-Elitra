@@ -37,6 +37,7 @@ tXXXX» message from the browser console subscribes you by itself. Only a sessio
 tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <your session id> --tab tXXXX` (watch_tab returns
 the exact line).
 `screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
+Your page ops show in the tab as your own coloured cursor with your folder name (automatic: nothing to do for it).
 `bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude opens there with --continue).
 Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
 badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
@@ -63,9 +64,16 @@ http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/te
 mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
 
+# ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
+PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "select", "check", "radio", "upload", "scroll", "navigate",
+            "open", "eval", "css", "screenshot", "script", "wait"}
+
+
 def _call(cmd):
     """Send one command; start the Elitra server (it hosts the bridge) once if it is down."""
     cmd = {k: v for k, v in cmd.items() if v is not None and v != ""}
+    if cmd.get("op") in PAGE_OPS and "agent" not in cmd:
+        cmd["agent"] = elitra.agent_info()
     if "timeout" in cmd:
         cmd["timeout"] = float(cmd["timeout"])
     res = bb.send(cmd)

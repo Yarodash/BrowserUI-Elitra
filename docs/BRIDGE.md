@@ -249,10 +249,42 @@ while the debugger is attached (well under a second) Chrome shows «BrowserUI El
 across its windows, which can nudge the visible page; full page (`captureBeyondViewport`) may fire a `resize` in the
 page and is cut at 16384 device px (`truncated: true`); another extension debugging the same tab makes the attach fail.
 
+## Agent cursor (v3.17): what each Claude session does in the tab
+
+Every page op shows on the page as the sending session's own cursor; the session does nothing for it. The MCP server
+stamps each page op with `agent: {id, name}` (`elitra_link.agent_info()`: session id, project folder name; ops of
+`PAGE_OPS` only, raw `command` too); the bridge passes it through unchanged; the userscript's `execute()` tells the
+cursor whose op runs (`acBegin` / `acEnd`) and `run()` calls `actionGlow(target, label)` as before. Ops without
+`agent` (CLI, old MCP) share one blue cursor. States:
+
+- **frame**: a rounded frame + caption «folder · клик / ввод / выбор / прокрутка / читаю» around the element; follows it
+  while it scrolls / moves; off screen: a small marker at the nearest edge with an arrow;
+- **flight**: the next op is elsewhere: the frame collapses into a glowing dot that flies there along a short upward
+  curve (350–600 ms, ease-in-out, homing on a moving target) leaving a fading comet trail, then opens into the new frame;
+- **dot**: an op without an element (eval «скрипт», script_run, upload, navigate «переход»): the dot with a ripple;
+- **scan**: snapshot / text of the whole page: one soft sweep down the viewport;
+- **changes**: after click / fill / select / check / radio / eval / script the page is watched 1.8 s (MutationObserver
+  on `<body>`; bursts batched 250 ms; tiny, invisible, off-screen changes and our own hosts ignored; changes on /
+  around the element acted on are its echo): the biggest changed region elsewhere gets the cursor with «изменилось»
+  (at most one flight per 400 ms; more than 60% of the screen: a sweep instead);
+- **idle**: 1.5 s without an op: a small breathing particle with the folder name next to the last place (the agent
+  is thinking); gone after 75 s; the next op wakes it up and it flies.
+
+Several sessions: each its own colour (hash of the id → hue, turned by the golden angle while within 40° of a colour
+in use) and name tag; tags, captions and particles of different sessions are offset. A reload / navigation within
+the same origin keeps the cursors as particles (sessionStorage `cbCursor`). One closed Shadow DOM host under `<html>`
+(never in text / snapshot), `position:fixed`, `pointer-events:none`, nothing focusable, z-index just under the badge;
+transform / opacity animations (Web Animations API), the flight and trail on requestAnimationFrame;
+`prefers-reduced-motion`: no flight, float, ripple or sweep, only fades. Hidden during `screenshot`. Off: the badge /
+dock switch «подсветка» (GM value `cbGlow`). Pure helpers (curve, timing, change clustering) are tested by
+`node tests/test_agent_cursor.mjs`; `bridge/tests/agent_cursor_demo.html` plays it without Tampermonkey (serve the
+repo over http and open that page).
+
 ## Tests
 
 - Python side: `python -I bridge/tests/test_elitra_bridge.py -v`.
 - Extension (fake chrome.* API, no browser): `node bridge/tests/test_extension_shot.js`.
+- Agent cursor helpers: `node tests/test_agent_cursor.mjs`; by eye: `bridge/tests/agent_cursor_demo.html`.
 - Browser: `bridge/tests/bridge_test/` has a test site (React inputs, contenteditable, file input, Send button, pushState,
   dialog, chat messages, cross-origin iframe) that runs the real userscript through a small GM_* shim. See
   `bridge/tests/bridge_test/serve_test.py` and `bridge/tests/bridge_test/scenario.py` (ops plus a series of navigations with a

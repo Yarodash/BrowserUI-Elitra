@@ -31,7 +31,7 @@ shown in a terminal window).
 | Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
 | Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
-| Action highlight on the page: UI only, per browser | userscript badge / dock button «подсветка» (on / off, GM value `cbGlow`; each snapshot / text / fill / click / select / scroll / eval lights the place ~5 s) | — | — (a setting of the browser's userscript) |
+| Agent cursor on the page (what each session does): UI only, page-bound, per browser | userscript badge / dock switch «подсветка» (on / off, GM value `cbGlow`; each session's page ops drive its own cursor: frame, flight, «изменилось», idle particle; see docs/BRIDGE.md) | — (automatic: page ops carry `agent`) | — (a setting of the browser's userscript) |
 | Pen drawing: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Drawing + voice (captions of objects) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
 | Drawing from the right-click window: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |

@@ -152,6 +152,48 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(set(tabs), {"tA", "tB"})
         a.stop = b.stop = True
 
+    def test_agent_field_reaches_tab(self):
+        """The MCP server stamps page ops with `agent` ({id, name} of the session): the bridge hands it to the page
+        unchanged (the userscript draws that session's cursor); ops without it still work (one shared cursor)."""
+        share("tAg")
+        t = FakeTab("tAg").start()
+        time.sleep(0.2)
+        agent = {"id": "0c39462d-aaaa", "name": "BrowserUI-Elitra"}
+        res = bb.send({"op": "click", "selector": "#go", "agent": agent, "timeout": 5})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(t.got[-1]["agent"], agent)
+        self.assertTrue(bb.send({"op": "text", "timeout": 5})["ok"])
+        self.assertNotIn("agent", t.got[-1])
+        t.stop = True
+
+    def test_mcp_agent_info(self):
+        """elitra_link.agent_info: the session id (the registered one once hello ran) and the project folder's name."""
+        import importlib
+        import os
+        sys.path.insert(0, str(pathlib.Path(bb.__file__).resolve().parent.parent / "mcp"))
+        link = importlib.import_module("elitra_link")
+        old_env, old_state, old_agent = os.environ.get("ELITRA_SESSION_ID"), link.STATE["session"], dict(link.AGENT)
+        try:
+            os.environ["ELITRA_SESSION_ID"] = "sess-test-1"
+            link.AGENT.clear()
+            link.STATE["session"] = None
+            a = link.agent_info()
+            self.assertEqual(a, {"id": "sess-test-1", "name": pathlib.Path(os.getcwd()).name})
+            link.STATE["session"] = "sess-after-clear"  # hello follows /clear: the cursor follows the session
+            self.assertEqual(link.agent_info()["id"], "sess-after-clear")
+        finally:
+            link.STATE["session"] = old_state
+            link.AGENT.clear()
+            link.AGENT.update(old_agent)
+            if old_env is None:
+                os.environ.pop("ELITRA_SESSION_ID", None)
+            else:
+                os.environ["ELITRA_SESSION_ID"] = old_env
+        mcp_src = (pathlib.Path(link.__file__).parent / "browser_elitra_mcp.py").read_text(encoding="utf-8")
+        self.assertIn('cmd["agent"] = elitra.agent_info()', mcp_src)
+        for op in ("snapshot", "text", "fill", "click", "select", "scroll", "eval", "navigate", "script"):
+            self.assertIn(f'"{op}"', mcp_src[mcp_src.index("PAGE_OPS = {"):mcp_src.index("def _call(")])
+
     def test_timeout_not_executed_and_not_delivered_later(self):
         share("tC")
         res = bb.send({"op": "click", "selector": "#x", "timeout": 1})
@@ -490,8 +532,9 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(dup, [], f"functions declared twice in browser-elitra.user.js: {dup}")
 
     def test_userscript_action_glow(self):
-        """The action highlight: called by the read / write ops, a pointer-events:none Shadow DOM host under <html>
-        (not in <body>, so text / snapshot never contain it), hidden for screenshots, switchable; the file parses."""
+        """The agent cursor: called by the read / write ops, told whose op runs (cmd.agent), a pointer-events:none
+        Shadow DOM host under <html> (not in <body>, so text / snapshot never contain it), hidden for screenshots,
+        watches page changes only in <body>, switchable; the file parses. Its pure helpers: tests/test_agent_cursor.mjs."""
         import re
         import subprocess
         import tempfile
@@ -501,12 +544,19 @@ class ScriptsTest(unittest.TestCase):
         for op in ("snapshot", "text", "fill", "click", "select", "scroll", "eval"):
             seg = run[run.index(f"case '{op}'"):][:1600]
             self.assertIn("actionGlow(", seg, f"op {op} does not light the page")
-        glow = src[src.index(" action glow\n"):src.index("  async function run(cmd) {")]
+        glow = src[src.index(" agent cursor\n"):src.index("  async function run(cmd) {")]
         self.assertIn("pointer-events:none", glow)
         self.assertIn("attachShadow", glow)
-        self.assertIn("de.appendChild(glowHost)", glow)
+        self.assertIn("de.appendChild(acHost)", glow)
         self.assertNotIn("document.body.append", glow)
         self.assertIn("prefers-reduced-motion", glow)
+        self.assertIn("acObs.observe(document.body", glow)  # our host under <html> never counts as a page change
+        self.assertIn("cmd.agent", glow)
+        self.assertIn("agent-cursor:pure:begin", glow)
+        self.assertIn("agent-cursor:pure:end", glow)
+        execute = src[src.index("  async function execute(cmd) {"):][:1200]
+        self.assertIn("acBegin(cmd)", execute)
+        self.assertIn("acEnd(cmd, res.ok)", execute)
         self.assertIn("glowHide(true)", run)  # screenshots do not show it
         self.assertIn("cbGlow", src)
         ver = re.search(r"@version\s+(\S+)", src).group(1)

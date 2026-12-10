@@ -44,7 +44,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
 
 ## Тесты
-`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
 
 ## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),

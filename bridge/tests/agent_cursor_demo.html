@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Agent cursor demo</title>
+<!-- Manual check of the userscript's «agent cursor» without Tampermonkey or the bridge. Serve the repo over http
+     (python -m http.server from D:/BrowserUI-Elitra) and open /bridge/tests/agent_cursor_demo.html: the page cuts the
+     «agent cursor» block out of bridge/browser-elitra.user.js, runs it with stubbed GM_* and plays two agents.
+     Buttons replay single steps; ?auto=0 disables the autoplay. Reduced motion: DevTools → Rendering →
+     «prefers-reduced-motion: reduce». -->
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background: #f6f8fa; color: #1f2328; }
+  header { padding: 14px 24px; background: #24292f; color: #fff; display: flex; gap: 10px; align-items: center; }
+  header button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid #57606a; background: #32383f; color: #fff; cursor: pointer; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px; max-width: 1100px; }
+  .card { background: #fff; border: 1px solid #d0d7de; border-radius: 10px; padding: 16px 18px; }
+  label { display: block; margin: 8px 0; }
+  input, select { font: inherit; padding: 5px 8px; border: 1px solid #d0d7de; border-radius: 6px; width: 260px; display: block; margin-top: 3px; }
+  .btn { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #1f883d; background: #1f883d; color: #fff; margin: 8px 6px 0 0; }
+  .btn.grey { background: #f6f8fa; color: #1f2328; border-color: #d0d7de; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  li { padding: 3px 0; }
+  .dialog { position: fixed; right: 40px; bottom: 40px; width: 300px; background: #fff; border: 1px solid #d0d7de; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 16px; }
+  .spacer { height: 1400px; }
+</style>
+</head>
+<body>
+<header>
+  <b>Shop form (demo)</b>
+  <button data-step="read">snapshot</button>
+  <button data-step="fill">fill</button>
+  <button data-step="select">select</button>
+  <button data-step="add">click «Добавить»</button>
+  <button data-step="dialog">click «Открыть»</button>
+  <button data-step="eval">eval</button>
+  <button data-step="other">2nd agent</button>
+</header>
+<main>
+  <section class="card">
+    <h3>Заказ</h3>
+    <label>Имя <input id="name" placeholder="Ваше имя"></label>
+    <label>Страна
+      <select id="country"><option>—</option><option>Польша</option><option>Украина</option><option>Германия</option></select>
+    </label>
+    <label>Email <input id="email" placeholder="you@example.com"></label>
+    <button class="btn" id="add">Добавить строку</button>
+    <button class="btn grey" id="open">Открыть диалог</button>
+  </section>
+  <section class="card">
+    <h3>Корзина</h3>
+    <ul id="list"><li>Кофе — 1 шт.</li><li>Чай — 2 шт.</li></ul>
+    <p id="total">Итого: 3 позиции</p>
+  </section>
+</main>
+<div class="dialog" id="dlg" hidden><b>Подтверждение</b><p>Отправить заказ? (Отправляет человек.)</p></div>
+<div class="spacer"></div>
+<script>
+(async () => {
+  const src = await (await fetch('../browser-elitra.user.js')).text();
+  const a = src.indexOf('  // ------------------------------------------------------------------------------------------ agent cursor');
+  const b = src.indexOf('  async function run(cmd) {');
+  const store = { cbGlow: true };
+  const C = new Function('GM_getValue', 'GM_addElement', src.slice(a, b) + '\nreturn { actionGlow, acBegin, acEnd, glowHide, acCursors };')(  // eslint-disable-line no-new-func
+    (k, d) => (k in store ? store[k] : d), undefined);
+  const A = { id: '0c39462d-3162-4b31-932c-2fe0014d940b', name: 'BrowserUI-Elitra' };
+  const B = { id: '7f046415-1111-4222-8333-944455556666', name: 'job-search' };
+  const $ = (s) => document.querySelector(s);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function op(agent, name, target, label, effect) {  // what execute() + run() do around one op
+    C.acBegin({ op: name, agent });
+    if (target !== undefined) C.actionGlow(target, label);
+    if (effect) effect();
+    C.acEnd({ op: name, agent }, true);
+  }
+  const steps = {
+    read: (ag = A) => op(ag, 'snapshot', null, 'читаю страницу'),
+    fill: (ag = A) => op(ag, 'fill', $('#name'), 'ввод', () => { $('#name').value = 'Ярослав'; }),
+    select: (ag = A) => op(ag, 'select', $('#country'), 'выбор', () => { $('#country').value = 'Польша'; }),
+    add: (ag = A) => op(ag, 'click', $('#add'), 'клик', () => setTimeout(() => {
+      const li = document.createElement('li'); li.textContent = 'Печенье — 3 шт.'; $('#list').appendChild(li);
+      $('#total').textContent = 'Итого: ' + $('#list').children.length + ' позиции';
+    }, 300)),
+    dialog: (ag = A) => op(ag, 'click', $('#open'), 'клик', () => setTimeout(() => { $('#dlg').hidden = false; }, 250)),
+    eval: (ag = A) => op(ag, 'eval', null, 'скрипт'),
+    other: () => op(B, 'fill', $('#email'), 'ввод', () => { $('#email').value = 'yarik@example.com'; }),
+  };
+  window.demo = { C, steps, A, B, op };
+  for (const btn of document.querySelectorAll('[data-step]')) btn.addEventListener('click', () => steps[btn.dataset.step]());
+  document.documentElement.setAttribute('data-demo-ready', '1');
+  if (new URLSearchParams(location.search).get('auto') === '0') return;
+  for (;;) {  // autoplay: one agent works, a second one joins, both go idle
+    steps.read(); await sleep(1400);
+    steps.fill(); await sleep(1100);
+    steps.select(); await sleep(1100);
+    steps.add(); await sleep(2400);
+    steps.other(); await sleep(900);
+    steps.dialog(); await sleep(4200);
+    steps.eval(); await sleep(5000);
+    $('#dlg').hidden = true; $('#name').value = ''; $('#email').value = '';
+  }
+})();
+</script>
+</body>
+</html>

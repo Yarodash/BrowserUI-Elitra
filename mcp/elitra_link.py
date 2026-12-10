@@ -213,6 +213,21 @@ def channel_flag(pid):
     return STATE["channel"]
 
 
+AGENT = {}  # agent_info's cached identity (walking the process tree is not free)
+
+
+def agent_info():
+    """{id, name} of this Claude session for the page's «agent cursor» (userscript): the session id and the project
+    folder's name. Every page op of the MCP server carries it as `agent`, so each session gets its own cursor."""
+    if not AGENT:
+        try:
+            sid, pid, info = identity()
+        except Exception:
+            sid, pid, info = "", os.getppid(), {}
+        AGENT.update(id=sid or f"pid{pid}", cwd=info.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    return {"id": STATE["session"] or AGENT["id"], "name": Path(AGENT["cwd"]).name or str(AGENT["cwd"])}
+
+
 def status():
     return {"console": BASE, "reachable": STATE["server_up"], "session_id": STATE["session"], "claude_pid": STATE["claude_pid"]}
 
