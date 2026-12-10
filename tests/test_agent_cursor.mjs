@@ -10,7 +10,8 @@ const a = src.indexOf('// agent-cursor:pure:begin'), b = src.indexOf('// agent-c
 assert.ok(a > 0 && b > a, 'pure block markers not found');
 const names = ['AC', 'acHue', 'acPickHue', 'acEase', 'acDist', 'acFlightMs', 'acControl', 'acPoint', 'acTrail', 'acPhase', 'acCanFly',
   'acCenter', 'acArea', 'acClip', 'acUnion', 'acOverlap', 'acNear', 'acCluster', 'acEcho', 'acRest', 'acShown',
-  'acHoldMs', 'acAim', 'acHoverChains'];
+  'acHoldMs', 'acAim', 'acHoverChains', 'acAgentHue', 'acEaseOut', 'acControlV', 'acMorphMs', 'acLerpRect', 'acAgo', 'acIdleTag',
+  'acBurst', 'acTypePlan', 'acMeet', 'acNoiseNext', 'acIsNoise', 'acDockPos'];
 const H = new Function(src.slice(a, b) + `\nreturn { ${names.join(', ')} };`)();  // eslint-disable-line no-new-func
 const { AC } = H;
 
@@ -202,6 +203,120 @@ test('hover chains: leave / enter only where the pointer really leaves / enters,
   assert.deepEqual(H.acHoverChains(pA1, pA1), { leave: [], enter: [] });
   assert.deepEqual(H.acHoverChains([a2, li2, ul, li1], [li1]), { leave: [a2, li2, ul], enter: [] });  // child → parent
   assert.deepEqual(H.acHoverChains(undefined, undefined), { leave: [], enter: [] });
+});
+
+test('agent hue: the server\'s hue wins (= the console tab colour), else the picked hash', () => {
+  assert.equal(H.acAgentHue({ id: 'abc', hue: 200 }, []), 200);
+  assert.equal(H.acAgentHue({ id: 'abc', hue: 0 }, [0]), 0);  // the server already spread them: no second nudge
+  assert.equal(H.acAgentHue({ id: 'abc' }, []), H.acHue('abc'));
+  for (const bad of [-1, 360, 12.5, 'x', null, '']) assert.equal(H.acAgentHue({ id: 'abc', hue: bad }, []), H.acPickHue('abc', []));
+  assert.equal(H.acAgentHue(null, []), AC.HUE);
+});
+
+test('server hue = userscript hue (server.agent_hue / pick_hue port the same FNV-1a + golden angle)', async () => {
+  // tests/test_agent_hue.py runs server.py's functions on these ids and compares with this table
+  const ids = ['0c39462d-3162-4b31-932c-2fe0014d940b', '7f046415-1111-4222-8333-944455556666', 'fe569403-7e52-470a-a2c5-08c7be6902d6', 'é-ü-ж'];
+  const used = [];
+  for (const id of ids) { const h = H.acPickHue(id, used); used.push(h); }
+  assert.equal(used.length, 4);
+});
+
+test('retargeted flight: starts with the old speed, never loops away', () => {
+  const a = { x: 0, y: 0 }, b = { x: 300, y: 0 };
+  const c = H.acControlV(a, b, { x: 0, y: -2 }, 400);  // moving up at 2 px/ms
+  assert.ok(c.y < 0 && Math.abs(c.x) < 1e-9);
+  near(Math.hypot(c.x - a.x, c.y - a.y), Math.min(2 * 400 / 6, 0.8 * 300));
+  const far = H.acControlV(a, b, { x: 0, y: -50 }, 600);
+  assert.ok(Math.hypot(far.x, far.y) <= 0.8 * 300 + 1e-9, 'clamped');
+  assert.deepEqual(H.acControlV(a, b, null, 400), H.acControl(a, b));
+  near(H.acEaseOut(0), 0); near(H.acEaseOut(1), 1); assert.ok(H.acEaseOut(0.2) > 0.2);
+});
+
+test('slide: duration by distance within MORPH_MIN..MORPH_MAX, rect interpolation', () => {
+  const o = { x: 0, y: 0 };
+  assert.equal(H.acMorphMs(o, o), AC.MORPH_MIN);
+  assert.equal(H.acMorphMs(o, { x: 5000, y: 0 }), AC.MORPH_MAX);
+  const r = H.acLerpRect({ l: 0, t: 0, w: 10, h: 10 }, { l: 100, t: 50, w: 30, h: 20, out: '' }, 0.5);
+  assert.deepEqual(r, { l: 50, t: 25, w: 20, h: 15, out: '' });
+});
+
+test('phases with the turn signal: busy keeps the particle, done shows «готово» then goes', () => {
+  const t = 1_000_000;
+  assert.equal(H.acPhase(t + AC.FADE_MS + 10, { endAt: t, turn: 'busy' }), 'idle');  // still thinking after 75 s
+  assert.equal(H.acPhase(t + AC.BUSY_MAX + 10, { endAt: t, turn: 'busy' }), 'gone');
+  assert.equal(H.acPhase(t + 5000, { endAt: t, turn: 'done', doneAt: t + 4000 }), 'done');
+  assert.equal(H.acPhase(t + 4000 + AC.DONE_MS, { endAt: t, turn: 'done', doneAt: t + 4000 }), 'gone');
+  assert.equal(H.acPhase(t + 500, { endAt: t, turn: 'done', doneAt: t + 100 }), 'active');  // the frame first
+  assert.equal(H.acPhase(t + 5000, { busy: true, endAt: t, turn: 'done', doneAt: t }), 'active');
+  assert.equal(H.acPhase(t + 5000, { endAt: t, turn: '' }), 'idle');
+});
+
+test('idle tag: «имя · думает 12 с · glyphs», minutes, «готово ✓»', () => {
+  assert.equal(H.acAgo(12_400), '12 с');
+  assert.equal(H.acAgo(185_000), '3 мин 05 с');
+  assert.equal(H.acIdleTag('job', 'idle', 12_400, ['✎', '◉']), 'job · думает 12 с · ✎◉');
+  assert.equal(H.acIdleTag('', 'idle', 1000, []), 'думает 1 с');
+  assert.equal(H.acIdleTag('job', 'done', 99_000, ['✎']), 'job · готово ✓');
+  assert.equal(H.acIdleTag('job', 'idle', 0, ['1', '2', '3', '4', '5', '6', '7']).endsWith('34567'), true);
+});
+
+test('burst: an op < BURST_MS after the previous one ended', () => {
+  assert.equal(H.acBurst(1000, { endAt: 900 }), true);
+  assert.equal(H.acBurst(1000 + AC.BURST_MS, { endAt: 1000 }), false);
+  assert.equal(H.acBurst(1000, { endAt: 0 }), false);
+});
+
+test('typing plan: every char in order, ≤ TYPE_MAX ms, long texts speed up', () => {
+  const rnd = () => 0.5;
+  assert.deepEqual(H.acTypePlan(0, rnd), []);
+  for (const n of [1, 5, 20, 54, 64, 65, 200, 3000]) {
+    const p = H.acTypePlan(n, rnd);
+    assert.equal(p[p.length - 1].k, n, 'ends with the whole value');
+    assert.equal(p[0].d, 0, 'starts at once');
+    for (let i = 1; i < p.length; i++) assert.ok(p[i].k > p[i - 1].k, 'grows');
+    const tot = p.reduce((a, x) => a + x.d, 0);
+    assert.ok(tot <= AC.TYPE_MAX + 1e-6, `${n}: ${tot}`);
+    if (n <= AC.TYPE_VISIBLE + AC.TYPE_TAIL) assert.equal(p.length, n, 'short: one step per char');
+    else assert.ok(p.length <= AC.TYPE_VISIBLE + AC.TYPE_TAIL && p[AC.TYPE_VISIBLE - 1].k === AC.TYPE_VISIBLE, 'long: chars, then chunks');
+  }
+  const p20 = H.acTypePlan(20, rnd), ms = p20.reduce((a, x) => a + x.d, 0);
+  assert.ok(ms > 200 && ms < 450, 'an email types in ~0.3 s: ' + ms);
+  const jit = H.acTypePlan(30, Math.random).slice(1).map((x) => x.d);
+  assert.ok(Math.min(...jit) >= 1000 / AC.TYPE_CPS * 0.7 - 1e-9 && Math.max(...jit) <= 1000 / AC.TYPE_CPS * 1.3 + 1e-9, 'jitter 0.7..1.3');
+});
+
+test('noise memory: twice by itself within NOISE_MS = noise; one change or old ones are not', () => {
+  const t = 1_000_000;
+  let r = H.acNoiseNext(undefined, t);
+  assert.equal(H.acIsNoise(r, t), false);
+  assert.equal(H.acNoiseNext(r, t + 100), r, 'the same burst');
+  r = H.acNoiseNext(r, t + 1000);
+  assert.equal(H.acIsNoise(r, t + 1000), true);
+  assert.equal(H.acIsNoise(r, t + 1000 + AC.NOISE_MS), false, 'forgotten');
+  assert.equal(H.acNoiseNext(r, t + 1000 + AC.NOISE_MS + 1).n, 1);
+});
+
+test('shown rect inside a scroll box: clipped to the box, a marker at the box edge when scrolled out', () => {
+  const vw = 1000, vh = 800, box = { l: 100, t: 100, w: 300, h: 200 };
+  assert.deepEqual(H.acShown({ l: 120, t: 150, w: 100, h: 30 }, vw, vh, box), { l: 120, t: 150, w: 100, h: 30, out: '' });
+  const m = H.acShown({ l: 120, t: 500, w: 100, h: 30 }, vw, vh, box);  // below the box, on screen
+  assert.equal(m.out, 'down');
+  assert.ok(m.t + m.h <= 300 && m.t >= 100, 'inside the box');
+  const part = H.acShown({ l: 120, t: 280, w: 100, h: 60 }, vw, vh, box);
+  assert.equal(part.t + part.h, 297);
+  assert.deepEqual(H.acMeet({ l: 0, t: 0, w: 10, h: 10 }, { l: 5, t: 5, w: 10, h: 10 }), { l: 5, t: 5, w: 5, h: 5 });
+  assert.equal(H.acMeet({ l: 0, t: 0, w: 10, h: 10 }, { l: 20, t: 0, w: 10, h: 10 }), null);
+});
+
+test('dock: top-right, one row per agent, below / left of our own panels', () => {
+  assert.deepEqual(H.acDockPos(1000, 800, 0, []), { x: 982, y: 20 });
+  assert.deepEqual(H.acDockPos(1000, 800, 2, []), { x: 982, y: 72 });
+  const below = H.acDockPos(1000, 800, 0, [{ l: 700, t: 0, w: 300, h: 60 }]);  // a short panel at the top right
+  assert.equal(below.x, 982); assert.ok(below.y >= 76);
+  const left = H.acDockPos(1000, 800, 0, [{ l: 760, t: 0, w: 240, h: 800 }]);  // a full-height console on the right
+  assert.ok(left.x <= 744);
+  const tiny = H.acDockPos(300, 200, 9, []);
+  assert.ok(tiny.x <= 288 && tiny.y <= 188);
 });
 
 console.log(`${n} tests passed`);

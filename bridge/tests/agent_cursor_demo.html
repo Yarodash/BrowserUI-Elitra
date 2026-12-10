@@ -70,7 +70,10 @@
   const a = src.indexOf('  // ------------------------------------------------------------------------------------------ agent cursor');
   const b = src.indexOf('  async function run(cmd) {');
   const store = { cbGlow: true };
-  const C = new Function('GM_getValue', 'GM_addElement', src.slice(a, b) + '\nreturn { actionGlow, acBegin, acEnd, glowHide, acCursors, hvEnter, hvAway };')(  // eslint-disable-line no-new-func
+  const C = new Function('GM_getValue', 'GM_addElement',
+    // the userscript's small helpers the cursor uses (defined above its block there)
+    "const squash = (s) => String(s || '').replace(/\\s+/g, ' ').trim(); const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);"
+    + 'const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n' + src.slice(a, b) + '\nreturn { actionGlow, acBegin, acEnd, glowHide, acCursors, hvEnter, hvAway };')(  // eslint-disable-line no-new-func
     (k, d) => (k in store ? store[k] : d), undefined);
   const A = { id: '0c39462d-3162-4b31-932c-2fe0014d940b', name: 'BrowserUI-Elitra' };
   const B = { id: '7f046415-1111-4222-8333-944455556666', name: 'job-search' };
