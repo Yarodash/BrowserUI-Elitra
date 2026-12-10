@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.13
+// @version      3.14
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -63,6 +63,7 @@
   try { syncEarlyCss(null); } catch (e) { /* the early part never stops the boot */ }
   const boot = () => {
   const IS_TOP = (() => { try { return window.top === window.self; } catch (e) { return false; } })();
+  const MEDIA_KEY = IS_TOP ? Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) : '';  // panel.frame
   const rand = () => Math.random().toString(36).slice(2, 8);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -929,6 +930,17 @@ ${defs}
         const body = opt && opt.body != null ? (typeof opt.body === 'string' ? opt.body : JSON.stringify(opt.body)) : undefined;
         document.dispatchEvent(new CustomEvent('cb-script-fetch', { detail: JSON.stringify({ id, rid, url: String(url), method, body }) }));
       }),
+      // panel.frame(iframe selector, op, arg): drive a media player inside a (cross-origin) iframe of this page
+      //   op: state | play | pause | seek(sec) | volume(0..1) | rate(x) | list(css or {sel, group}) | click({sel, i | text, group?, g?})
+      //   (only frames that hold a <video>); resolves to the frame's answer, rejects after 4 s
+      frame: (sel, op, arg) => new Promise((resolve, reject) => {
+        const rid = Math.random().toString(36).slice(2);
+        const done = (m) => { clearTimeout(tm); document.removeEventListener('cb-script-frame-result', on); m.error ? reject(new Error(m.error)) : resolve(m.r); };
+        const on = (e) => { let m; try { m = JSON.parse(e.detail); } catch (_) { return; } if (m.rid === rid) done(m); };
+        const tm = setTimeout(() => done({ error: 'panel.frame: no answer' }), 4000);
+        document.addEventListener('cb-script-frame-result', on);
+        document.dispatchEvent(new CustomEvent('cb-script-frame', { detail: JSON.stringify({ id, rid, sel: String(sel), op: String(op), arg: arg === undefined ? null : arg }) }));
+      }),
     };
     return [panel, L];
   };
@@ -1100,6 +1112,29 @@ ${defs}
         });
       } catch (err) { reply({ error: 'panel.fetch: ' + ((err && err.message) || err) }); }
     });
+    // panel.frame of a page script: the same gate as panel.fetch; the command goes to that one iframe with MEDIA_KEY,
+    // a secret the frames got in the 'state' message (the top page never sees messages sent to its child frames)
+    const frameReplies = {};
+    document.addEventListener('cb-script-frame', (e) => {
+      let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
+      const reply = (o) => document.dispatchEvent(new CustomEvent('cb-script-frame-result', { detail: JSON.stringify(Object.assign({ rid: m.rid }, o)) }));
+      if (!(PS.state[m.id] === 'running' || PS.waiters[m.id]) || !myScripts().some((s) => s.id === m.id)) {
+        return reply({ error: 'panel.frame: the script is not running on this page' });
+      }
+      let f = null; try { f = document.querySelector(m.sel); } catch (_) { /* bad selector */ }
+      if (!f || f.tagName !== 'IFRAME' || !f.contentWindow) return reply({ error: 'panel.frame: no such iframe' });
+      frameReplies[m.rid] = { win: f.contentWindow, reply };
+      setTimeout(() => { delete frameReplies[m.rid]; }, 5000);
+      f.contentWindow.postMessage({ cbBridge: 1, kind: 'media', key: MEDIA_KEY, rid: m.rid, op: m.op, arg: m.arg }, '*');
+    });
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      if (!d || d.cbBridge !== 1 || d.kind !== 'media-r' || d.key !== MEDIA_KEY) return;
+      const w = frameReplies[d.rid];
+      if (!w || e.source !== w.win) return;
+      delete frameReplies[d.rid];
+      w.reply(d.error ? { error: String(d.error) } : { r: d.r });
+    });
     try { GM_addValueChangeListener(SCRIPTS_KEY, () => render()); } catch (e) { /* older Tampermonkey: next load */ }
   }
 
@@ -1162,7 +1197,7 @@ ${defs}
     for (let i = 0; i < w.frames.length; i++) { try { const f = w.frames[i]; fn(f); frameTree(f, fn); } catch (e) { /* ignore */ } }
   }
   function tellFrames() {
-    if (IS_TOP) frameTree(window, (f) => f.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared }, '*'));
+    if (IS_TOP) frameTree(window, (f) => f.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared, key: MEDIA_KEY }, '*'));
   }
   function startShared(reason, from) {
     S.shared = true; S.gen++; S.wasDown = false;
@@ -1347,9 +1382,54 @@ ${defs}
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || d.cbBridge !== 1) return;
-    if (IS_TOP && d.kind === 'hello' && e.source) e.source.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared }, '*');
-    if (!IS_TOP && d.kind === 'state' && (e.source === window.parent || e.source === window.top)) frameState(d.tab, !!d.shared);
+    if (IS_TOP && d.kind === 'hello' && e.source) e.source.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared, key: MEDIA_KEY }, '*');
+    if (!IS_TOP && d.kind === 'state' && (e.source === window.parent || e.source === window.top)) { if (d.key) parentKey = d.key; frameState(d.tab, !!d.shared); }
+    if (!IS_TOP && d.kind === 'media' && parentKey && d.key === parentKey && e.source === window.parent) mediaOp(d);
   });
+  // a page script of the top page drives the media player in this frame (panel.frame): only frames with a <video>
+  let parentKey = '';
+  function mediaOp(d) {
+    const answer = (o) => { try { window.parent.postMessage(Object.assign({ cbBridge: 1, kind: 'media-r', key: d.key, rid: d.rid }, o), '*'); } catch (_) { /* ignore */ } };
+    const vids = [...document.querySelectorAll('video')];
+    if (!vids.length) return answer({ error: 'no video in this frame' });
+    const v = vids.map((x) => [x, x.getBoundingClientRect()]).sort((a, b) => (b[1].width * b[1].height) - (a[1].width * a[1].height))[0][0];
+    const vis = (x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const press = (x) => {
+      const r = x.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) x.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, o));
+      x.click();
+    };
+    try {
+      const a = d.arg;
+      switch (d.op) {
+        case 'state': return answer({ r: { t: v.currentTime, d: isFinite(v.duration) ? v.duration : 0, paused: v.paused, vol: v.volume, muted: v.muted, rate: v.playbackRate } });
+        case 'play': v.play().then(() => answer({ r: true }), (err) => answer({ error: String(err && err.message || err) })); return;
+        case 'pause': v.pause(); return answer({ r: true });
+        case 'seek': v.currentTime = Math.max(0, Number(a) || 0); return answer({ r: true });
+        case 'volume': v.volume = Math.min(1, Math.max(0, Number(a))); if (v.volume > 0) v.muted = false; return answer({ r: true });
+        case 'rate': v.playbackRate = Number(a) || 1; return answer({ r: true });
+        case 'list': {  // arg: css, or {sel, group}: items matching sel, g = index of their closest `group` ancestor
+          const q = typeof a === 'string' ? { sel: a } : (a || {});
+          const groups = q.group ? [...document.querySelectorAll(String(q.group))] : [];
+          return answer({ r: [...document.querySelectorAll(String(q.sel))].slice(0, 400).map((x) => ({
+            text: (x.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
+            cls: String(x.className && x.className.baseVal !== undefined ? x.className.baseVal : x.className || ''), vis: vis(x),
+            on: x.getAttribute('aria-checked') === 'true' || x.getAttribute('aria-selected') === 'true' || x.getAttribute('aria-pressed') === 'true',
+            g: q.group ? groups.indexOf(x.closest(String(q.group))) : -1 })) });
+        }
+        case 'click': {  // arg: {sel, i} or {sel, text}, optionally {group, g} to look only inside the g-th group
+          const q = a || {};
+          const scope = q.group ? [...document.querySelectorAll(String(q.group))][Number(q.g) || 0] : document;
+          if (!scope) return answer({ error: 'no such group' });
+          const all = [...scope.querySelectorAll(String(q.sel))];
+          const x = q.text != null ? all.find((y) => (y.textContent || '').trim().replace(/\s+/g, ' ') === String(q.text)) : all[Number(q.i) || 0];
+          if (!x) return answer({ error: 'nothing to click' });
+          press(x); return answer({ r: true });
+        }
+        default: return answer({ error: 'unknown op ' + d.op });
+      }
+    } catch (err) { answer({ error: String(err && err.message || err) }); }
+  }
 
   // ------------------------------------------------------------------------------------------ badge (top page only)
   let host = null, sHost = null, box = null, shadow = null;
