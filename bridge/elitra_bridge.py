@@ -15,6 +15,7 @@ ONE server process; `start` below starts that server.py. The CLI/`watch` side is
   --timeout <s> (default 20), --value-file <path> (value read from a UTF-8 file).
 
 Ops (run in the page): snapshot, text {selector}, navigate {url}, open {url}, fill/type {selector, value},
+fill/type also {instant} (else the page shows it typed letter by letter, ≤ 1.5 s),
 radio {name, text}, click {selector | text}, hover {selector | text, note, events, hold} (points without clicking),
 select {selector, value | text}, check {selector, checked},
 upload {selector, path under cv/}, scroll {selector}, wait {ms}, eval {js}.
@@ -23,6 +24,9 @@ the extension asks the bridge (POST /ext/check) whether the bridge really sent t
 background one) and uploads the PNG itself (POST /ext/shot); the bridge saves it under uploads/shots/ and answers
 {path, width, height}. The pixels never pass through the page.
 Without --frame, element ops try the top page first, then each frame of the tab (Greenhouse / Lever embeds).
+
+GET /agents?ids=<session ids>: each session's turn (busy | done | unknown), its latest request (task) and console tab
+name (label), for the agent cursor's «думает» / «готово ✓» and its hover card (turn_state below).
 
 Everything (events and commands) is appended to data/logs/bridge-events.jsonl (gitignored).
 
@@ -522,6 +526,132 @@ def claude_project_dir(folder):
         return next((d for d in root.iterdir() if d.name.lower() == name.lower()), None)
     except OSError:
         return None
+
+
+# ---------------------------------------------------------------------------------------------- turn state
+# GET /agents?ids=<session ids>: is each Claude session still working on its turn? The userscript's agent cursor asks
+# while it shows a session's «думает» particle: busy → the particle stays (with a live counter), done → «готово ✓», then
+# it goes away. Read from the tail of the session transcript (~/.claude/projects/*/<id>.jsonl, the one Claude Code
+# appends to): the last assistant / user entry decides — assistant with stop_reason end_turn / stop_sequence /
+# max_tokens / refusal: done; assistant tool_use or none (a tool runs / more is coming), a tool_result or a prompt:
+# busy; «[Request interrupted…»: done. Sidechain and meta entries are skipped. Busy but the file untouched for 15 min:
+# unknown (the session died mid-turn). Done, but one of its background agents (<id>/subagents/*.jsonl) wrote after that
+# within the last 2 min: busy (a background agent drives the page under the session's id). Cached by file size + mtime.
+# Also: task = the session's latest request (its last real user prompt, shortened), label = its console tab name
+# (data/tab_labels.json), for the cursor's card.
+SESSION_ID_RE = re.compile(r"^[0-9a-fA-F][0-9a-fA-F-]{7,63}$")
+TURN_DONE = {"end_turn", "stop_sequence", "max_tokens", "refusal"}
+TURN_STALE_S = 900
+_turn_paths, _turn_cache = {}, {}
+
+
+def transcript_of(sid):
+    p = _turn_paths.get(sid)
+    if p and p.exists():
+        return p
+    root = pathlib.Path.home() / ".claude" / "projects"
+    try:
+        p = next(root.glob(f"*/{sid}.jsonl"), None)
+    except OSError:
+        p = None
+    if p:
+        _turn_paths[sid] = p
+    return p
+
+
+def iso_ts(t):
+    """A transcript timestamp (ISO, UTC: 2026-12-10T17:48:37.123Z) -> unix s, or None."""
+    try:
+        import calendar
+        return calendar.timegm(time.strptime(str(t)[:19], "%Y-%m-%dT%H:%M:%S")) + float("0" + str(t)[19:23].rstrip("Z") if str(t)[19:20] == "." else 0)
+    except (ValueError, OverflowError):
+        return None
+
+
+REMINDER_RE = re.compile(r"<(system-reminder|command-[a-z]+|local-command-[a-z]+)[^>]*>.*?</\1>", re.S)
+
+
+def task_of_lines(lines):
+    """The latest real request in a transcript (a user prompt, not a tool result / meta / interrupt), one line, ≤ 240 chars."""
+    for line in reversed(lines):
+        if '"type":"user"' not in line.replace(" ", ""):
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("isSidechain") or d.get("isMeta"):
+            continue
+        c = (d.get("message") or {}).get("content")
+        texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+        t = " ".join(REMINDER_RE.sub(" ", str(x)) for x in texts)
+        t = re.sub(r"<channel[^>]*>|</channel>", " ", t)
+        t = " ".join(t.split())
+        if t and not t.startswith("[Request interrupted") and "<teammate-message" not in t and "<task-notification" not in t:
+            return t[:239] + "…" if len(t) > 240 else t
+    return ""
+
+
+def turn_of_lines(lines):
+    """Transcript lines (oldest first) -> {"turn": busy|done|unknown, "at": unix s of the deciding entry}."""
+    for line in reversed(lines):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("type") not in ("assistant", "user"):
+            continue
+        m = d.get("message") or {}
+        at = iso_ts(d.get("timestamp"))
+        if d["type"] == "assistant":
+            return {"turn": "done" if m.get("stop_reason") in TURN_DONE else "busy", "at": at}
+        c = m.get("content")
+        texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+        if any(str(t).startswith("[Request interrupted") for t in texts):
+            return {"turn": "done", "at": at}
+        return {"turn": "busy", "at": at}
+    return {"turn": "unknown"}
+
+
+def tab_label(sid):
+    """The console tab name Yarik gave the session (data/tab_labels.json, written by server.py), or ""."""
+    try:
+        return str((json.loads((DATA / "tab_labels.json").read_text(encoding="utf-8")) or {}).get("o:" + sid) or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def turn_state(sid):
+    if not SESSION_ID_RE.match(str(sid or "")):
+        return {"turn": "unknown"}
+    p = transcript_of(sid)
+    if not p:
+        return {"turn": "unknown"}
+    try:
+        st = p.stat()
+        key = (st.st_size, st.st_mtime)
+        hit = _turn_cache.get(sid)
+        if not hit or hit[0] != key:
+            with open(p, "rb") as f:
+                f.seek(max(0, st.st_size - 262144))
+                tail = f.read().decode("utf-8", "replace").splitlines()
+            lines = tail[1:] if st.st_size > 262144 else tail
+            hit = (key, dict(turn_of_lines(lines), task=task_of_lines(lines)))
+            _turn_cache[sid] = hit
+        res = dict(hit[1])
+        if res["turn"] == "busy" and time.time() - st.st_mtime > TURN_STALE_S:
+            res["turn"] = "unknown"
+        if res["turn"] == "done":  # a background agent of this session may still be working
+            try:
+                sub = max((e.stat().st_mtime for e in os.scandir(p.with_suffix("") / "subagents") if e.name.endswith(".jsonl")), default=0)
+            except OSError:
+                sub = 0
+            if sub > (res.get("at") or 0) + 1 and time.time() - sub < 120:
+                res.update(turn="busy", at=sub)
+        res["label"] = tab_label(sid)
+        return res
+    except OSError:
+        return {"turn": "unknown"}
 
 
 # Same text as server.CHANNEL_FLAG (the bridge runs standalone, cannot import it; tests/test_one_channel.py compares them).
@@ -1027,6 +1157,9 @@ class Handler(BaseHTTPRequestHandler):
             if not on and q.get("all") != "1":
                 evs = []  # «События в консоль» off: live followers get nothing (their `since` still moves on); all=1 = asked for the log
             return self._json(200, {"boot": BOOT, "last": last, "events": evs[-500:], "user_events": on})
+        if u.path == "/agents":  # the turn state of Claude sessions (the agent cursor's «думает» / «готово»)
+            ids = [i for i in q.get("ids", "").split(",") if i][:12]
+            return self._json(200, {"agents": {i: turn_state(i) for i in ids}})
         if u.path == "/scripts":  # page scripts with their code: the userscript keeps a copy in GM storage
             return self._json(200, {"rev": scripts_rev(), "scripts": load_scripts(with_code=True)})
         if u.path == "/autofill":

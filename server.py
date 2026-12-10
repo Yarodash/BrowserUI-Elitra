@@ -55,12 +55,14 @@ Env: ELITRA_PORT (default 8790), ELITRA_NO_WATCH=1 (no build watcher), ELITRA_BR
 The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
 Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): GET /api/origins -> {origins: [{id, cwd, folder,
   name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel (true only when the hello of a new elitra_link said proto>=2 + channel_active), channel_mode
-  yes|no|unknown (unknown = old link: delivered both to the channel queue and the inbox file), pid, version}]}, live first;
+  yes|no|unknown (unknown = old link: delivered both to the channel queue and the inbox file), pid, version, hue (the session's
+  colour 0..359, the same as its page cursor; see agent_hue), task (its latest request)}]}, live first;
   GET /api/inbox for an origin with channel_mode yes returns {items: [], channel: true} (inbox_watch.py then exits);
   `origin=<session id>` (query or body) instead of `project` on /api/console, /api/send, /api/inbox, ... (404 if unknown);
   /api/console also returns "origin" and "origins". POST /api/origins/hello|bye, GET /api/origins/next?session=&wait=: the MCP side.
 Tab names (data/tab_labels.json, see tab_rename()): POST /api/tabs/rename {kind, id | target, label} -> {ok, kind, id, label,
-  origins, projects}; GET /api/tabs -> {tabs}; origin and project rows carry "label" ("" = the folder name).
+  origins, projects}; GET /api/tabs -> {tabs}; origin and project rows carry "label" ("" = the folder name); origin rows also
+  "hue", "color" (hsl, = its page cursor) and "task". POST /api/origins/hello answers {ok, hue}.
 POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send it to 127.0.0.1 without a CORS
 preflight, which this server never answers, so no other site can post into the Claude session.
 
@@ -618,8 +620,7 @@ class Handler(BaseHTTPRequestHandler):
         if not SID.match(sid):
             return self.send_json({"error": "bad session_id"}, 400)
         if path == "/api/origins/hello":
-            origin_hello(sid, data)
-            return self.send_json({"ok": True})
+            return self.send_json({"ok": True, "hue": origin_hello(sid, data)})
         if path == "/api/origins/chat":
             with ORIGIN_COND:
                 if sid not in ORIGINS:
@@ -1046,12 +1047,50 @@ def origin_channel_mode(sid):
     return (ORIGINS.get(sid) or {}).get("channel_mode") or "unknown"
 
 
+# Each session's colour (a hue 0..359), one source for the page cursor (the MCP's agent field carries it), the console tab
+# and the badge: the FNV-1a hash of the session id (the userscript's acHue), turned by the golden angle while within 40°
+# of the hue of another live session (acPickHue); kept while the origin is known.
+def agent_hue(sid):
+    h = 2166136261
+    for ch in str(sid or ""):
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return h % 360 if sid else 214
+
+
+def pick_hue(sid, used):
+    h = agent_hue(sid)
+    for _ in range(8):
+        if not any(min(abs(u - h), 360 - abs(u - h)) < 40 for u in used):
+            break
+        h = round(h + 137.508) % 360
+    return h
+
+
+def origin_task(sid):
+    """The session's latest request (its last real prompt, shortened; the bridge's turn_state reads the transcript)."""
+    try:
+        bb = sys.modules.get("elitra_bridge")
+        if bb is None:
+            if str(ROOT / "bridge") not in sys.path:
+                sys.path.insert(0, str(ROOT / "bridge"))
+            import elitra_bridge as bb
+        return bb.turn_state(sid).get("task", "")
+    except Exception:  # noqa: BLE001 - only a hint for the cursor's card / the tab tooltip
+        return ""
+
+
 def origin_hello(sid, d):
+    """Register / refresh a session; -> its hue."""
     with ORIGIN_COND:
         o = ORIGINS.setdefault(sid, {"queue": []})
         o.update(cwd=str(d.get("cwd") or ""), pid=d.get("pid"), claude_pid=d.get("claude_pid"),
                  version=str(d.get("version") or ""), channel_mode=channel_mode_of(d), name=str(d.get("name") or "")[:200],
                  seen=time.time(), gone=False)
+        if "hue" not in o:
+            now = time.time()
+            o["hue"] = pick_hue(sid, [x["hue"] for k, x in ORIGINS.items() if k != sid and "hue" in x and now - x.get("seen", 0) < ORIGIN_LIVE_S])
+        return o["hue"]
 
 
 def origin_bye(sid):
@@ -1177,7 +1216,8 @@ def origins_info():
                     "title": origin_title(sid) or o.get("name") or "", "last_activity": act or None,
                     "last_activity_iso": datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if act else None,
                     "live": now - o["seen"] < ORIGIN_LIVE_S, "channel": o.get("channel_mode") == "yes",
-                    "channel_mode": o.get("channel_mode") or "unknown", "pid": o.get("claude_pid"), "version": o.get("version")})
+                    "channel_mode": o.get("channel_mode") or "unknown", "pid": o.get("claude_pid"), "version": o.get("version"),
+                    "hue": o["hue"] if "hue" in o else agent_hue(sid), "task": origin_task(sid)})
     for r in out:
         r["chat"] = bool(ORIGINS.get(r["id"], {}).get("chat"))
         r["default"] = False
@@ -1187,7 +1227,7 @@ def origins_info():
         row = next((r for r in out if r["id"] == dsid), None)
         if row is None:
             row = {"id": dsid, "cwd": dp.path, "folder": Path(dp.path).name, "name": "", "title": origin_title(dsid),
-                   "last_activity": None, "last_activity_iso": None, "channel": False, "pid": None, "version": ""}
+                   "last_activity": None, "last_activity_iso": None, "channel": False, "pid": None, "version": "", "hue": agent_hue(dsid)}
             out.append(row)
             files = list(PROJECTS.glob(f"*/{dsid}.jsonl"))
             if files:
@@ -1258,7 +1298,8 @@ def tab_set_label(kind, tid, path, label):
 
 def tabs_info():
     rows = [{"kind": "origin", "id": o["id"], "folder": o["folder"], "path": o["cwd"], "title": o["title"], "label": o["label"],
-             "live": bool(o["live"]), "default": o["default"]} for o in origins_info()]
+             "live": bool(o["live"]), "default": o["default"], "hue": o.get("hue"),
+             "color": f"hsl({o['hue']} 92% 58%)" if o.get("hue") is not None else None, "task": o.get("task", "")} for o in origins_info()]
     rows += [{"kind": "project", "id": p["id"], "folder": Path(p["path"]).name or p["path"], "path": p["path"], "title": p["name"],
               "label": p["label"], "live": p["listening"], "default": False} for p in projects_info()]
     return rows
