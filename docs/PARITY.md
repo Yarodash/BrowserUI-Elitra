@@ -16,7 +16,8 @@ shown in a terminal window).
 | Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
 | Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
 | Connect session to console / list sessions | badge «Консоль ▾»; ⋮ list «Подключить вкладку к Claude» (only while the tab is not connected) | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
-| Switch the console's active session / project: UI only | session tabs at the top of the console window (one per main / live / chat-ready session and per project; unread dot) | — | — (the choice belongs to one browser tab's console) |
+| Switch the console's viewed session / project: UI only | session tabs at the top of the console window (one per main / live / chat-ready session and per project; unread dot). A click only VIEWS that session (transcript + composer target): no share, no «чекни вкладку» | — | — (the choice belongs to one browser tab's console) |
+| Hand this browser tab to a session («who watches the tab»): UI only, page-bound | console button «👁 Следить за вкладкой» next to the session tabs (shares the tab and sends the viewed session «чекни вкладку tXXXX (url)» via the userscript's `cb-connect`; «👁 Следит: …» + 👁 on that session's tab when it already does; per browser tab, sessionStorage `elitra-watch`); the badge menu «Консоль ▾» does the same and also switches the view | — (the session side already has `watch_tab` / `unwatch_tab`) | — (needs the live browser tab) |
 | Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
 | Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only by design) |
 | Tab events | — | `events`, `watch_tab` / `unwatch_tab` (channel) | «Лог событий вкладок» |

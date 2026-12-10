@@ -297,3 +297,8 @@
 .ec .ec-pill.done .ec-pill-bar i { background: repeating-linear-gradient(90deg, #3d7a12 0 6px, #d8c8a8 6px 8px); }
 .ec .ec-pill.pulse { animation: ec-pill-pulse98 .9s steps(2, end); }
 @keyframes ec-pill-pulse98 { 0% { outline: 2px solid #c8641e; outline-offset: 0; } 100% { outline: 2px solid transparent; outline-offset: 0; } }
+
+/* «Следить за вкладкой» next to the session tabs; on = sunken, maroon */
+.ec .ec-watch { margin: 0 4px 3px; padding: 3px 9px; font-size: 11px; }
+.ec .ec-watch.on, .ec .ec-watch.on:disabled { background: #ecdcb6; color: #7a1f0c; font-weight: 700; text-shadow: none;
+  box-shadow: inset 1px 1px 0 var(--dk), inset -1px -1px 0 var(--hi), inset 2px 2px 0 var(--sh), inset -2px -2px 0 #efe2c4; }

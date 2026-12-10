@@ -17,15 +17,30 @@ export function createStore(ctx) {
   let originId = '';  // a chosen Claude session (the «Сессия» row of the ⋮ panel); '' = the default one of the project
   // the chosen session is kept PER TAB (sessionStorage: survives reloads and same-tab navigations); a fresh choice of the bridge
   // (the data-cb-origin attribute) wins over it; the old global localStorage value is dropped
-  const OKEY = 'elitra-origin', OLABEL = 'elitra-origin-label';
+  // Two separate things per browser tab: the VIEWED session (elitra-origin: whose transcript the console shows and where the
+  // composer sends; a click on a session tab changes only this) and the WATCHING session (elitra-watch = JSON {id, label}, id ''
+  // = the main one: the session this browser tab was handed to with «Следить за вкладкой» or the badge menu, i.e. the tab was
+  // shared and that session got «чекни вкладку tXXXX»). Before they were one key: an old elitra-origin of a shared tab is
+  // taken over as its watcher once (see the migration below).
+  const OKEY = 'elitra-origin', OLABEL = 'elitra-origin-label', WKEY = 'elitra-watch';
   let originCheck = false, originNotice = '';  // originCheck: the restored session still has to be confirmed by the first /api/origins
+  let watcher = null;  // {id, label} or null
   try {
     localStorage.removeItem(OKEY);
     const fresh = (ctx.doc || document).documentElement.getAttribute('data-cb-origin');
-    originId = fresh || sessionStorage.getItem(OKEY) || '';
+    const old = sessionStorage.getItem(OKEY) || '';
+    originId = fresh || old;
     if (fresh) sessionStorage.setItem(OKEY, fresh);
     originCheck = !!originId;
-  } catch (_) { /* storage off */ }
+    const w = sessionStorage.getItem(WKEY);
+    if (w !== null) watcher = JSON.parse(w);  // 'null' = nobody (kept, so the migration below runs only once)
+    else if (fresh || old) {  // migration: the old single key meant «connected to», i.e. watching
+      watcher = { id: fresh || old, label: sessionStorage.getItem(OLABEL) || fresh || old };
+      sessionStorage.setItem(WKEY, JSON.stringify(watcher));
+    }
+    if (fresh) { watcher = { id: fresh, label: sessionStorage.getItem(OLABEL) || fresh }; sessionStorage.setItem(WKEY, JSON.stringify(watcher)); }
+    if (!watcher || typeof watcher !== 'object' || typeof watcher.id !== 'string') watcher = null;
+  } catch (_) { watcher = null; /* storage off or a bad value */ }
   // The TAB's share state decides everything (the bridge userscript sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date):
   // unshared = only the ⋮ panel (dock + a session list to connect with); shared = the whole console, connected to the tab's session
   // (this tab's choice, else the site's last choice elitra-last:<host>, else the main one). The standalone page is always shared.
@@ -67,6 +82,7 @@ export function createStore(ctx) {
     rec: (() => { try { return localStorage.getItem('elitra-autorec') === '1'; } catch (_) { return false; } })(),  // always-listening voice mode
     recLive: false,      // the microphone is on right now
     recNote: '',         // short notice (the mode switched itself off)
+    watcher,             // {id, label}: the session this browser tab is handed to (id '' = the main one), null = none; see WKEY
     ui: { title: '', pinned: [], task: null, questions: [], thread: null },
     tasks: [],
     inbox: [],           // [{id, ts, text}] the user's own messages from the server
@@ -507,23 +523,42 @@ export function createStore(ctx) {
   }
 
   // ---------------------------------------------------------------- projects
-  function switchOrigin(id, quiet) {  // quiet: the bridge itself chose it (it already knows), no cb-connect
+  const originOf = (id) => state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default)) || null;
+  const labelOf = (id, o) => (o ? (o.default ? 'главная' : (o.folder || o.name || id)) : id || 'главная');
+  function setWatcher(w) {
+    watcher = w;
+    try { sessionStorage.setItem(WKEY, JSON.stringify(w || null)); } catch (_) { /* storage off */ }
+    set({ watcher: w });
+  }
+  // VIEW a session: the console shows its transcript and the composer writes to it. Nothing changes for the browser tab
+  // (no share, no «чекни вкладку»). bridge: the badge menu already handed the tab to that session, so it watches it now.
+  function switchOrigin(id, bridge) {
     id = id || '';
     const was = state.connected;
+    const o = originOf(id);
+    const label = labelOf(id, o);
+    if (bridge) setWatcher({ id, label });
     if (was && id === originId) return;
     originId = id;
     originCheck = false;
-    const o = state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default));
-    const label = o ? (o.default ? 'главная' : (o.folder || o.name || id)) : id;
     saveOrigin(id, label);
     setLast(id || 'main');
-    if (was) resetFeed({ origin: id }); else set({ origin: id });  // unshared: just remembered, the userscript shares the tab on cb-connect
-    if (!quiet) { try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: id || (o && o.id) || '', label }) })); } catch (_) { /* no CustomEvent */ } }  // main included
+    if (was) resetFeed({ origin: id }); else set({ origin: id });
+  }
+  // «Следить за вкладкой»: hand THIS browser tab to the viewed session (or `id`): cb-connect makes the userscript share the
+  // tab and send that session «чекни вкладку tXXXX (url)» (the main one: share only). The watcher is set when it answers ok.
+  let pendingWatch = null;
+  function watchTab(id) {
+    id = id == null ? originId : id || '';
+    const o = originOf(id);
+    pendingWatch = { id, label: labelOf(id, o) };
+    try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: id || (o && o.id) || '', label: pendingWatch.label }) })); } catch (_) { pendingWatch = null; }  // main included
   }
   function applyShare() {  // data-cb-shared flipped
     const on = isShared();
     if (on === state.connected || stopped) return;
     if (on) { resetFeed({ connected: true }); recSync(); return; }
+    if (!ctx.alwaysConnected) setWatcher(null);  // the tab was taken back («Забрать»): nobody watches it
     gen++;
     clearTimeout(pollTimer);
     after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
@@ -607,6 +642,8 @@ export function createStore(ctx) {
     try {
       const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
       if (d && d.ok === false) flash('не удалось подключить вкладку к сессии');
+      else if (d && d.ok && pendingWatch) setWatcher(pendingWatch);
+      pendingWatch = null;
     } catch (_) { /* bad detail */ }
   };
   const shareObs = new MutationObserver(applyShare);
@@ -633,7 +670,7 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, pickFolder, addProject, removeProject,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, refreshOrigins, pickFolder, addProject, removeProject,
     draftKey: DRAFT_KEY,
   };
 }

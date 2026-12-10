@@ -512,7 +512,13 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-dock { display: block; }
 .ec .ec-dock { --cbd-font: 12px/1.3 var(--ui); --cbd-focus: var(--accent); }
 /* session tabs: the console's own session / project picker, one row under the header */
-.ec-stabs-wrap { order: 1; flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ec-stabs-wrap { order: 1; flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ec-stabs-wrap > .ec-stabs { flex: 1 1 0; min-width: 0; }
+.ec-stabs-wrap > .ec-addpop { flex: 1 1 100%; }
+/* «Следить за вкладкой»: hands this browser tab to the viewed session; «👁 Следит: …» when it already does */
+.ec .ec-watch { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; margin: 3px 6px 4px 4px; padding: 3px 10px; font-size: 11.5px; line-height: 16px; border-radius: 7px; }
+.ec .ec-watch.on, .ec .ec-watch.on:disabled { opacity: 1; cursor: default; background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
+.ec .ec-stab .ec-stab-w { flex: none; font-size: 11px; line-height: 1; }
 .ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
 .ec .ec-stab { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 4px; margin: 0; white-space: nowrap;
@@ -1153,7 +1159,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
     const h = (e) => {  // detail arrives as a JSON string from the userscript sandbox
       try {
         const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
-        if (d && d.id) store.switchOrigin(d.default ? '' : String(d.id), true);
+        if (d && d.id) store.switchOrigin(d.default ? '' : String(d.id), true);  // true: the badge handed the tab to it (it watches now)
       } catch (_) { /* bad detail */ }
     };
     win.addEventListener('cb-origin', h);
@@ -1249,7 +1255,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
               return (
                 <button key={o.id} className={'ec-sess' + (o.live || o.chat ? ' live' : '') + (o.chat ? ' chat' : '') + (on ? ' on' : '')} aria-pressed={on}
                   title={label + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') + (o.cwd ? '\n' + o.cwd : '')}
-                  onClick={() => store.switchOrigin(o.default ? '' : o.id)}>
+                  onClick={() => { const id = o.default ? '' : o.id; store.switchOrigin(id); store.watchTab(id); }}>
                   <i /><span className="ec-sess-t">{label}</span>{o.chat ? <span className="ec-sess-chat">готова к чату</span> : null}
                 </button>
               );
@@ -1563,6 +1569,12 @@ function SessionTabs({ s, store }) {
     else store.switchOrigin(t.id);
   };
   const wheel = (e) => { if (!e.deltaX && e.deltaY && rowRef.current) rowRef.current.scrollLeft += e.deltaY; };
+  // a click on a tab only VIEWS that session; handing this browser tab to it (share + «чекни вкладку») is the separate
+  // «Следить за вкладкой» button. 👁 marks the session that watches the tab (store: watcher, per browser tab).
+  const w = s.watcher;
+  const watches = (t) => !!w && t.kind === 'origin' && (w.id === t.id || (t.def && w.id === ''));
+  const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture)  // the userscript runs here: there is a browser tab to hand over
+  const watchCur = !!cur && watches(cur);
   return (
     <div className="ec-stabs-wrap">
       <div className="ec-stabs" ref={rowRef} role="tablist" aria-label="Сессии Claude" onWheel={wheel}>
@@ -1572,6 +1584,7 @@ function SessionTabs({ s, store }) {
             <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')}
               title={t.tip + (unread ? '\nесть новое' : '')} onClick={() => pick(t)}>
               <i /><span className="ec-stab-t">{t.label}</span>
+              {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой">👁</span> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
             </button>
           );
@@ -1579,6 +1592,14 @@ function SessionTabs({ s, store }) {
         <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
+      {hasTab && cur && cur.kind === 'origin' ? (
+        <button className={'ec-watch' + (watchCur ? ' on' : '')} aria-pressed={watchCur} disabled={watchCur} onClick={() => store.watchTab()}
+          title={watchCur ? 'Эта вкладка браузера отдана сессии «' + cur.label + '»: она видит её события'
+            : 'Отдать эту вкладку браузера сессии «' + cur.label + '»: вкладка станет общей, сессия получит «чекни вкладку …» и будет следить за ней'
+              + (w ? '\nСейчас следит: ' + (w.label || 'главная') : '\nСейчас не следит никто')}>
+          {watchCur ? '👁 Следит: ' + cur.label : '👁 Следить за вкладкой'}
+        </button>
+      ) : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
     </div>
   );
