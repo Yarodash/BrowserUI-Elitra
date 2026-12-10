@@ -168,11 +168,12 @@ def palette_dark(s):
     p["ok"] = mix(send, "#ffffff", 0.1)
     p["warn"] = glow
     p["err"] = mix(rose, "#ffffff", 0.15)
-    p["balloon1"] = mix(glow, "#ffffff", 0.62)  # XP info balloons / toasts: pastel butter, dark text
-    p["balloon2"] = mix(glow, "#ffffff", 0.4)
-    p["balloon-fg"] = mix(glow, "#000000", 0.84)
-    p["balloon-muted"] = mix(glow, "#000000", 0.62)
-    p["balloon-line"] = mix(glow, "#000000", 0.5)
+    p["balloon1"] = mix(p["card"], pastel, 0.16)  # XP info balloons / toasts: dark glossy cards in the theme's tint, light text
+    p["balloon2"] = mix(p["card2"], pastel, 0.07)
+    p["balloon-fg"] = p["fg-strong"]
+    p["balloon-muted"] = p["muted"]
+    p["balloon-line"] = mix(p["card"], pastel, 0.5)
+    p["balloon-alert"] = p["err"]
     p["thumb1"] = mix(p["panel"], pastel, 0.42)
     p["thumb2"] = mix(p["panel"], pastel, 0.28)
     p["thumb-grip"] = mix(pastel, "#ffffff", 0.4)
@@ -261,6 +262,7 @@ def palette_light(s):
     p["balloon-fg"] = "#1a1a1a"
     p["balloon-muted"] = "#5a5a4a"
     p["balloon-line"] = mix(ink, K, 0.3)
+    p["balloon-alert"] = p["rose-line"]
     p["thumb1"] = mix(W, t2, 0.5)
     p["thumb2"] = mix(W, t2, 0.32)
     p["thumb-grip"] = W

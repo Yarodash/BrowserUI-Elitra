@@ -64,11 +64,12 @@
   --xd-ok: #b1e5ca;
   --xd-warn: #f4c7a6;
   --xd-err: #ecaeb8;
-  --xd-balloon1: #fbeadd;
-  --xd-balloon2: #f8ddca;
-  --xd-balloon-fg: #27201b;
-  --xd-balloon-muted: #5d4c3f;
-  --xd-balloon-line: #7a6453;
+  --xd-balloon1: #344054;
+  --xd-balloon2: #242d3c;
+  --xd-balloon-fg: #fbfcfe;
+  --xd-balloon-muted: #acb4be;
+  --xd-balloon-line: #647692;
+  --xd-balloon-alert: #ecaeb8;
   --xd-thumb1: #556780;
   --xd-thumb2: #414f66;
   --xd-thumb-grip: #cbddf4;
@@ -383,9 +384,9 @@
 .ec .ec-cbtn .ec-outline rect { rx: 6px; ry: 6px; stroke: var(--xd-glow); stroke-width: 2; }
 .ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { background: var(--xd-warn); box-shadow: 0 0 0 1px #fff, 0 0 0 2px var(--xd-glow-deep); }
 .ec .ec-dots[data-state="err"]::after { background: var(--xd-err); box-shadow: 0 0 0 1px #fff, 0 0 0 2px var(--xd-rose-line); }
-.ec .ec-cluster .ec-rec { background: linear-gradient(180deg, var(--xd-balloon1), var(--xd-balloon2)); border: 1px solid var(--xd-balloon-line); border-radius: 6px; color: var(--xd-rose-line);
+.ec .ec-cluster .ec-rec { background: linear-gradient(180deg, var(--xd-balloon1), var(--xd-balloon2)); border: 1px solid var(--xd-balloon-line); border-radius: 6px; color: var(--xd-balloon-alert);
   font: 700 11px/1 var(--ui); box-shadow: 2px 3px 6px rgba(0,0,0,.5); }
-.ec .ec-cluster button.ec-rec:hover:not(:disabled) { background: var(--xd-balloon1); color: var(--xd-rose-line); border-color: var(--xd-balloon-line); }
+.ec .ec-cluster button.ec-rec:hover:not(:disabled) { background: var(--xd-balloon1); color: var(--xd-balloon-alert); border-color: var(--xd-balloon-line); }
 
 /* ---- new-message cards: XP tray balloons in pastel butter ---- */
 .ec .ec-toast { background: linear-gradient(180deg, var(--xd-balloon1), var(--xd-balloon2)); border: 1px solid var(--xd-balloon-line); border-radius: 7px; color: var(--xd-balloon-fg);
