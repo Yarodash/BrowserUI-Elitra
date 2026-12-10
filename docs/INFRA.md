@@ -72,3 +72,26 @@ Elitra (server.py: console 8790 + bridge 8766) starts at Windows logon, hidden: 
 - Tests: `.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py`, `.venv\Scripts\python.exe -I tests/test_infra.py`.
 - Never kill processes by name or pattern, never take port 8790/8766 for something else. Restart the server only
   through Explorer Panels («restart» of service console) or by asking the infra session.
+
+## 5. Infra agent (managed by the server) and the admin page — phase 2
+
+The infra session is a **managed Claude process owned by server.py**, not a manually started terminal:
+- Started by the server (and at server start if `data/infra/settings.json` → `autostart: true`, default true):
+  `claude -p --input-format stream-json --output-format stream-json --verbose --permission-mode <settings.permission_mode, default "auto"> --model <settings.model, default opus> --append-system-prompt-file infra/BASE_PROMPT.md -n "Elitra infra"`
+  in D:\BrowserUI-Elitra, with `--continue` (restart mode "continue") or without (mode "fresh"). The server keeps
+  its PID, writes user turns to its stdin, reads its stream-json stdout into `data/infra/transcript.jsonl`, and
+  registers it as the default origin (messages to infra/default go to its stdin).
+- Base prompt: `infra/BASE_PROMPT.md` (in git). Every change via API also copies the old version to
+  `data/infra/prompt_history/<ts>.md`.
+- API: `GET /api/infra/agent` (status: pid, alive, started, mode, model, permission_mode, last output ts) ·
+  `POST /api/infra/agent/send {text}` · `GET /api/infra/agent/transcript?since=` · `POST /api/infra/agent/restart {mode: "continue"|"fresh"}` ·
+  `POST /api/infra/agent/stop` · `GET/POST /api/infra/prompt {text}` · `GET /api/infra/prompt/history` ·
+  `GET/POST /api/infra/settings {model, permission_mode, autostart, review_every_min}`.
+- The agent itself can call `infra_restart(mode)`, `infra_prompt_get()`, `infra_prompt_set(text)` (MCP tools).
+  Restart from inside: the server waits ~2 s after the API reply, then kills **only that PID** and starts it again.
+- Admin page `http://127.0.0.1:8790/admin` (and a «Инфра-агент» section in the ⋮ menu linking to it): status,
+  chat with the agent (transcript + input), base prompt editor with Save / history / revert, buttons with text
+  labels «Перезапустить (с историей)», «Новая сессия», «Остановить», settings form.
+- Same functions in Explorer Panels (status value + actions) and MCP (`infra_agent_status`, `infra_agent_send`,
+  `infra_restart`, `infra_prompt_get/set`).
+- All agent work is dispatched through the infra agent: `/api/infra/request` items are fed to it; it runs Agents.
