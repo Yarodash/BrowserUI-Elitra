@@ -122,6 +122,7 @@ registered handlers or slots counts as running even without a stop function. Exa
 - v3.0: merged into Browser Elitra: @name «Browser Elitra», badge texts «Elitra: ...», served at `/browser-elitra.user.js` (old `/claude-bridge.user.js` kept); the bridge API is hosted by `server.py` (one process); data lives in `data/`; MCP `browser-elitra`. Behaviour unchanged.
 - v2.20: the badge always stays fixed at the bottom left and is small: «Раздать вкладку» ↔ tab id chip (click copies) + «Забрать», and «Консоль ▾». The menu lists the live Claude sessions of BrowserUI Elitra (`GET 127.0.0.1:8790/api/origins`, green pulsing dot = live; a real click shares the tab, POSTs `/api/send {origin, text: "чекни вкладку <id> (<url>)"}` with `X-Claude-Page-Script: 1` and fires `cb-origin` on `window`), then the folder launcher (new Claude --continue, bind / unbind; Alt+Shift+C still opens the last folder). Page-script widgets (▶ / выкл вкл авто / sliders / slots) render into a second host inside `[data-cb-scripts-dock]` when the page has one (themed: `currentColor`, transparent), else stay on the badge. Contract for a page: put an element `[data-cb-scripts-dock]` somewhere; listen to `cb-origin` on `window`: `detail` is a JSON **string** `{"id": "<origin id>"}` (an object cannot cross from the userscript sandbox), and `<html data-cb-origin>` holds the id. `[data-cb-dock]`, `data-cb-hide-launch` and `cb-launch` (2.19) are gone / ignored. Every share / launch / send action needs `isTrusted`. Test: `bridge/tests/bridge_test/serve_bridge.py` + `serve_test.py`, then `scenario.py --badge`.
 - v3.21: **scenes and concurrency**, see [SCENES.md](SCENES.md). Scripts with `scene: true` (or `// @scene` on the first line) are scenes: one per tab, another scene's button switches straight to it (the old look stays frozen as a ghost until the new scene has drawn), a re-saved running script is hot-swapped in the tab at once (shared tabs via `/next` `srev`, other visible tabs that run a script via `/ping` `srev` every 2 s), `panel.scene` / `panel.keep(name, factory)` keep state across swaps. Every page script runs on its own (states starting / running / done / error / stopped; spinner and red error dot by its widgets); `script` op / MCP `script_run` take `wait` (s, default 8; 0 = answer once started).
+- v3.22: **agent cursor reworked** (see «Agent cursor» below): fills are typed letter by letter (fill `instant` to skip), frames slide field to field, flights retarget mid-air, parallel ops of one session show as one head + tethered satellites, «думает · 12 с» live tag and a top-right dock for long thinking, «готово ✓» from the bridge's `/agents` turn state, a hover card with the session's task, one colour per session shared with the console tab (server `hue`), noise (clocks, carousels) never «изменилось», top layer above modal dialogs.
 - v3.2: `@run-at document-start`. A page script may have a static `css` (stored as `data/page-scripts/<id>.css`; `script_save` op / CLI `--css-file` / MCP `css`, `""` removes it; returned by `/scripts` and `script_get`). As the very first thing the userscript injects the `css` of every «авто» (or running) script matching the host from its GM storage copy (GM_addStyle), before the body exists, so a navigation never shows the page's default look. The rest of the boot waits for DOMContentLoaded. «авто» scripts run at once from the stored copy; the background sync then applies changes in place, never by a reload: css updates the early style; changed code of a running script goes to the runner as a second injection (`window.__cbRunner.update`) and the script is stopped and started again (a page that ignores a second injection, e.g. GitHub, gets a note to reload); a newly «авто» script starts. The early style goes when the script is stopped and not «авто». The prerender guard (`whenShown`) stays for everything but the early CSS. Test: `scenario.py --early`.
 - The userscript keeps a copy in Tampermonkey storage, so the buttons and auto-run work in unshared tabs and with
   the bridge down. A shared tab picks up changes at once (the bridge's `srev` in every `/next` answer); elsewhere
@@ -261,36 +262,64 @@ while the debugger is attached (well under a second) Chrome shows «BrowserUI El
 across its windows, which can nudge the visible page; full page (`captureBeyondViewport`) may fire a `resize` in the
 page and is cut at 16384 device px (`truncated: true`); another extension debugging the same tab makes the attach fail.
 
-## Agent cursor (v3.17): what each Claude session does in the tab
+## Agent cursor (v3.17, reworked in v3.22): what each Claude session does in the tab
 
 Every page op shows on the page as the sending session's own cursor; the session does nothing for it. The MCP server
-stamps each page op with `agent: {id, name}` (`elitra_link.agent_info()`: session id, project folder name; ops of
-`PAGE_OPS` only, raw `command` too); the bridge passes it through unchanged; the userscript's `execute()` tells the
-cursor whose op runs (`acBegin` / `acEnd`) and `run()` calls `actionGlow(target, label)` as before. Ops without
-`agent` (CLI, old MCP) share one blue cursor. States:
+stamps each page op with `agent: {id, name, hue}` (`elitra_link.agent_info()`: session id, project folder name, the
+colour the Elitra server gave the session; ops of `PAGE_OPS` only, raw `command` too); the bridge passes it through
+unchanged; the userscript's `execute()` tells the cursor whose op runs (`acBegin` / `acEnd`) and `run()` calls
+`actionGlow(target, label)` as before. Ops without `agent` (CLI, old MCP) share one blue cursor. States:
 
-- **frame**: a rounded frame + caption «folder · клик / ввод / выбор / прокрутка / читаю» around the element; follows it
-  while it scrolls / moves; off screen: a small marker at the nearest edge with an arrow;
-- **flight**: the next op is elsewhere: the frame collapses into a glowing dot that flies there along a short upward
-  curve (350–600 ms, ease-in-out, homing on a moving target) leaving a fading comet trail, then opens into the new frame;
+- **frame**: a rounded frame + caption «folder · клик / ввод / выбор / прокрутка / читаю · #step» around the element;
+  follows it while it scrolls / moves (also inside scroll boxes: clipped to the box, a marker at its edge when scrolled
+  out); off screen: a small marker at the nearest edge with an arrow;
+- **slide**: the next element is near (< 380 px): the frame glides there directly (170–320 ms by distance, ease-out),
+  so filling a form runs field to field; the field below the fold is first scrolled into view smoothly;
+- **flight**: farther: the frame collapses into a glowing dot that flies there along a short curve (350–600 ms by
+  distance, homing on a moving target) with a fading comet trail, then opens; a new op mid-flight retargets it keeping
+  its speed (no restart, no jump);
+- **typing**: `fill` types the value letter by letter (~60 chars/s with jitter; long texts: the first 54 chars one by
+  one, the rest in growing chunks; ≤ 1.5 s a field; native value setter + `InputEvent` per step, `execCommand
+  insertText` in contenteditable editors), caption «ввод…», then sets the final value the usual way (React / Vue /
+  Knockout get exactly what an instant fill gives). Passwords type the same way (the value is never shown). Instant:
+  op `instant: true` (MCP `fill(instant=true)`), «подсветка» off, reduced motion, a hidden tab. `select` / `radio` /
+  `check` show the choice («выбор · Remote», «отмечено ✓») with a pulse;
+- **parallel ops** of one session (ops < 700 ms apart: the MCP's parallel tool calls): one head with the name tag at
+  the newest target, the others stay as numbered satellite frames tied to it by thin animated tethers in the session's
+  colour; they merge back into the head when the session pauses;
 - **dot**: an op without an element (eval «скрипт», script_run, upload, navigate «переход»): the dot with a ripple;
 - **scan**: snapshot / text of the whole page: one soft sweep down the viewport;
 - **changes**: after click / fill / select / check / radio / eval / script the page is watched 1.8 s (MutationObserver
   on `<body>`; bursts batched 250 ms; tiny, invisible, off-screen changes and our own hosts ignored; changes on /
-  around the element acted on are its echo): the biggest changed region elsewhere gets the cursor with «изменилось»
-  (at most one flight per 400 ms; more than 60% of the screen: a sweep instead);
-- **idle**: 1.5 s without an op: a small breathing particle with the folder name next to the last place (the agent
-  is thinking); gone after 75 s; the next op wakes it up and it flies.
+  around the element acted on are its echo; elements that changed by themselves twice within 20 s — clocks,
+  carousels, tickers — are noise and never «изменилось»): the biggest changed region elsewhere gets the cursor with
+  «изменилось» (at most one flight per 400 ms; more than 60% of the screen: a sweep instead);
+- **thinking**: 1.5 s without an op: a small breathing particle with a turning ring next to the last place and a live
+  tag «folder · думает 12 с · ✎◉▾» (the last ops as glyphs); after 5 s it floats (0.9 s) to a dock in the top-right
+  corner (one row per session, below / left of the badge and the Elitra console) so it covers nothing; the next op
+  flies from there to its element;
+- **done**: the bridge's `GET /agents?ids=` (polled every 1.5 s while particles show) reads each session's transcript
+  tail (`~/.claude/projects/*/<id>.jsonl`): busy (a tool runs, a prompt / tool result came last, or a background agent
+  of the session is writing) keeps the particle (up to 15 min); done (assistant `end_turn`, an interrupt) shows
+  «готово ✓» 2.6 s with a ripple, then it goes. Old bridge (404): no polling, the particle fades after 75 s.
+- **card**: the mouse resting on a particle, its tag or a frame caption (150 ms) shows a small card: the session's
+  name (its console tab name if renamed), what it does now and its task (the session's latest request, from
+  `/agents`). The overlay stays `pointer-events:none`: a passive, rAF-throttled `pointermove` listener hit-tests the
+  particles, so no click on the page is taken.
 
-Several sessions: each its own colour (hash of the id → hue, turned by the golden angle while within 40° of a colour
-in use) and name tag; tags, captions and particles of different sessions are offset. A reload / navigation within
-the same origin keeps the cursors as particles (sessionStorage `cbCursor`). One closed Shadow DOM host under `<html>`
-(never in text / snapshot), `position:fixed`, `pointer-events:none`, nothing focusable, z-index just under the badge;
-transform / opacity animations (Web Animations API), the flight and trail on requestAnimationFrame;
-`prefers-reduced-motion`: no flight, float, ripple or sweep, only fades. Hidden during `screenshot`. Off: the badge /
-dock switch «подсветка» (GM value `cbGlow`). Pure helpers (curve, timing, change clustering) are tested by
-`node tests/test_agent_cursor.mjs`; `bridge/tests/agent_cursor_demo.html` plays it without Tampermonkey (serve the
-repo over http and open that page).
+Colours: one per session everywhere. The server (`server.agent_hue` / `pick_hue`: FNV-1a hash of the session id → hue,
+turned by the golden angle while within 40° of another live session's) gives it in the hello answer and in
+`/api/origins` / `/api/tabs` (`hue`, `color`); the MCP's `agent.hue` carries it to the cursor; the console's session
+tab dot shows it. An older server / MCP: both sides hash the id the same way. Name tags, captions and particles of
+different sessions are offset. A reload / navigation within the same origin keeps the cursors as particles
+(sessionStorage `cbCursor`). One closed Shadow DOM host under `<html>` (never in text / snapshot), a manual popover in
+the top layer (stays above `<dialog>` modals, popovers, fullscreen; re-raised when the page opens one),
+`pointer-events:none`, nothing focusable; transform / opacity animations (Web Animations API, CSS `translate`), one
+requestAnimationFrame loop that reads all rects first, then writes (only changed styles); `prefers-reduced-motion`: no
+flight, float, ripple, typing or sweep, only fades. Hidden during `screenshot`. Off: the badge / dock switch
+«подсветка» (GM value `cbGlow`). Pure helpers are tested by `node tests/test_agent_cursor.mjs`; the whole cursor on 52
+lab pages by `tests/cursor_lab` (see its README; quick subset: `tests/test_cursor_lab.py`);
+`bridge/tests/agent_cursor_demo.html` plays it without Tampermonkey (serve the repo over http and open that page).
 
 ### Hover (v3.19): pointing at an element without clicking
 
