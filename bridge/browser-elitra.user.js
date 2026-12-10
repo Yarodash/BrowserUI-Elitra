@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.9
+// @version      3.10
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens the «Открыть Claude…» field of the ⋮ menu). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
+// @match        file:///*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addElement
 // @grant        GM_addStyle
@@ -38,7 +39,10 @@
   // next to its code) is injected here while the script is «авто» (or running), from that copy, so a page never shows
   // its default look before the script has restyled it. Removed when the script stops and is not «авто».
   const SCRIPTS_KEY = 'cbScripts';
-  const hostMatches = (p, h) => p === '*' || h === p || h.endsWith('.' + p);
+  // A page script's `match` is a list of hosts; the special value 'file' means local files (file:// pages, empty hostname),
+  // '*' means every site including local files.
+  const IS_FILE = location.protocol === 'file:';
+  const hostMatches = (p, h) => p === '*' || (p === 'file' ? IS_FILE : (!IS_FILE && (h === p || h.endsWith('.' + p))));
   const scriptCache = () => GM_getValue(SCRIPTS_KEY, null) || { rev: '', scripts: [] };
   // BrowserUI Elitra = the page script elitra-console: on every site, always running, whatever its stored match / auto
   // say; it has no controls of its own on the badge (no выкл / вкл / авто) and nothing here stops it
