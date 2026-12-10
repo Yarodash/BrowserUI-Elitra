@@ -54,134 +54,8 @@
     "tests": {
       "run": ".venv\\Scripts\\python.exe -I bridge\\tests\\test_elitra_bridge.py"
     },
-    "route-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py route --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-list": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py infra list\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-request-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py infra request --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-update-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py infra update --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-list": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron list\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-add-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron add --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-run-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron run --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-remove-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron remove --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-enable-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron enable --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "cron-disable-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py cron disable --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-doc": {
-      "open": "docs\\INFRA.md"
-    },
-    "route-log": {
-      "open": "data\\route.jsonl"
-    },
-    "infra-log": {
-      "open": "data\\infra_requests.jsonl"
-    },
-    "cron-file": {
-      "open": "data\\cron.json"
-    },
-    "tests-infra": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_infra.py\""
-    },
     "health": {
       "open": "http://127.0.0.1:8790/health",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-admin": {
-      "open": "http://127.0.0.1:8790/admin",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agent-restart": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent restart continue\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agent-fresh": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent restart fresh\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agent-stop": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent stop\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agent-start": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent start\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agent-send-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent send --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-prompt-file": {
-      "open": "infra\\BASE_PROMPT.md"
-    },
-    "infra-prompt-get": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py prompt get\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-settings": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py settings get\"",
       "needs": [
         "console"
       ]
@@ -240,23 +114,8 @@
         "console"
       ]
     },
-    "infra-agents-list": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents list\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agents-message-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents message --clipboard\"",
-      "needs": [
-        "console"
-      ]
-    },
-    "infra-agents-stop-clip": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents stop --clipboard\"",
-      "needs": [
-        "console"
-      ]
+    "tests-channel": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_one_channel.py\""
     }
   },
   "values": {
@@ -274,18 +133,6 @@
     },
     "tabs": {
       "run": ".venv\\Scripts\\python.exe -I bridge\\elitra_bridge.py summary",
-      "every": 10
-    },
-    "infra": {
-      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py summary",
-      "every": 30
-    },
-    "infra-agent": {
-      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py agent line",
-      "every": 15
-    },
-    "agents": {
-      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py agents line",
       "every": 10
     }
   },
@@ -312,24 +159,6 @@
       "icon": "app-window",
       "text": "{tabs}",
       "tooltip": "Вкладки, которыми поделились с Claude"
-    },
-    {
-      "type": "text",
-      "icon": "inbox",
-      "text": "{infra}",
-      "tooltip": "Запросы к infra-сессии (открытые) · cron-задачи"
-    },
-    {
-      "type": "text",
-      "icon": "bot",
-      "text": "{infra-agent}",
-      "tooltip": "Инфра-агент Elitra: {infra-agent}"
-    },
-    {
-      "type": "text",
-      "icon": "users",
-      "text": "{agents}",
-      "tooltip": "Фоновые агенты инфра-агента: {agents}"
     },
     {
       "type": "separator"
@@ -400,119 +229,11 @@
     {
       "type": "menu",
       "icon": "workflow",
-      "tooltip": "Infra: инфра-агент, роутер, запросы, cron, проекты, задачи",
+      "tooltip": "Консоль: проекты, фоновые задачи, закреплённые ссылки",
       "items": [
-        {
-          "label": "Инфра-агент: Админка (/admin)",
-          "do": "infra-admin"
-        },
-        {
-          "label": "Инфра-агент: Перезапустить (с историей)",
-          "do": "infra-agent-restart"
-        },
-        {
-          "label": "Инфра-агент: Новая сессия",
-          "do": "infra-agent-fresh"
-        },
-        {
-          "label": "Инфра-агент: Остановить",
-          "do": "infra-agent-stop"
-        },
-        {
-          "label": "Инфра-агент: Запустить",
-          "do": "infra-agent-start"
-        },
-        {
-          "label": "Инфра-агент: Написать (текст из буфера)",
-          "do": "infra-agent-send-clip"
-        },
-        {
-          "label": "Агенты: список",
-          "do": "infra-agents-list"
-        },
-        {
-          "label": "Агенты: написать (буфер «ключ текст»)",
-          "do": "infra-agents-message-clip"
-        },
-        {
-          "label": "Агенты: остановить (ключ из буфера)",
-          "do": "infra-agents-stop-clip"
-        },
-        {
-          "label": "Инфра-агент: Базовый промпт (файл)",
-          "do": "infra-prompt-file"
-        },
-        {
-          "label": "Инфра-агент: Показать промпт",
-          "do": "infra-prompt-get"
-        },
-        {
-          "label": "Инфра-агент: Настройки",
-          "do": "infra-settings"
-        },
-        {
-          "label": "Роутер: отправить промпт из буфера обмена",
-          "do": "route-clip"
-        },
-        {
-          "label": "Infra: список запросов",
-          "do": "infra-list"
-        },
-        {
-          "label": "Infra: запрос (текст из буфера)",
-          "do": "infra-request-clip"
-        },
-        {
-          "label": "Infra: статус (буфер: «id статус заметка»)",
-          "do": "infra-update-clip"
-        },
-        {
-          "label": "Cron: список",
-          "do": "cron-list"
-        },
-        {
-          "label": "Cron: добавить (текст из буфера)",
-          "do": "cron-add-clip"
-        },
-        {
-          "label": "Cron: запустить сейчас (id из буфера)",
-          "do": "cron-run-clip"
-        },
-        {
-          "label": "Cron: включить (id из буфера)",
-          "do": "cron-enable-clip"
-        },
-        {
-          "label": "Cron: выключить (id из буфера)",
-          "do": "cron-disable-clip"
-        },
-        {
-          "label": "Cron: удалить (id из буфера)",
-          "do": "cron-remove-clip"
-        },
         {
           "label": "Здоровье сервера (/health)",
           "do": "health"
-        },
-        {
-          "label": "Тесты infra",
-          "do": "tests-infra"
-        },
-        {
-          "label": "Документация infra (INFRA.md)",
-          "do": "infra-doc"
-        },
-        {
-          "label": "Лог роутера",
-          "do": "route-log"
-        },
-        {
-          "label": "Лог infra-запросов",
-          "do": "infra-log"
-        },
-        {
-          "label": "Файл cron-задач",
-          "do": "cron-file"
         },
         {
           "label": "Проекты: список",
@@ -576,6 +297,10 @@
         {
           "label": "Тесты моста",
           "do": "tests"
+        },
+        {
+          "label": "Тесты доставки (канал / inbox)",
+          "do": "tests-channel"
         },
         {
           "label": "Документация (README)",
