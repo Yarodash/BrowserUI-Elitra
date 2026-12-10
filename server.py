@@ -46,6 +46,11 @@ GET /api/projects -> {projects}; POST /api/projects/add {path, name?, dry_run?} 
   folder dialog; POST /api/projects/remove {id} (not elitra). inbox_watch.py [after] [--project id].
 Env: ELITRA_PORT (default 8790), ELITRA_NO_WATCH=1 (no build watcher), ELITRA_BRIDGE_PORT (the hosted bridge, default 8766),
   ELITRA_NO_BRIDGE=1 (do not host it).
+Infra (infra.py, docs/INFRA.md): POST /api/route {prompt, tab?, url?, title?} -> {ok, decision, delivered_to|spawned_pid} (Sonnet router);
+  POST /api/infra/request {from_origin?, from_folder, task, priority?} -> {ok, id, request}; GET /api/infra/requests?status= -> {requests};
+  POST /api/infra/update {id, status, note?, agent?} -> {ok, request, echoed}; cron (Haiku parses the text once): POST /api/cron/add {text}
+  -> {ok, job}; GET /api/cron -> {jobs}; POST /api/cron/update {id, enabled?, cron?, prompt?, title?, target?}; /api/cron/remove {id};
+  /api/cron/run {id}. Data: data/route.jsonl, data/infra_requests.jsonl, data/cron.json. ELITRA_NO_CRON=1: no scheduler thread.
 The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
 Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): GET /api/origins -> {origins: [{id, cwd, folder,
   name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel, pid, version}]}, live first;
@@ -70,6 +75,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+import infra
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -405,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self.send_json({"error": "bad json"}, 400)
+        res = infra.handle_post(path, data)
+        if res is not None:
+            return self.send_json(*res)
         if path.startswith("/api/projects/"):
             return self.projects_post(path, data)
         if path.startswith("/api/origins/"):
@@ -575,6 +584,9 @@ class Handler(BaseHTTPRequestHandler):
         p = resolve_proj((parse_qs(url.query).get("project") or ["elitra"])[0], (parse_qs(url.query).get("origin") or [""])[0])
         if p is None and url.path in ("/api/inbox", "/api/agent", "/api/console"):
             return self.send_json({"error": "нет такого проекта или origin"}, 404)
+        res = infra.handle_get(url.path, parse_qs(url.query))
+        if res is not None:
+            return self.send_json(*res)
         if url.path == "/api/origins":
             return self.send_json({"origins": origins_info()})
         if url.path == "/api/origins/next":
@@ -1405,6 +1417,9 @@ if __name__ == "__main__":
     print(f"BrowserUI-Elitra console: http://127.0.0.1:{PORT}/", flush=True)
     migrate_ui()
     reg_load()
+    infra.init(sys.modules[__name__])
+    if not os.environ.get("ELITRA_NO_CRON"):
+        infra.start_cron()
     start_bridge()
     if not os.environ.get("ELITRA_NO_WATCH"):
         threading.Thread(target=watch_and_build, daemon=True).start()
