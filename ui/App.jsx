@@ -1133,11 +1133,10 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
   };
   const dotsClick = () => {
     clearTimeout(hoverT.current); hoverT.current = 0;
-    if (open && hoverOpen.current) { hoverOpen.current = false; return; }  // a click on a hover-opened menu pins it
-    // a click on a pinned menu under the mouse unpins it instead of closing it under the cursor (it would then reopen only
-    // after the pointer left ⋮ and came back): it closes when the pointer leaves. Keyboard / touch clicks still toggle.
-    if (open && btnRef.current && btnRef.current.matches(':hover')) { hoverOpen.current = true; return; }
-    hoverOpen.current = false; setOpen((o) => !o);
+    // a click on an open menu just closes it (no pinning); hovering reopens it only after the pointer leaves ⋮ and comes back.
+    // A click on a closed one opens it: under the mouse it then closes when the pointer leaves, from the keyboard / touch it stays.
+    if (open) { hoverOpen.current = false; setOpen(false); return; }
+    hoverOpen.current = !!(btnRef.current && btnRef.current.matches(':hover')); setOpen(true);
   };
   useEffect(() => () => clearTimeout(hoverT.current), []);
   const btnRef = useRef(null);
