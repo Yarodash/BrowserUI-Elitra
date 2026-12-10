@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.17
+// @version      3.18
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1842,10 +1842,20 @@ ${defs}
           let st = document.getElementById('cb-elx-ui');
           if (!a) { if (st) st.remove(); clearInterval(mediaOp.keepT); return answer({ r: false }); }
           if (!st) { st = document.createElement('style'); st.id = 'cb-elx-ui'; (document.head || document.documentElement).appendChild(st); }
-          st.textContent = 'body *{visibility:hidden !important}video,[data-cb-keep],[data-cb-keep] *,[class*="capt" i],[class*="capt" i] *,[class*="subtit" i],[class*="subtit" i] *{visibility:visible !important}';
-          const keep = () => { for (const x of document.querySelectorAll('button,a,[role=button],div,span')) {
-            if (x.children.length > 3) continue;
-            if (/пропуст|skip|продолжить|реклам|continue/i.test(x.textContent || '') && (x.textContent || '').length < 60) (x.closest('button,a,[role=button]') || x).setAttribute('data-cb-keep', ''); } };
+          st.textContent = 'body *{visibility:hidden !important}video,[data-cb-keep],[data-cb-keep] *{visibility:visible !important}';
+          // kept: subtitle boxes (a class token like plyr__captions, subtitles_x1, pjs-subtitle — not a modifier like
+          // player--captions-active on the player's root) and skip / resume / ad prompts
+          const SUBS = /^(?:[\w-]*__)?(?:captions?|subtitles?|subs?)(?:[_-]?(?:text|line|cue|container|wrap|box|window)?)(?:_[\w]{2,8})?$/i;
+          const keep = () => {
+            for (const x of document.querySelectorAll('[class]')) {
+              const cl = typeof x.className === 'string' ? x.className : '';
+              if (cl && cl.split(/\s+/).some((t) => SUBS.test(t) && !/--/.test(t))) x.setAttribute('data-cb-keep', '');
+            }
+            for (const x of document.querySelectorAll('button,a,[role=button],div,span')) {
+              if (x.children.length > 3) continue;
+              if (/пропуст|skip|продолжить|реклам|continue/i.test(x.textContent || '') && (x.textContent || '').length < 60) (x.closest('button,a,[role=button]') || x).setAttribute('data-cb-keep', '');
+            }
+          };
           keep(); clearInterval(mediaOp.keepT); mediaOp.keepT = setInterval(keep, 1500);
           return answer({ r: true });
         }
