@@ -54,17 +54,11 @@ when the session was started with --dangerously-load-development-channels server
 message from the user and answer in plain text (the console shows the transcript, no reply tool needed). Lines
 '[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page.
 
-Infra: `route_prompt` sends a prompt to the best session (router), `infra_request(task)` asks the infra session (the main
-Elitra session) to do work for another folder, `infra_requests` / `infra_update` list / answer such requests, `cron_*` manage
-scheduled prompts (`cron_add` takes free text like «каждый будний день в 9:00 …»).
-Agent work for any folder is requested from the infra agent (`infra_request`); the infra agent may restart itself (`infra_restart`) and edit its
-base prompt (`infra_prompt_set`). `infra_agent_*`, `infra_prompt_*`, `infra_settings_*` manage it; `project_*` and `task_*` register
-projects and control a session's background tasks (same as the browser ⋮ menu and Explorer Panels).
+`project_*`, `task_*` and `pin_*` register projects, control a session's background tasks and the console's pinned links
+(same as the browser ⋮ menu and Explorer Panels, see docs/PARITY.md).
 Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
-http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and `-I tests/test_infra.py`
-in D:/BrowserUI-Elitra. You may fix Elitra there and commit a focused fix (`git add <files>`, never -A / amend / reset), then call
-`infra_request("review commit <sha>: <what/why>")`; the infra session reviews commits periodically. Work for other folders:
-`infra_request`. Never kill processes by name or take ports 8790/8766. Details: D:/BrowserUI-Elitra/docs/INFRA.md."""
+http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and
+`-I tests/test_one_channel.py` in D:/BrowserUI-Elitra. Never kill processes by name or take ports 8790/8766."""
 
 mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
@@ -358,160 +352,7 @@ async def api(method, path, body=None, timeout=90):
     return json.dumps(res, ensure_ascii=False, indent=1)
 
 
-def _identity():
-    sid, _pid, info = elitra.identity()
-    return sid, (info.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-
-
-@mcp.tool()
-async def route_prompt(prompt: str, tab: str = "") -> str:
-    """Router («Открыть Claude» from the browser menu): Sonnet picks where `prompt` goes: a live session, a folder
-    (claude --continue / a new session) or the infra session. `tab` (optional, tXXXX) is shared and added to the prompt.
-    Returns {ok, decision, delivered_to | spawned_pid}."""
-    return await api("POST", "/api/route", {"prompt": prompt, **({"tab": tab} if tab else {})})
-
-
-@mcp.tool()
-async def infra_request(task: str, priority: str = "normal") -> str:
-    """Ask the infra session (the main Elitra session, D:\\BrowserUI-Elitra) to do `task` for this session's folder, or
-    to review an Elitra fix («review commit <sha>: ...»). priority: normal | urgent. Origin and folder are filled in
-    from this session. The answer arrives later as «[infra #id] status: note» in this session."""
-    sid, cwd = await anyio.to_thread.run_sync(_identity)
-    return await api("POST", "/api/infra/request", {"from_origin": sid, "from_folder": cwd, "task": task, "priority": priority})
-
-
-@mcp.tool()
-async def infra_requests(status: str = "") -> str:
-    """List infra requests (new | accepted | in_progress | done | rejected); empty status = all."""
-    return await api("GET", "/api/infra/requests" + (f"?status={urllib.parse.quote(status)}" if status else ""))
-
-
-@mcp.tool()
-async def infra_update(id: str, status: str, note: str = "", agent: str = "") -> str:
-    """Infra session: set a request's status (accepted | in_progress | done | rejected) with a note and optionally the
-    agent id working on it. The requester gets «[infra #id] status: note»."""
-    return await api("POST", "/api/infra/update", {"id": id, "status": status, "note": note, **({"agent": agent} if agent else {})})
-
-
-@mcp.tool()
-async def cron_add(text: str) -> str:
-    """Create a scheduled job from free text (Haiku parses it once into a 5-field cron, local time), e.g.
-    «каждый будний день в 9:00 проверь почту и напиши в сессию job». Returns the stored job."""
-    return await api("POST", "/api/cron/add", {"text": text}, 120)
-
-
-@mcp.tool()
-async def cron_list() -> str:
-    """All cron jobs: id, cron, title, prompt, target, enabled, last_run, next_run, last_result."""
-    return await api("GET", "/api/cron")
-
-
-@mcp.tool()
-async def cron_update(id: str, enabled: bool | None = None, cron: str = "", prompt: str = "", target: str = "") -> str:
-    """Change a cron job: enabled, cron (5 fields), prompt, target (JSON like {"kind":"folder","folder":"D:\\x"})."""
-    body = {"id": id}
-    if enabled is not None:
-        body["enabled"] = enabled
-    if cron:
-        body["cron"] = cron
-    if prompt:
-        body["prompt"] = prompt
-    if target:
-        try:
-            body["target"] = json.loads(target)
-        except ValueError:
-            return json.dumps({"ok": False, "error": "target must be JSON"})
-    return await api("POST", "/api/cron/update", body)
-
-
-@mcp.tool()
-async def cron_remove(id: str) -> str:
-    """Delete a cron job."""
-    return await api("POST", "/api/cron/remove", {"id": id})
-
-
-@mcp.tool()
-async def cron_run(id: str) -> str:
-    """Run a cron job now (does not change its schedule)."""
-    return await api("POST", "/api/cron/run", {"id": id})
-
-
-# ---- infra agent (docs/INFRA.md §5), projects, background tasks: same functions as the ⋮ menu and Explorer Panels
-
-@mcp.tool()
-async def infra_agent_status() -> str:
-    """Infra agent (managed Claude process owned by the server): pid, alive, started, mode, model, permission_mode, last output."""
-    return await api("GET", "/api/infra/agent")
-
-
-@mcp.tool()
-async def infra_agent_send(text: str) -> str:
-    """Write a user turn to the infra agent's stdin."""
-    return await api("POST", "/api/infra/agent/send", {"text": text})
-
-
-@mcp.tool()
-async def infra_agents() -> str:
-    """Background agents of the infra agent: key, name, model, task, percent, note, updated_ago_s, request, status (running | stuck = live run silent > 5 min | done | stopped | interrupted = launched before the last infra agent restart and not finished | stale). Stream launches are glued to agents/<key>.json, one row per agent."""
-    return await api("GET", "/api/infra/agents")
-
-
-@mcp.tool()
-async def infra_agent_message(key: str, text: str) -> str:
-    """Relay a message to a background agent (key from infra_agents) through the infra agent."""
-    return await api("POST", "/api/infra/agents/message", {"key": key, "text": text})
-
-
-@mcp.tool()
-async def infra_agent_stop(key: str) -> str:
-    """Ask the infra agent to stop a background agent (key from infra_agents)."""
-    return await api("POST", "/api/infra/agents/stop", {"key": key})
-
-
-@mcp.tool()
-async def infra_restart(mode: str = "continue") -> str:
-    """Restart the infra agent: mode `continue` (keep history) or `fresh` (new session). The infra agent may call this on
-    itself: the server replies, waits ~2 s, then kills only that PID and starts it again."""
-    if mode not in ("continue", "fresh"):
-        return json.dumps({"ok": False, "error": "mode must be continue | fresh"})
-    return await api("POST", "/api/infra/agent/restart", {"mode": mode})
-
-
-@mcp.tool()
-async def infra_prompt_get() -> str:
-    """The infra agent's base prompt (infra/BASE_PROMPT.md)."""
-    return await api("GET", "/api/infra/prompt")
-
-
-@mcp.tool()
-async def infra_prompt_set(text: str) -> str:
-    """Replace the infra agent's base prompt (the old version goes to data/infra/prompt_history). Takes effect on restart."""
-    return await api("POST", "/api/infra/prompt", {"text": text})
-
-
-@mcp.tool()
-async def infra_settings_get() -> str:
-    """Infra agent settings: model, permission_mode, autostart, review_every_min."""
-    return await api("GET", "/api/infra/settings")
-
-
-@mcp.tool()
-async def infra_settings_set(model: str = "", permission_mode: str = "", autostart: bool | None = None,
-                             review_every_min: int | None = None) -> str:
-    """Change infra agent settings (only given fields). Model / permission mode apply on the next restart."""
-    body = {}
-    if model:
-        body["model"] = model
-    if permission_mode:
-        body["permission_mode"] = permission_mode
-    if autostart is not None:
-        body["autostart"] = autostart
-    if review_every_min is not None:
-        body["review_every_min"] = review_every_min
-    if not body:
-        return json.dumps({"ok": False, "error": "nothing to change"})
-    return await api("POST", "/api/infra/settings", body)
-
+# ---- projects, background tasks, pinned links: same functions as the ⋮ menu and Explorer Panels (docs/PARITY.md)
 
 @mcp.tool()
 async def project_list() -> str:
