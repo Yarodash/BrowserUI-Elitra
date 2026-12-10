@@ -44,7 +44,11 @@ Page scripts: `script_save` stores JavaScript for a site (match: github.com cove
 badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
 on every load); a script may declare its own (buttons, toggles, sliders, selects, text, statuses, free slots), like
 Explorer Panels (see script_save). The code is the body of `async function (panel)` run in the page; return a
-function that undoes it (the ■ button calls it).
+function that undoes it (the ■ button calls it). Page scripts run concurrently and independently (a slow or failing
+one never blocks another or your page ops). A re-saved script that is running in a tab is hot-swapped there at once.
+Scenes (a script that restyles the whole page, e.g. the kinogo halls): save with scene=true and follow
+D:/BrowserUI-Elitra/docs/SCENES.md (one scene per tab, pressing another scene switches seamlessly; `panel.scene`,
+`panel.keep(name, factory)` keeps expensive objects across hot swaps).
 `script_run` runs one in a shared tab. Prefer a page script to repeated eval_js: on GitHub and some other sites
 Tampermonkey runs only the first script added to a page, so a second eval_js there needs a reload.
 
@@ -255,7 +259,7 @@ async def script_get(id: str) -> str:
 
 @mcp.tool()
 async def script_save(name: str, match: str = "", code: str = "", file: str = "", auto: bool | None = None,
-                      id: str = "", widgets: list | None = None, css: str | None = None) -> str:
+                      id: str = "", widgets: list | None = None, css: str | None = None, scene: bool | None = None) -> str:
     """Save a page script for sites; their pages show its widgets on the badge (default: «▶ name» and «авто»).
     match: hosts, comma separated (github.com covers its subdomains; * = every site); kept as is when updating.
     code (or file: path to a .js file): the body of `async function (panel)` run in the page; it may return a
@@ -272,8 +276,13 @@ async def script_save(name: str, match: str = "", code: str = "", file: str = ""
     css: static CSS of the script (None: keep; "": remove). While the script is «авто» the userscript injects it
       before the first paint (document-start, from its stored copy), so the page never shows its default look
       between navigations; put the look there and keep only the logic in code. Removed when the script stops.
-    id: defaults to a slug of name; the same id replaces the script. Pages already open run new code after a reload
-    (widgets update at once)."""
+    scene: True for a scene (restyles the whole page: a hall around the player, a theme...). One scene per tab:
+      starting another replaces it seamlessly (the old look stays until the new one is drawn), no stop needed.
+      None keeps the current value. Read D:/BrowserUI-Elitra/docs/SCENES.md before writing one: `panel.scene.from`
+      (swapped in: skip the intro), `panel.scene.shared`, `panel.keep(name, factory)` (survives hot swaps),
+      return {dispose, update} or an undo function.
+    id: defaults to a slug of name; the same id replaces the script. Pages already open where it runs pick up the new
+    code at once (hot swap: stop + start, scenes keep their look and panel.keep objects); widgets update at once."""
     if file:
         try:
             code = pathlib.Path(file).read_text(encoding="utf-8-sig")
@@ -286,6 +295,8 @@ async def script_save(name: str, match: str = "", code: str = "", file: str = ""
         cmd["widgets"] = widgets if widgets else ""
     if css is not None:
         cmd["css"] = css
+    if scene is not None:
+        cmd["scene"] = scene
     return await run(cmd)
 
 
@@ -302,9 +313,13 @@ async def script_remove(id: str) -> str:
 
 
 @mcp.tool()
-async def script_run(id: str, action: str = "run", tab: str = "", timeout: float = 20) -> str:
-    """Run (action=run) or stop (action=stop) a page script in a shared tab, like its «▶» / «■» button."""
-    return await run({"op": "script", "script": id, "action": action, "tab": tab, "frame": "top", "timeout": timeout})
+async def script_run(id: str, action: str = "run", tab: str = "", timeout: float = 20, wait: float = 8) -> str:
+    """Run (action=run) or stop (action=stop) a page script in a shared tab, like its «▶» / «■» button.
+    wait: seconds to wait for the script's setup to finish (default 8); 0 returns as soon as it has started. The
+    answer's state is running | done | stopped | error, or starting when the setup is still going (it goes on in the
+    page; `scripts`/the badge show its state). Other scripts and page ops are never held up by it."""
+    return await run({"op": "script", "script": id, "action": action, "tab": tab, "frame": "top", "timeout": timeout,
+                      "wait": wait})
 
 
 @mcp.tool()

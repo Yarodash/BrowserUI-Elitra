@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.20
+// @version      3.21
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1340,9 +1340,13 @@
         await syncScripts();
         if (!myScripts().some((s) => s.id === cmd.script)) throw new Error(`no script ${cmd.script} for ${location.hostname}`);
         actionGlow(null, 'скрипт');
-        const m = await scriptAction(cmd.script, cmd.action === 'stop' ? 'stop' : 'run');
+        // wait: seconds to wait for the script's setup (default 8; 0: answer once it has started); a longer setup goes
+        // on in the page and the answer is {state: 'starting'}: the next ops are not held up by it
+        const wait = cmd.wait === undefined || cmd.wait === null ? 8 : Math.max(0, Math.min(60, Number(cmd.wait) || 0));
+        const t0 = Date.now();
+        const m = await scriptAction(cmd.script, cmd.action === 'stop' ? 'stop' : 'run', { wait: wait * 1000, early: !wait });
         if (m.state === 'error') throw new Error(m.error);
-        return { script: cmd.script, state: m.state };
+        return { script: cmd.script, state: m.state, ms: Date.now() - t0 };
       }
       case 'css': {  // add CSS to the page; persist: keep it for this host on every load ('' clears it)
         const all = GM_getValue('cbCss', {}) || {};
@@ -1414,7 +1418,11 @@
   // page's scripts go into ONE injected runner (on the first «▶» or auto-run); the buttons then talk to it through
   // CustomEvents (strings cross between the page and the userscript). A script saved after that runs after a reload.
   let injections = 0;  // scripts added to this page with GM_addElement (eval or the runner)
-  const PS = { injected: '', codes: null, autoDone: null, onUpdated: null, reconciling: null, stale: false, ready: false, pending: [], waiters: {}, state: {}, live: {} };
+  const PS = { injected: '', codes: null, autoDone: null, onUpdated: null, reconciling: null, stale: false, ready: false, pending: [], waiters: {}, state: {}, live: {}, err: {} };
+  // a script is a scene (docs/SCENES.md): `scene: true` in its index entry, or `// @scene` on its first line (works
+  // with a bridge that does not know the flag yet). One scene per tab: starting one replaces the other seamlessly.
+  const isScene = (s) => !!s && (s.scene === true || /^\s*\/\/\s*@scene\b/.test(String(s.code || '').slice(0, 300)));
+  const isActive = (id) => PS.state[id] === 'running' || PS.state[id] === 'starting';
   let syncing = null;
   function syncScripts() {  // fetch the scripts from the bridge into GM storage; resolves to true if it answered
     if (!syncing) {
@@ -1426,7 +1434,7 @@
         }
         syncing = null;
         render();
-        if (d) PS.reconciling = reconcile();  // in the background: the badge is already up to date
+        if (d) queueReconcile();  // in the background: the badge is already up to date
         return !!d;
       })();
     }
@@ -1435,14 +1443,15 @@
   // After a sync: the page keeps running; what changed on the server is applied in place, never by a reload.
   //  - css: the early style follows (render -> syncEarlyCss);
   //  - code of a script that is running: the runner takes the new definitions (a second injection, see runnerSource),
-  //    then that script is stopped and started again; a page that ignores a second injection (GitHub) gets a note;
+  //    then that script is hot-swapped (each on its own, none waits for another; a scene keeps its look and its
+  //    panel.keep objects, see scene-host); a page that ignores a second injection (GitHub) gets a note;
   //  - an «авто» script that has not run on this page yet (it became «авто», or is new) starts.
   async function reconcile() {
     const list = myScripts();
     const key = runnerKey(list);
     if (PS.injected && PS.injected !== key) {
       const was = PS.codes || {};
-      const changed = list.filter((s) => was[s.id] !== undefined && was[s.id] !== s.code && PS.state[s.id] === 'running');
+      const changed = list.filter((s) => was[s.id] !== undefined && was[s.id] !== s.code && isActive(s.id));
       PS.injected = key;
       PS.codes = Object.fromEntries(list.map((s) => [s.id, s.code]));
       const ok = await new Promise((resolve) => {
@@ -1453,10 +1462,13 @@
       });
       PS.stale = !ok;  // this page ignored the second injection: the new code needs a reload
       if (!ok) { if (changed.length) flash('код скрипта обновлён: перезагрузи страницу, чтобы он вступил в силу'); }
-      else for (const s of changed) { await scriptAction(s.id, 'stop'); await scriptAction(s.id, 'run'); }
+      else for (const s of changed) {
+        scriptAction(s.id, 'hot').then((m) => { if (m.state === 'error') flash(`«${s.name}» (новый код): ` + clip(m.error, 100)); });
+      }
     }
     for (const s of list) if (s.auto && PS.autoDone && !PS.autoDone.has(s.id)) autoRun(s);
   }
+  const queueReconcile = () => (PS.reconciling = (PS.reconciling || Promise.resolve()).then(reconcile, reconcile));
   function autoRun(s) {  // «авто»: the script runs on this page (once per load; a restart after a code change is above)
     PS.autoDone.add(s.id);
     scriptAction(s.id, 'run').then((m) => { if (m.state === 'error' && !/^скрипт:/.test(S.note)) flash(`«${s.name}»: ` + clip(m.error, 100)); });
@@ -1472,8 +1484,248 @@
   //   panel.fetch(url, {method, body}) GET / POST http://127.0.0.1:<port>/... past the page's CSP (GM_xmlhttpRequest);
   //                                    resolves to {status, text, json()}; not the bridge's own port. Each request
   //                                    carries X-Claude-Page-Script: <script id> (a plain web page cannot send it)
-  // The script returns a function that undoes it (or {stop}); a script that registered handlers or slots also
-  // counts as running.
+  //   panel.scene / panel.keep(name, factory, version)   scenes and hot-swap state, see «scene-host» below and docs/SCENES.md
+  // The script returns a function that undoes it (or {stop}, or {dispose(info), update(dt, t)}); a script that
+  // registered handlers or slots also counts as running. Scripts run concurrently: states starting -> running | done | error.
+  // scene-host:begin ------------------------------------------------------------------------------------------------
+  // Scenes of page scripts (docs/SCENES.md): one scene per tab, swapped seamlessly, hot-updated in place.
+  // The same idea as a 3D scene host (setup -> {update, dispose}, the old frame stays until the new one is drawn,
+  // expensive objects survive swaps in a cache): a long-lived host in the page owns the scene slot, the shared state,
+  // the kept objects (panel.keep), a shared overlay root / canvases and one rAF loop.
+  // A swap A -> B: A's dispose runs while a MutationObserver notes what it removes from the page; A's own fixed layers
+  // (stage, glass, gates...) are put back, frozen (their animated look written into inline styles, their canvases keep
+  // their pixels), in a «ghost» layer just under the scenes, so the page under A never shows; B is set up (told
+  // panel.scene.from = A, so it can skip its intro), draws its first frame, fades in over the ghost; then the ghost
+  // goes and the callbacks A deferred (panel.scene.defer: e.g. freeing a WebGL context) run. A hot update (the same
+  // scene re-saved) is the same swap from a scene to its new code; its panel.keep objects are reused.
+  // This function runs in the PAGE: the runner gets its source (toString), so it must not use the userscript's names.
+  function cbSceneHost(say) {
+    const now = () => performance.now();
+    const ms = (x) => Math.round(x * 10) / 10;
+    const frame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 500); });
+    const sleep = (t) => new Promise((r) => setTimeout(r, t));
+    const H = {
+      slot: null,           // the active scene: {id, stop(info), via: 'run' | 'enter'}
+      resume: null,         // id of an enter() scene that is being hot-updated: its next enter() is a swap from itself
+      shared: {},           // panel.scene.shared: one object for all scenes of the tab (e.g. shared.screen)
+      keeps: {},            // script id -> Map(name -> {version, value, hits})
+      swaps: [],            // timings of the last 30 swaps (newest last); H.lastSwap = the newest
+      lastSwap: null,
+      ghosts: new Set(),    // ghost layers on screen
+      loops: new Map(),     // script id -> update(dt, t): one rAF loop for all of them
+      canvases: new Map(),  // host.canvas(name): kept canvases (a WebGL context survives swaps with its canvas)
+      root: null,
+      crossfadeMs: 450,     // the new scene fades in over the ghost this long, then the ghost fades out
+      fadeMs: 250,
+    };
+    let collecting = null;  // panel.scene.defer() callbacks of the dispose that is running
+    const runAll = (fns) => { for (const fn of fns) { try { fn(); } catch (e) { console.warn('[scene] deferred cleanup failed', e); } } };
+    // the animated look of every element now (WAAPI keyframe properties), to freeze the ghost of a scene after its
+    // dispose cancelled its animations
+    function snapshotAnims() {
+      const snap = new Map();
+      let list = [];
+      try { list = document.getAnimations(); } catch (e) { return snap; }
+      const cs = new Map();
+      for (const a of list) {
+        const t = a.effect && a.effect.target;
+        if (!t || t.nodeType !== 1 || a.playState === 'idle' || typeof a.effect.getKeyframes !== 'function') continue;
+        if (!t.isConnected || t.closest('[data-cb-ghost]')) continue;
+        let props = null;
+        try { props = a.effect.getKeyframes().flatMap((k) => Object.keys(k)); } catch (e) { continue; }
+        let style = cs.get(t);
+        if (!style) { style = getComputedStyle(t); cs.set(t, style); }
+        const o = snap.get(t) || {};
+        for (const p of props) {
+          if (p === 'offset' || p === 'computedOffset' || p === 'easing' || p === 'composite') continue;
+          const k = p === 'cssFloat' ? 'float' : p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+          if (!(k in o)) o[k] = style.getPropertyValue(k);
+        }
+        snap.set(t, o);
+      }
+      return snap;
+    }
+    // what a dispose removed from the page: the fixed layers among it become the ghost (never media, styles or
+    // scripts: putting those back would replay or re-apply them)
+    function makeGhost(recs, snap, id) {
+      const roots = [];
+      for (const r of recs) {
+        for (const n of r.removedNodes) {
+          if (n.nodeType !== 1 || n.isConnected || roots.includes(n) || !r.target.isConnected) continue;
+          if (/^(STYLE|SCRIPT|LINK|META|IFRAME|VIDEO|AUDIO|SLOT|OBJECT|EMBED)$/.test(n.tagName)) continue;
+          if (!n.style || n.style.position !== 'fixed' || n.querySelector('iframe,video,audio,object,embed')) continue;
+          roots.push(n);
+        }
+      }
+      if (!roots.length) return null;
+      for (const [el, props] of snap) {
+        if (!roots.some((r) => r === el || r.contains(el))) continue;
+        for (const [k, v] of Object.entries(props)) if (v !== '') el.style.setProperty(k, v, 'important');
+      }
+      const g = document.createElement('div');
+      g.setAttribute('data-cb-ghost', id);
+      g.inert = true;
+      g.style.cssText = 'position:fixed;inset:0;z-index:2147482998;pointer-events:none;';
+      for (const n of roots) g.appendChild(n);
+      document.documentElement.appendChild(g);
+      H.ghosts.add(g);
+      return g;
+    }
+    // dispose a scene, keep its look as a ghost; resolves to {ghost, defers, snapMs, disposeMs}
+    async function retire(stop, info, id) {
+      const t0 = now();
+      const snap = snapshotAnims();
+      const t1 = now();
+      const recs = [];  // the callback runs at every await of the dispose: keep its records too
+      const mo = new MutationObserver((list) => { recs.push(...list); });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+      const defers = collecting = [];
+      try { await stop(info); } catch (e) { console.warn('[scene] dispose of ' + id + ' failed', e); }
+      if (collecting === defers) collecting = null;
+      recs.push(...mo.takeRecords());
+      mo.disconnect();
+      const t2 = now();
+      let ghost = null;
+      try { ghost = makeGhost(recs, snap, id); } catch (e) { console.warn('[scene] ghost failed', e); }
+      return { ghost, defers, snapMs: t1 - t0, disposeMs: t2 - t1, ghostMs: now() - t2, ghostEls: ghost ? ghost.children.length : 0 };
+    }
+    // the new scene is set up (ready resolved): wait for its first frame, let it fade in over the ghost, drop the ghost
+    async function settle(sw, ready) {
+      try { await ready; } catch (e) { /* the error is reported by the runner */ }
+      sw.setupMs = now() - sw.t0 - sw.disposeMs - sw.snapMs - sw.ghostMs;
+      await frame(); await frame();
+      sw.firstFrameMs = now() - sw.t0;
+      if (sw.ghost) {
+        await sleep(H.crossfadeMs);
+        try { await sw.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: H.fadeMs, fill: 'forwards' }).finished; } catch (e) { /* removed meanwhile */ }
+        sw.ghost.remove();
+        H.ghosts.delete(sw.ghost);
+      }
+      runAll(sw.defers || []);
+      sw.doneMs = now() - sw.t0;
+      const rec = { from: sw.from, to: sw.to, hot: sw.hot };
+      for (const k of ['snapMs', 'disposeMs', 'ghostMs', 'setupMs', 'firstFrameMs', 'doneMs']) rec[k] = ms(sw[k] || 0);
+      rec.ghostEls = sw.ghostEls || 0;
+      H.lastSwap = rec;
+      H.swaps.push(rec);
+      if (H.swaps.length > 30) H.swaps.shift();
+      console.log(`[scene] ${rec.hot ? 'hot ' + rec.to : rec.from + ' → ' + rec.to}: dispose=${rec.disposeMs}ms (snapshot ${rec.snapMs}) setup=${rec.setupMs}ms first frame at ${rec.firstFrameMs}ms, ghost ${rec.ghostEls} layers gone at ${rec.doneMs}ms`);
+    }
+    // take the scene slot for `id` (stop: how to dispose it when another scene comes); the scene that held it is
+    // retired. Resolves to the swap record (null when the slot was free).
+    async function claim(id, stop, via, hot) {
+      const prev = H.slot;
+      H.slot = { id, stop, via };
+      if (!prev || (prev.id === id && !hot)) return null;
+      const sw = { from: prev.id, to: id, hot: !!hot, t0: now() };
+      Object.assign(sw, await retire(prev.stop, { swap: id, hot: !!hot }, prev.id));
+      return sw;
+    }
+    function release(id) { if (H.slot && H.slot.id === id) H.slot = null; }
+    // a hot update of the script that holds the slot: retire it (ghost) and free the slot; an enter() scene gets
+    // H.resume, so its new code enters again as a swap from itself (and must not wait for a click)
+    async function retireOwner(id, stop) {
+      const was = H.slot;
+      if (!was || was.id !== id) return null;
+      const sw = { from: id, to: id, hot: true, t0: now() };
+      H.slot = null;
+      if (was.via === 'enter') { H.resume = id; setTimeout(() => { if (H.resume === id) H.resume = null; }, 5000); }
+      Object.assign(sw, await retire(stop, { swap: id, hot: true }, id));
+      return sw;
+    }
+    // one rAF loop for every update(dt, t) a script returned
+    let looping = false, last = 0;
+    const broken = new Set();
+    function loop(t) {
+      if (!H.loops.size) { looping = false; return; }
+      const dt = Math.min(0.1, last ? (t - last) / 1000 : 0);
+      last = t;
+      for (const [id, fn] of H.loops) {
+        try { fn(dt, t / 1000); } catch (e) {
+          H.loops.delete(id);
+          if (!broken.has(id)) { broken.add(id); say({ id, flash: 'update(): ' + String((e && e.message) || e) }); }
+          console.error('[scene] update of ' + id + ' failed', e);
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+    function addLoop(id, fn) { broken.delete(id); H.loops.set(id, fn); if (!looping) { looping = true; last = 0; requestAnimationFrame(loop); } }
+    function dropKeeps(id) {
+      const m = H.keeps[id];
+      if (!m) return;
+      delete H.keeps[id];
+      for (const e of m.values()) disposeValue(e.value);
+    }
+    function disposeValue(v) { try { if (v && typeof v.dispose === 'function') v.dispose(); } catch (e) { console.warn('[scene] keep dispose failed', e); } }
+    function root() {
+      if (!H.root || !H.root.isConnected) {
+        H.root = H.root || document.createElement('div');
+        H.root.setAttribute('data-cb-scene-root', '');
+        H.root.style.cssText = 'position:fixed;inset:0;z-index:2147482999;pointer-events:none;';
+        document.documentElement.appendChild(H.root);
+      }
+      return H.root;
+    }
+    // panel.scene and panel.keep of one run of a script; info: {from, hot} of this run
+    function api(id, info, L) {
+      const scene = {
+        get id() { return id; },
+        from: info.from || null,              // the scene this one replaces (its own id on a hot update), else null
+        hot: !!info.hot,                      // a hot update: the same scene with new code
+        get quick() { return !!this.from; },  // swapped in: build straight into the final look, no intro
+        get resume() { return H.resume === id; },  // held the slot before a hot update: enter() again
+        shared: H.shared,
+        get active() { return H.slot ? H.slot.id : null; },
+        get lastSwap() { return H.lastSwap; },
+        // for a script whose scene is only a part of it (an idle button, then the hall): claim the tab's scene slot.
+        // stop(info) is how the host takes the scene down when another scene comes. Resolves to {from, quick, hot}.
+        async enter(stop) {
+          if (typeof stop !== 'function') throw new Error('panel.scene.enter(stop): stop is a function');
+          if (H.resume === id) { H.resume = null; H.slot = { id, stop, via: 'enter' }; return { from: id, quick: true, hot: true }; }
+          const sw = await claim(id, stop, 'enter', false);
+          if (sw) settle(sw, Promise.resolve());
+          return { from: sw ? sw.from : null, quick: !!sw, hot: false };
+        },
+        leave() { release(id); },
+        // run fn once the next scene is on screen (right away when nothing replaces this one): free GPU memory,
+        // contexts etc. that the frozen look still shows
+        defer(fn) { if (collecting) collecting.push(fn); else runAll([fn]); },
+        host: {
+          root,                                // shared overlay root (fixed, under the player's z-index), kept
+          layer(css) {                         // a fixed full-page layer of this run in the root: removed (ghosted) on stop
+            const d = document.createElement('div');
+            d.style.cssText = 'position:fixed;inset:0;pointer-events:none;' + (css || '');
+            root().appendChild(d);
+            L.layers.push(d);
+            return d;
+          },
+          canvas(name, attrs) {                // a kept canvas: the same element (and WebGL context) for every run
+            const key = id + ':' + (name || 'main');
+            let c = H.canvases.get(key);
+            if (!c) { c = document.createElement('canvas'); H.canvases.set(key, c); }
+            if (attrs) for (const [k, v] of Object.entries(attrs)) { if (k === 'style') c.style.cssText = v; else c[k] = v; }
+            return c;
+          },
+        },
+      };
+      // panel.keep(name, factory, version): factory() once; later runs (hot updates, swaps back) get the same value
+      // while `version` (default: the factory's source) stays the same; a changed one is rebuilt, the old value's
+      // dispose() runs after the swap. Dropped (dispose) when the script is stopped for good.
+      const keep = (name, factory, version) => {
+        const m = H.keeps[id] || (H.keeps[id] = new Map());
+        const v = version === undefined ? String(factory) : String(version);
+        const e = m.get(name);
+        if (e && e.version === v) { e.hits++; return e.value; }
+        if (e) scene.defer(() => disposeValue(e.value));
+        const value = factory();
+        m.set(name, { version: v, value, hits: 0 });
+        return value;
+      };
+      return { scene, keep };
+    }
+    return { H, claim, release, retireOwner, settle, addLoop, dropLoop: (id) => H.loops.delete(id), dropKeeps, api };
+  }
+  // scene-host:end --------------------------------------------------------------------------------------------------
   function runnerSource(list) {
     const defs = list.map((s) => `${JSON.stringify(s.id)}: async function (panel) {\n${s.code}\n}`).join(',\n');
     return `(() => {
@@ -1482,16 +1734,23 @@ ${defs}
   };
   const say = (o) => document.dispatchEvent(new CustomEvent('cb-script-state', { detail: JSON.stringify(o) }));
   // a runner is already in this page: a newer copy of the code replaces the old definitions (the userscript then
-  // stops and starts the scripts that changed); handlers and listeners of the first runner stay
+  // hot-swaps the scripts that changed); handlers and listeners of the first runner stay
   if (window.__cbRunner) { window.__cbRunner.update(fresh); say({ state: 'updated', ids: Object.keys(fresh) }); return; }
   const defs = fresh;
   window.__cbRunner = { update: (d) => { for (const k of Object.keys(defs)) delete defs[k]; Object.assign(defs, d); } };
-  const live = {};
+  const SH = (${cbSceneHost.toString()})(say);
+  window.__cbScenes = SH.H;  // debugging: __cbScenes.lastSwap, .swaps, .slot, .keeps
+  // Every script runs on its own: a run / stop / hot update of one never waits for another. gen[id] counts the
+  // runs and stops of a script; a setup that finishes after its script was stopped or restarted is undone at once.
+  const live = {}, gen = {};
   const errText = (err) => String((err && err.message) || err);
-  const makePanel = (id, values) => {
-    const L = { handlers: {}, values: Object.assign({}, values), slots: [], stop: null };
+  const makePanel = (id, values, info) => {
+    const L = { handlers: {}, values: Object.assign({}, values), slots: [], layers: [], stop: null };
+    const S = SH.api(id, info, L);
     const panel = {
       id,
+      scene: S.scene,
+      keep: S.keep,
       get values() { return Object.assign({}, L.values); },
       get: (n) => L.values[n],
       set: (n, v) => { L.values[n] = v; say({ id, set: { [n]: v } }); },
@@ -1535,11 +1794,64 @@ ${defs}
     };
     return [panel, L];
   };
-  const end = async (id) => {
+  // what a script returned -> how to stop it: a function, {stop}, or {dispose} (scenes; info = {swap, hot})
+  const stopOf = (r) => (typeof r === 'function' ? r : r && typeof r.dispose === 'function' ? (info) => r.dispose(info)
+    : r && typeof r.stop === 'function' ? (info) => r.stop(info) : null);
+  // stop one run of a script; info: {swap: next scene id, hot} when it is replaced (else a plain stop)
+  const end = async (id, info) => {
     const L = live[id];
     if (!L) return;
     delete live[id];
-    try { if (L.stop) await L.stop(); } finally { L.slots.forEach((s) => s.remove()); }
+    SH.dropLoop(id);
+    if (!info || !info.swap) SH.release(id);
+    try { if (L.stop) await L.stop(info || { swap: null, hot: false }); } finally {
+      L.slots.forEach((s) => s.remove());
+      L.layers.forEach((s) => s.remove());
+    }
+  };
+  // start a script (mode run) or restart it with new code (mode hot); m.scene: the script is a scene (one per tab)
+  const start = async (id, m, mode) => {
+    const g = gen[id] = (gen[id] || 0) + 1;
+    let sw = null;
+    const t0 = performance.now();
+    if (mode === 'hot') sw = await SH.retireOwner(id, (info) => end(id, info));  // it holds the scene slot: keep its look
+    if (live[id]) await end(id, mode === 'hot' ? { swap: id, hot: true } : null);
+    if (gen[id] !== g) return;
+    if (!defs[id]) return say({ id, state: 'error', error: 'this script is not on this page yet: reload it' });
+    const [panel, L] = makePanel(id, m.values || {}, { from: sw ? sw.from : null, hot: mode === 'hot' });
+    live[id] = L;
+    if (m.scene) {
+      // the scene before it is retired; later, when another scene comes, this one is stopped the same way
+      const claimed = await SH.claim(id, async (info) => { await end(id, info); say({ id, state: 'stopped' }); }, 'run', false);
+      sw = sw || claimed;
+      panel.scene.from = sw ? sw.from : null;
+      if (gen[id] !== g || live[id] !== L) { if (sw) SH.settle(sw, null); return; }
+    }
+    say({ id, state: 'starting' });
+    let ready;
+    const setup = (async () => defs[id](panel))();
+    if (sw) { ready = setup; SH.settle(sw, ready); }
+    try {
+      const r = await setup;
+      if (gen[id] !== g || live[id] !== L) {  // stopped or restarted while it was starting: undo what it did
+        const f = stopOf(r);
+        if (f) try { await f({ swap: null, hot: false }); } catch (_) { /* nothing to report */ }
+        L.slots.forEach((s) => s.remove()); L.layers.forEach((s) => s.remove());
+        return;
+      }
+      L.stop = stopOf(r);
+      if (r && typeof r.update === 'function') SH.addLoop(id, (dt, t) => r.update(dt, t));
+      if (L.stop || L.slots.length || L.layers.length || Object.keys(L.handlers).length) {
+        return say({ id, state: 'running', ms: Math.round(performance.now() - t0) });
+      }
+      delete live[id];
+      SH.release(id);
+      say({ id, state: 'done' });
+    } catch (err) {
+      if (live[id] === L) { try { await end(id); } catch (_) { /* already reported */ } }
+      SH.release(id);
+      say({ id, state: 'error', error: errText(err) });
+    }
   };
   document.addEventListener('cb-script-run', async (e) => {
     let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
@@ -1553,21 +1865,14 @@ ${defs}
       }
       return;
     }
-    try {
-      await end(id);
-      if (m.action === 'stop') return say({ id, state: 'stopped' });
-      if (!defs[id]) return say({ id, state: 'error', error: 'this script is not on this page yet: reload it' });
-      const [panel, L] = makePanel(id, m.values || {});
-      live[id] = L;
-      const r = await defs[id](panel);
-      L.stop = typeof r === 'function' ? r : (r && typeof r.stop === 'function' ? () => r.stop() : null);
-      if (L.stop || L.slots.length || Object.keys(L.handlers).length) return say({ id, state: 'running' });
-      delete live[id];
-      say({ id, state: 'done' });
-    } catch (err) {
-      try { await end(id); } catch (_) { /* already reported */ }
-      say({ id, state: 'error', error: errText(err) });
+    if (m.action === 'stop') {
+      gen[id] = (gen[id] || 0) + 1;
+      try { await end(id); } catch (err) { say({ id, flash: 'stop: ' + errText(err) }); }
+      SH.dropKeeps(id);
+      return say({ id, state: 'stopped' });
     }
+    try { await start(id, m, m.action === 'hot' && live[id] ? 'hot' : 'run'); }
+    catch (err) { say({ id, state: 'error', error: errText(err) }); }
   });
   say({ state: 'ready', ids: Object.keys(defs) });
 })();`;
@@ -1591,7 +1896,7 @@ ${defs}
   function setSetting(s, name, value, quiet) {  // a widget changed a setting: keep it, tell the running script
     saveValue(s, name, value);
     if (PS.live[s.id]) delete PS.live[s.id][name];
-    if (PS.state[s.id] === 'running') sendRun({ id: s.id, action: 'value', name, value });
+    if (isActive(s.id)) sendRun({ id: s.id, action: 'value', name, value });
     if (!quiet) render();
   }
   async function setAuto(s, on) {
@@ -1601,9 +1906,9 @@ ${defs}
     return true;
   }
   // the mode of a script: off (stopped, no auto-run), on (running on this page only), auto (runs on every load)
-  const modeOf = (s) => (s.auto ? 'auto' : PS.state[s.id] === 'running' ? 'on' : 'off');
+  const modeOf = (s) => (s.auto ? 'auto' : isActive(s.id) ? 'on' : 'off');
   async function setMode(s, mode) {
-    const running = PS.state[s.id] === 'running';
+    const running = isActive(s.id);
     if (mode !== 'auto' && s.auto && !(await setAuto(s, false))) return;
     if (mode === 'auto' && !s.auto && !(await setAuto(s, true))) return;
     const want = mode === 'off' ? 'stop' : 'run';
@@ -1615,7 +1920,7 @@ ${defs}
     render();
   }
   async function doAction(s, what) {
-    const running = PS.state[s.id] === 'running';
+    const running = isActive(s.id);
     if (what === 'toggle') what = running ? 'stop' : 'run';
     if (what === 'stop' && s.auto) return setMode(s, 'off');  // a stop that auto-run would undo on the next load
     if (what === 'run' || what === 'stop') {
@@ -1643,17 +1948,27 @@ ${defs}
     injections++;
     try { GM_addElement('script', { textContent: runnerSource(list) }); } catch (e) { flash('скрипт не вставился: ' + clip(e.message || e, 80)); }
   }
-  // run / stop one script; resolves to {id, state: running|done|stopped|error, error}
-  function scriptAction(id, action) {
+  // run / stop / hot-swap one script; resolves to {id, state: running|done|stopped|error|starting, error}.
+  // opts.wait: ms to wait for the setup (default 8000; after it: {state: 'starting'} if the page answered, it goes on);
+  // opts.early: resolve as soon as the setup has started. Scripts never wait for each other.
+  const FINAL = ['running', 'done', 'stopped', 'error'];
+  function scriptAction(id, action, opts) {
+    const wait = opts && opts.wait !== undefined ? opts.wait : 8000;
+    const early = !!(opts && opts.early);
     return new Promise((resolve) => {
+      const w = (m) => {
+        if (!FINAL.includes(m.state) && !(early && m.state === 'starting')) return false;
+        clearTimeout(timer); resolve(m); return true;
+      };
       const timer = setTimeout(() => {
-        delete PS.waiters[id];
-        resolve({ id, state: 'error', error: PS.ready ? 'the script did not answer in 8 s'
+        PS.waiters[id] = (PS.waiters[id] || []).filter((x) => x !== w);
+        if (PS.state[id] === 'starting') return resolve({ id, state: 'starting' });
+        resolve({ id, state: 'error', error: PS.ready ? `the script did not answer in ${Math.round(wait / 1000)} s`
           : 'Tampermonkey did not run the page script: something was already added to this page (eval?); reload it' });
-      }, 8000);
-      PS.waiters[id] = (m) => { clearTimeout(timer); resolve(m); };
+      }, Math.max(wait, early ? 3000 : 0));
+      (PS.waiters[id] = PS.waiters[id] || []).push(w);
       const s = myScripts().find((x) => x.id === id);
-      const a = { id, action, values: s ? scriptValues(s) : {} };
+      const a = { id, action, values: s ? scriptValues(s) : {}, scene: isScene(s) };
       if (PS.ready) sendRun(a); else { PS.pending.push(a); ensureRunner(); }
     });
   }
@@ -1671,9 +1986,9 @@ ${defs}
         return render();
       }
       PS.state[m.id] = m.state;
-      if (m.state !== 'running') delete PS.live[m.id];
-      const w = PS.waiters[m.id];
-      if (w) { delete PS.waiters[m.id]; w(m); }
+      if (m.state === 'error') PS.err[m.id] = String(m.error || ''); else if (m.state !== 'starting') delete PS.err[m.id];
+      if (m.state !== 'running' && m.state !== 'starting') delete PS.live[m.id];
+      if (PS.waiters[m.id]) PS.waiters[m.id] = PS.waiters[m.id].filter((w) => !w(m));
       if (m.state === 'error') flash('скрипт: ' + clip(m.error, 100));
       render();
     });
@@ -1683,7 +1998,7 @@ ${defs}
     document.addEventListener('cb-script-fetch', (e) => {
       let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
       const reply = (o) => document.dispatchEvent(new CustomEvent('cb-script-fetch-result', { detail: JSON.stringify(Object.assign({ rid: m.rid }, o)) }));
-      if (!(PS.state[m.id] === 'running' || PS.waiters[m.id]) || !myScripts().some((s) => s.id === m.id)) {
+      if (!isActive(m.id) || !myScripts().some((s) => s.id === m.id)) {
         return reply({ error: 'panel.fetch: the script is not running on this page' });
       }
       let u; try { u = new URL(m.url); } catch (_) { return reply({ error: 'panel.fetch: bad url' }); }
@@ -1709,7 +2024,7 @@ ${defs}
     document.addEventListener('cb-script-frame', (e) => {
       let m; try { m = JSON.parse(e.detail); } catch (_) { return; }
       const reply = (o) => document.dispatchEvent(new CustomEvent('cb-script-frame-result', { detail: JSON.stringify(Object.assign({ rid: m.rid }, o)) }));
-      if (!(PS.state[m.id] === 'running' || PS.waiters[m.id]) || !myScripts().some((s) => s.id === m.id)) {
+      if (!isActive(m.id) || !myScripts().some((s) => s.id === m.id)) {
         return reply({ error: 'panel.frame: the script is not running on this page' });
       }
       let f = null; try { f = document.querySelector(m.sel); } catch (_) { /* bad selector */ }
@@ -1726,7 +2041,18 @@ ${defs}
       delete frameReplies[d.rid];
       w.reply(d.error ? { error: String(d.error) } : { r: d.r });
     });
-    try { GM_addValueChangeListener(SCRIPTS_KEY, () => render()); } catch (e) { /* older Tampermonkey: next load */ }
+    // another tab synced the scripts (remote): this one hot-swaps what changed too
+    try { GM_addValueChangeListener(SCRIPTS_KEY, (k, o, n, remote) => { render(); if (remote && PS.injected) queueReconcile(); }); } catch (e) { /* older Tampermonkey: next load */ }
+    // hot update in a tab that is not shared (a shared one learns the revision from /next): while a page script runs
+    // here and the tab is visible, /ping's srev is checked every 2 s (one short request; a bridge without srev in
+    // /ping: nothing happens)
+    setInterval(async () => {
+      if (S.shared || document.visibilityState !== 'visible') return;
+      if (!Object.keys(PS.state).some((id) => id !== ELITRA_ID && isActive(id))) return;
+      const r = await api('GET', '/ping', null, 3000);
+      const d = r && r.status === 200 ? json(r) : null;
+      if (d && d.srev && d.srev !== scriptCache().rev) syncScripts();
+    }, 2000);
   }
 
   async function execute(cmd) {
@@ -2193,11 +2519,24 @@ ${defs}
     if (e && w.tooltip) e.title = fill(w.tooltip, vals);
     return e;
   }
+  // a script's own state next to its widgets: a spinner while its setup runs, a red dot (the error as tooltip) after a failure
+  function stateMark(s) {
+    const st = PS.state[s.id];
+    if (st !== 'starting' && st !== 'error') return null;
+    const e = el('span', 'display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;box-sizing:border-box;' + (st === 'starting'
+      ? 'border:2px solid currentColor;border-right-color:transparent;' : 'background:#cf222e;box-shadow:0 0 0 1px rgba(255,255,255,.6);'));
+    e.setAttribute('data-cb-state', st);
+    e.title = st === 'starting' ? `«${s.name}» запускается…` : `«${s.name}»: ошибка — ${PS.err[s.id] || ''}`;
+    if (st === 'starting') try { e.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 800, iterations: Infinity }); } catch (err) { /* static */ }
+    return e;
+  }
   function scriptGroup(s, css) {  // the widgets of one page script, left to right (see widgetsOf)
-    const running = PS.state[s.id] === 'running';
+    const running = isActive(s.id);
     const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
     const g = el('span', 'display:inline-flex;align-items:center;gap:4px;');
     g.title = s.name;
+    const mark = stateMark(s);
+    if (mark) g.appendChild(mark);
     for (const w of widgetsOf(s)) {
       if (!shownNow(w, running)) continue;
       const e = widgetEl(s, w, vals, running, css);
@@ -2282,12 +2621,14 @@ ${defs}
     return b;
   }
   function dockGroup(s) {  // one page script in the dock: «name» + segmented mode, or its widgets as buttons / switches
-    const running = PS.state[s.id] === 'running';
+    const running = isActive(s.id);
     const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
     const g = dEl('div', 'cbd-script');
     g.title = s.name;
     let row = null;
     const put = (e) => { if (!row) { row = dEl('div', 'cbd-row'); g.appendChild(row); } row.appendChild(e); };
+    const mark = stateMark(s);
+    if (mark) put(mark);
     for (const w of widgetsOf(s)) {
       if (!shownNow(w, running)) continue;
       const label = w.label === undefined ? '' : fill(w.label, vals);
@@ -2374,7 +2715,7 @@ ${defs}
   }
   function render() {
     if (!IS_TOP || !document.documentElement) return;
-    try { syncEarlyCss((id) => PS.state[id] === 'running'); } catch (e) { /* the badge renders anyway */ }  // the early style follows «авто» / running
+    try { syncEarlyCss(isActive); } catch (e) { /* the badge renders anyway */ }  // the early style follows «авто» / running
     try { publishState(); } catch (e) { /* ignore */ }
     if (S.holdRender) { S.renderPending = true; return; }  // a slider is being dragged: do not rebuild under it
     if (!host) {

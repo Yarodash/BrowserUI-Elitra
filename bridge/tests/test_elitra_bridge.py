@@ -527,6 +527,19 @@ class ScriptsTest(unittest.TestCase):
         self.assertFalse((bb.PAGE_SCRIPTS / "aq.js").exists())
         self.assertFalse(bb.remove_script("aq")["ok"])
 
+    def test_scene_flag_kept_and_srev_on_ping(self):
+        r = bb.save_script("Hall", "kinogo.org", "return () => 1;", id="hall", scene=True)
+        self.assertTrue(r["script"]["scene"], r)
+        self.assertTrue(bb.save_script("", "", "return () => 2;", id="hall")["script"]["scene"])   # None keeps it
+        self.assertNotIn("scene", bb.save_script("", "", "return () => 3;", id="hall", scene=False)["script"])
+        self.assertNotIn("scene", bb.save_script("Plain", "kinogo.org", "1;", id="plain")["script"])
+        code, body = http("GET", "/ping", headers={})   # no header needed: tabs poll it for hot updates
+        self.assertEqual(code, 200)
+        self.assertEqual(body["srev"], bb.scripts_rev())
+        r = bb.send({"op": "script_save", "name": "Hall", "match": "kinogo.org", "code": "return () => 4;", "id": "hall", "scene": True})
+        self.assertTrue(r["script"]["scene"], r)
+        self.assertNotEqual(http("GET", "/ping", headers={})[1]["srev"], body["srev"])
+
     def test_css(self):
         css = "body { background: #123 !important; }"
         r = bb.save_script("C", "github.com", "return 1;", id="c", css=css)

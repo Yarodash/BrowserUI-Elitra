@@ -115,9 +115,10 @@ def find_plan(url):
 
 # Page scripts: JavaScript Claude saves for a site; the badge shows a button for each script of the current site
 # («▶ name» runs it, «авто» runs it on every load). data/page-scripts/index.json = [{"id", "name",
-# "match": [hosts], "auto", "updated"}], the code in data/page-scripts/<id>.js (the body of an async function;
-# it may return a function that stops it). The userscript keeps a copy (GET /scripts) and learns of changes from
-# the `srev` of every /next answer.
+# "match": [hosts], "auto", "updated", "scene"?}], the code in data/page-scripts/<id>.js (the body of an async function;
+# it may return a function that stops it). "scene": true marks a scene (one per tab, switched seamlessly, see
+# docs/SCENES.md). The userscript keeps a copy (GET /scripts) and learns of changes from the `srev` of every /next
+# answer (shared tabs) and of /ping (any tab running a page script polls it, so a re-saved script hot-swaps there).
 PAGE_SCRIPTS = DATA / "page-scripts"
 SCRIPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 HOST_RE = re.compile(r"^(\*|[a-z0-9-]+(\.[a-z0-9-]+)*)$")
@@ -307,11 +308,11 @@ def slug(name):
     return s or "script-" + secrets.token_hex(3)
 
 
-def save_script(name="", match="", code="", auto=None, id=None, widgets=None, css=None):
+def save_script(name="", match="", code="", auto=None, id=None, widgets=None, css=None, scene=None):
     """Add or replace a page script. auto: None keeps the current value (False for a new script); widgets: None
     keeps the current ones, [] or "" goes back to the default ▶ / авто. css: static stylesheet of the script, stored as
     <id>.css and injected by the userscript before the first paint while the script is «авто»; None keeps it,
-    "" removes it."""
+    "" removes it. scene: True marks a scene (one per tab, a new one replaces the old seamlessly); None keeps it."""
     name = str(name or "").strip()
     sid = str(id or "").strip().lower() or slug(name)
     if not SCRIPT_ID_RE.match(sid):
@@ -344,6 +345,8 @@ def save_script(name="", match="", code="", auto=None, id=None, widgets=None, cs
                  "auto": bool((old or {}).get("auto")) if auto is None else as_bool(auto), "updated": now_iso()}
         if wl:
             entry["widgets"] = wl
+        if (bool((old or {}).get("scene")) if scene is None else as_bool(scene)):
+            entry["scene"] = True
         PAGE_SCRIPTS.mkdir(parents=True, exist_ok=True)
         (PAGE_SCRIPTS / f"{sid}.js").write_text(code, encoding="utf-8")
         if css is not None:
@@ -888,7 +891,7 @@ def run_command(body):
         return 200, {"ok": True, "script": s} if s else {"ok": False, "error": f"no script {body.get('id')}"}
     if op == "script_save":
         return 200, save_script(body.get("name"), body.get("match"), body.get("code"), body.get("auto"), body.get("id"),
-                                body.get("widgets"), body.get("css"))
+                                body.get("widgets"), body.get("css"), body.get("scene"))
     if op == "script_auto":
         return 200, set_script_auto(str(body.get("id", "")), body.get("auto", True))
     if op == "script_remove":
@@ -931,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = getattr(self, "_t0", time.time())
             log(f"[{time.strftime('%H:%M:%S', time.localtime(t0))}.{int(t0 % 1 * 1000):03d} +{time.time() - t0:.2f}s]",
                 self.path[:90], fmt % a)
-        elif not any(p in self.path for p in ("/next", "/event", "/result", "/ext/")):
+        elif not any(p in self.path for p in ("/next", "/event", "/result", "/ext/", "/ping")):
             log(self.address_string(), fmt % a)
 
     def _allowed(self, needs_header=True):
@@ -953,7 +956,8 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/ping":
             if self._allowed(False):
-                self._json(200, {"ok": True, "boot": BOOT, "version": VERSION})
+                # srev: the page-scripts revision, polled by tabs that run a page script (hot update of its code)
+                self._json(200, {"ok": True, "boot": BOOT, "version": VERSION, "srev": scripts_rev()})
             return
         if u.path in ("/claude-bridge.user.js", "/browser-elitra.user.js"):  # Tampermonkey installs and updates the script from here (old path kept: the installed v2 script updates from it)
             if self._allowed(False):
