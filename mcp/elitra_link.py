@@ -109,11 +109,12 @@ def hello():
             http("POST", "/api/origins/bye", {"session_id": old}, 5)
         except (OSError, ValueError):
             pass
-    http("POST", "/api/origins/hello", {
+    r = http("POST", "/api/origins/hello", {
         "session_id": sid, "cwd": info.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(),
         "pid": os.getpid(), "claude_pid": pid, "version": info.get("version") or "", "proto": PROTO,
         "channel_active": channel_flag(pid), "channel": channel_flag(pid), "name": info.get("name") or ""}, 5)
-    STATE.update(session=sid, claude_pid=pid, registered_as=sid)
+    hue = r.get("hue") if isinstance(r, dict) else None  # the session's colour (server: agent_hue), for the page cursor
+    STATE.update(session=sid, claude_pid=pid, registered_as=sid, hue=hue if isinstance(hue, int) and 0 <= hue < 360 else STATE.get("hue"))
     STATE["server_up"] = True
 
 
@@ -217,15 +218,20 @@ AGENT = {}  # agent_info's cached identity (walking the process tree is not free
 
 
 def agent_info():
-    """{id, name} of this Claude session for the page's «agent cursor» (userscript): the session id and the project
-    folder's name. Every page op of the MCP server carries it as `agent`, so each session gets its own cursor."""
+    """{id, name, hue?} of this Claude session for the page's «agent cursor» (userscript): the session id, the project
+    folder's name and the colour the Elitra server gave the session (the same as its console tab; absent while the
+    server is unreachable: the userscript then hashes the id the same way). Every page op of the MCP server carries it
+    as `agent`, so each session gets its own cursor."""
     if not AGENT:
         try:
             sid, pid, info = identity()
         except Exception:
             sid, pid, info = "", os.getppid(), {}
         AGENT.update(id=sid or f"pid{pid}", cwd=info.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    return {"id": STATE["session"] or AGENT["id"], "name": Path(AGENT["cwd"]).name or str(AGENT["cwd"])}
+    out = {"id": STATE["session"] or AGENT["id"], "name": Path(AGENT["cwd"]).name or str(AGENT["cwd"])}
+    if isinstance(STATE.get("hue"), int) and STATE["session"]:
+        out["hue"] = STATE["hue"]
+    return out
 
 
 def status():

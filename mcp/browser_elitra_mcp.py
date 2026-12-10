@@ -141,9 +141,15 @@ async def text(selector: str = "", max: int = 20000, tab: str = "", frame: str =
 
 
 @mcp.tool()
-async def fill(selector: str, value: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
-    """Set an input / textarea / React-controlled field / contenteditable editor (LinkedIn) to `value`."""
-    return await run({"op": "fill", "selector": selector, "value": value, **target(tab, frame, timeout)})
+async def fill(selector: str, value: str, instant: bool = False, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Set an input / textarea / React-controlled field / contenteditable editor (LinkedIn) to `value`.
+    The page shows it being typed letter by letter (~60 chars/s, at most ~1.5 s a field; the field scrolls into view
+    first), then the final value is set the usual way, so React / Knockout / rich editors get exactly what an instant
+    fill gives. instant=true (or the badge's «подсветка» off, reduced motion, a background tab) inserts it at once."""
+    cmd = {"op": "fill", "selector": selector, "value": value, **target(tab, frame, timeout)}
+    if instant:
+        cmd["instant"] = True
+    return await run(cmd)
 
 
 @mcp.tool()
