@@ -233,7 +233,13 @@ function agRow(a) {
 async function pollAgents() {
   if (agTyping) return;
   try {
-    const r = await api.get('/api/infra/agents');
+    const res = await fetch('/api/infra/agents', { headers: H });
+    if (res.status === 404) {  // admin.html is read from disk, the API comes with the server restart
+      $('ag-count').textContent = '';
+      $('agents').textContent = 'Сервер ещё не перезапущен: агенты появятся после рестарта.';
+      return;
+    }
+    const r = await res.json();
     if (!r.agents) throw new Error(r.error || 'нет данных');
     $('ag-count').textContent = '(активных: ' + r.active + ')';
     const box = $('agents'); box.textContent = '';
