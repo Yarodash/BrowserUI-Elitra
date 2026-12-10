@@ -87,9 +87,13 @@ const isOpen = () => localStorage.getItem(OPEN_KEY) === '1' && !windowMode() && 
 const typingNow = () => Date.now() - (window.__elitraTyping || 0) < 3000 ||
   !!(float && isOpen() && float.win.contains(document.activeElement));
 
-const watchingNow = () => !!document.fullscreenElement || document.documentElement.hasAttribute('data-elitra-no-reload') ||
-  [...document.querySelectorAll('video')].some((v) => !v.paused) ||
-  [...document.querySelectorAll('iframe')].some((f) => { const r = f.getBoundingClientRect(); return r.width >= 400 && r.height >= 220; });
+let sawPlayer = false;  // sticky: a page that showed a player once stays "a film page" (scenes animate / shrink the player)
+const watchingNow = () => {
+  if (!sawPlayer) sawPlayer = [...document.querySelectorAll('iframe, video')].some((f) => { const r = f.getBoundingClientRect(); return r.width >= 400 && r.height >= 220; });
+  return sawPlayer || !!document.fullscreenElement || document.documentElement.hasAttribute('data-elitra-no-reload') ||
+    [...document.querySelectorAll('video')].some((v) => !v.paused);
+};
+setTimeout(watchingNow, 3000); setTimeout(watchingNow, 10000);  // notice the player early, before any scene moves it
 
 function onPoll(d) {
   lastPoll = Date.now();
