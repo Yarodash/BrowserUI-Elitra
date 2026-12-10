@@ -59,6 +59,8 @@ VARIANTS = {
                         bg="#17131f", deep="#3b2a5c", pastel="#c8b6f2", glow="#f3d79e", send="#a6e3c0", rose="#e8a0ac"),
     "xp-peach": dict(title="XP Персик", about="charcoal → dusty peach, butter glow",
                      bg="#181514", deep="#3d302c", pastel="#f2bfa4", glow="#f5dd9c", send="#a9e2c2", rose="#e99aa5"),
+    "xp-bronze": dict(title="XP Бронза", about="umber brown → antique copper-gold, warm honey glow",
+                      bg="#1a1410", deep="#4a3318", pastel="#dfac5c", glow="#f0d08a", send="#b4dfa8", rose="#e8998a"),
     "xp-mint": dict(title="XP Мята", about="night teal → mint, butter glow",
                     bg="#0f1a1b", deep="#163a3b", pastel="#a5e3cc", glow="#f2db9c", send="#b7ecc9", rose="#eca3ad"),
     "xp-powder": dict(title="XP Пудра", about="dark slate → powder blue, peach glow",

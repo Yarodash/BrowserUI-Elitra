@@ -159,6 +159,12 @@
         "console"
       ]
     },
+    "theme-xp-bronze": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-bronze",
+      "needs": [
+        "console"
+      ]
+    },
     "theme-xp-mint": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-mint",
       "needs": [
@@ -388,6 +394,10 @@
         {
           "label": "Тема: XP Персик",
           "do": "theme-xp-peach"
+        },
+        {
+          "label": "Тема: XP Бронза",
+          "do": "theme-xp-bronze"
         },
         {
           "label": "Тема: XP Мята",
