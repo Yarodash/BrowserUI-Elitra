@@ -23,7 +23,7 @@
 ## Агенты
 Работу раздавай агентам (Agent, model sonnet), сам проверяй и сливай. В задаче агента пропиши:
 - прогресс каждые ~30 с в `D:\BrowserUI-Elitra\agents\<key>.json`:
-  `{"name", "model", "task", "percent": 0-100, "note", "ts", "project": "<id>", "epic": "<epic id>"}` (необязательно `"run_id"` — agentId запуска, если он известен: точная склейка со стримом инфра-агента);
+  `{"name", "model", "task", "percent": 0-100, "note", "ts", "project": "<id>", "epic": "<epic id>"}`;
 - ответ пользователю — строкой `{"ts", "from": "agent", "text"}` в `agents\<key>.chat.jsonl`;
 - никогда не убивать процессы по имени или шаблону (только свой PID) и не трогать порт 8790.
 
@@ -57,15 +57,3 @@
 вкладки: просить пользователя показать её не нужно. Нужно расширение BrowserUI Elitra 1.1.0+; ошибка «нет расширения…» —
 передай пользователю её текст. Если окно Chrome свёрнуто и снимок не вышел, ошибка попросит его развернуть.
 
-## Роутер, infra-запросы, cron
-Полная спецификация и контракт HTTP API: [docs/INFRA.md](docs/INFRA.md).
-- **Роутер:** `POST /api/route {prompt, tab?}` — Sonnet выбирает: живая сессия / папка (`--continue` или новая) / infra-сессия. MCP `route_prompt`.
-- **Infra-запросы:** `POST /api/infra/request {from_folder, task}` → в inbox infra-сессии `[запрос из <папка> #id] …`; статусы возвращаются `[infra #id] статус: заметка`. MCP `infra_request`, `infra_requests`, `infra_update`.
-- **Cron:** `POST /api/cron/add {text}` (Haiku разбирает один раз), далее задача — обычные данные в `data/cron.json`; в inbox приходит `[cron «title»] prompt`. MCP `cron_*`.
-
-## Инфра-агент и /admin
-Инфра-сессия — управляемый процесс Claude, которым владеет server.py (спецификация: docs/INFRA.md §5). Работу для любой папки просят
-у него через `infra_request`. Он может сам перезапуститься (`infra_restart`) и поправить свой базовый промпт `infra/BASE_PROMPT.md`
-(`infra_prompt_set`). API: `GET /api/infra/agent`, `POST /api/infra/agent/send|restart|stop`, `GET/POST /api/infra/prompt`,
-`GET/POST /api/infra/settings`. Админка: `http://127.0.0.1:8790/admin` (чат, промпт, настройки). MCP: `infra_agent_status|send`,
-`infra_restart`, `infra_prompt_get|set`, `infra_settings_get|set`; а также `project_*`, `task_*`, `pin_*`.

@@ -1,4 +1,4 @@
-// Pen drawing over the current page, sent to Claude as a picture (user-only, page-bound function: docs/INFRA.md, Parity table).
+// Pen drawing over the current page, sent to Claude as a picture (user-only, page-bound function: docs/PARITY.md).
 // <DrawOverlay store host onClose/>: a full-viewport canvas (portal into `host`), a toolbar with text labels.
 // Strokes are kept in CSS px (redrawn on resize / undo); the canvas itself is transparent, the white sheet is CSS.
 // Voice: the microphone is on while the sheet is open (store.startMic with partials = word times); words are bound to the objects

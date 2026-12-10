@@ -23,7 +23,7 @@ Claude Code прямо в браузере, одной системой: **ко�
 
 ## MCP
 `claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py`
-Сессию запускать с `--dangerously-load-development-channels server:browser-elitra` (единый флаг: `infra.CHANNEL_FLAG`): сообщения из консоли и события вкладок (`#tab …`, `watch_tab`) придут каналом, один путь доставки.
+Сессию запускать с `--dangerously-load-development-channels server:browser-elitra` (единый флаг: `server.CHANNEL_FLAG`): сообщения из консоли и события вкладок (`#tab …`, `watch_tab`) придут каналом, один путь доставки.
 Фраза «используй browser elitra» → инструмент `connect_browser`.
 
 ## Userscript
@@ -44,7 +44,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
 
 ## Тесты
-`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
 
 ## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),
@@ -56,15 +56,10 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 - `inbox_watch.py` — запасной путь для сессии без флага канала, под Monitor: каждая строка — сообщение из окна. Для сессии с каналом выходит сам.
 - Связь со страницей — через `panel.fetch` userscript Browser Elitra (мост, userscript 2.14+).
 
-## Роутер, infra-сессия, cron, автозапуск
-Подробно: [docs/INFRA.md](docs/INFRA.md) (там же таблица паритета «кнопка ⋮ = панель Проводника = MCP-инструмент»).
-- **Роутер:** промпт с любого сайта (⋮ «Открыть Claude…») → Sonnet решает, в какую сессию/папку он пойдёт. MCP `route_prompt`.
-- **Infra-запросы:** любая сессия просит главную сессию Elitra сделать работу (`infra_request`), исправления Elitra коммитятся с запросом на ревью.
-- **Cron:** `cron_add("каждый будний день в 9:00 …")` → расписание хранится в `data/cron.json`.
-- **Автозапуск:** сервер стартует при входе в Windows (скрытый ярлык в Startup → `elitra_bridge.py start`).
-- **Из Проводника / командной строки:** `python -I tools/elitra_api.py route|infra|cron|summary ...`; в панели — меню «Infra» (текст берётся из буфера обмена).
-
-### Инфра-агент и админка
-Инфра-сессия запускается сервером как управляемый процесс; управление: страница `http://127.0.0.1:8790/admin`, секция «Инфра-агент»
-в меню ⋮, меню «Infra» панели Проводника, MCP-инструменты `infra_agent_*`, `infra_restart`, `infra_prompt_*`, `infra_settings_*`,
-CLI `python -I tools/elitra_api.py agent|prompt|settings|project|task|pin ...`. Базовый промпт: `infra/BASE_PROMPT.md`.
+## Паритет и автозапуск
+- **Паритет:** каждое действие есть в браузере (⋮ меню, консоль, бейдж), в панели Проводника и в MCP с одним смыслом —
+  таблица: [docs/PARITY.md](docs/PARITY.md). Из Проводника / командной строки: `python -I tools/elitra_api.py project|task|pin ...`;
+  в панели — меню «Консоль» (текст берётся из буфера обмена).
+- **Автозапуск:** сервер стартует при входе в Windows (скрытый ярлык в Startup → `elitra_bridge.py start`, команда ничего не делает, если сервер уже работает).
+- **Отладка:** лог сервера `data/logs/elitra-server.log`, события вкладок `data/logs/bridge-events.jsonl`, `GET http://127.0.0.1:8790/health`,
+  мост: `python -I bridge/elitra_bridge.py status`. Процессы по имени не убивать, порты 8790/8766 не занимать.

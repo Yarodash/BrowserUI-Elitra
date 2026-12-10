@@ -1,0 +1,44 @@
+# Parity: browser UI = Explorer Panels = MCP
+
+Rule of parity: **every action exists three times with the same meaning** — a button in the browser UI (⋮ menu,
+console, userscript badge), an Explorer Panels action (`.explorer_components/panel.json`, the API for other Claudes and
+the user in File Explorer) and an MCP tool (`browser-elitra`). The HTTP API of `server.py` is the single
+implementation; the three faces only call it. A function that is deliberately present in fewer faces says so in the
+table (`—` = intentionally absent, with the reason).
+
+Legend: UI = browser (⋮ menu, console, userscript badge), MCP = `browser-elitra` tool, Panel = Explorer Panels
+(`.explorer_components/panel.json`; CLI helper `tools/elitra_api.py`). Explorer Panels has no free-text input, so
+panel actions that need text take it from the **Windows clipboard** (copy text, press the menu item; the result is
+shown in a terminal window).
+
+| Function | UI | MCP | Panel |
+|---|---|---|---|
+| Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
+| Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
+| Connect session to console / list sessions | ⋮ session list, badge «Консоль ▾» | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
+| Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
+| Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only by design) |
+| Tab events | — | `events`, `watch_tab` / `unwatch_tab` (channel) | «Лог событий вкладок» |
+| Page scripts: list / get / save / auto / remove / run | badge «▶», «авто», «■» | `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`, `script_run` | — (per-site, lives on the page) |
+| Bound folders («▸ Claude») | badge, Alt+Shift+C | `launchers`, `bind_folder`, `unbind_folder` | «Claude здесь» (current folder) |
+| Projects: list / add / remove | ⋮ ProjectsBar | `project_list` / `project_add` / `project_remove` | menu «Консоль» → «Проекты: список / добавить (путь из буфера) / убрать (id из буфера)» |
+| Background tasks: list / stop / restart | ⋮ «Задачи» | `task_list` / `task_control` | menu «Консоль» → «Задачи: список / остановить / перезапустить (id из буфера)» |
+| Pin / unpin links | ⋮ chips | `pin_list` / `pin_add` / `pin_remove` | menu «Консоль» → «Ссылки: закреплённые / закрепить / открепить» (URL from clipboard) |
+| Voice auto-record | ⋮ «Автозапись голоса», mic in context menu | — | — (needs the browser microphone) |
+| Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
+| Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
+| Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
+| Action highlight on the page: UI only, per browser | userscript badge / dock button «подсветка» (on / off, GM value `cbGlow`; each snapshot / text / fill / click / select / scroll / eval lights the place ~5 s) | — | — (a setting of the browser's userscript) |
+| Pen drawing: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
+| Drawing + voice (captions of objects) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
+| Drawing from the right-click window: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |
+| Local files: Elitra on `file://` .html and .pdf | automatic: userscript `@match file:///*` (match `file` of a page script), the extension sends `file:///….pdf` to the pdf.js viewer `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…` | — (open_tab / navigate with a `file:///` URL; `screenshot` works there) | — (no action; pdf.js is installed by `tools/install_pdfjs.py`) |
+| Install userscript | — | — | «userscript» button |
+| Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
+| Tests | — | — | «Тесты моста», «Тесты доставки (канал / inbox)» |
+| Logs | — | — | server log, events log, `/health` |
+
+Gaps left on purpose:
+- Voice, site drafts, share-tab click, page scripts: need the live page or the microphone (a human click or page-bound).
+- Agent chat and UI-question answers: tied to one session's conversation; Claude itself is the other party, an MCP twin would be circular.
+- Panel text input: Explorer Panels has no free-text field, so text actions read the clipboard.

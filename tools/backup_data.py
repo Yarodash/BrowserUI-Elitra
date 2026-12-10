@@ -1,9 +1,8 @@
-"""Daily backup of data/ (not in git: cron.json, infra_requests.jsonl, infra/prompt_history, infra/transcript.jsonl,
-launchers.json, page-scripts, logs, ...) to D:\\BrowserUI-Elitra-backup\\<YYYY-MM-DD>\\data, keeping the newest KEEP days.
+"""Backup of data/ (not in git: launchers.json, page-scripts, logs, cv, ...) to D:\\BrowserUI-Elitra-backup\\<YYYY-MM-DD>\\data, keeping the newest KEEP days.
 
   .venv/Scripts/python.exe -I tools/backup_data.py [--dest DIR] [--keep N]
 
-Run by the cron job «Бэкап data/» at 03:00. A file that cannot be read (locked log) is skipped and reported, the rest is
+Run it by hand (or from Windows Task Scheduler). A file that cannot be read (locked log) is skipped and reported, the rest is
 copied; exit code 1 only when nothing could be copied. A second run on the same day refreshes that day's copy.
 """
 import argparse
