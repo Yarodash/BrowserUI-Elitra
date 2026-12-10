@@ -1632,9 +1632,21 @@ def ping():
     return r if r.get("ok") else None
 
 
+def termhost():
+    """Starts the terminal session host (termhost/autostart.py) if it does not answer; None without termhost/."""
+    p = ROOT / "termhost" / "autostart.py"
+    if not p.exists():
+        return None
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("termhost_autostart", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.ensure()
+
+
 def start():
     if ping():
-        return {"already_running": True, **send({"op": "status"})}
+        return {"already_running": True, **send({"op": "status"}), "termhost": termhost()}
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     logf = open(SERVER_LOG, "a", encoding="utf-8")
     args = [sys.executable, "-u", str(SERVER_PY)]  # the one merged server: Elitra console + this bridge
@@ -1653,7 +1665,7 @@ def start():
     for _ in range(50):
         time.sleep(0.1)
         if ping():
-            return {"started": True, "log": str(SERVER_LOG), **send({"op": "status"})}
+            return {"started": True, "log": str(SERVER_LOG), **send({"op": "status"}), "termhost": termhost()}
     return {"ok": False, "error": f"did not come up in 5 s; see {SERVER_LOG}"}
 
 

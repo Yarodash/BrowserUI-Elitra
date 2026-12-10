@@ -1765,6 +1765,19 @@ def start_bridge():
     bb.log(f"browser bridge {bb.VERSION} on http://{bb.HOST}:{bb.PORT} (boot {bb.BOOT}), hosted by the Elitra server")
 
 
+def start_termhost():
+    """The terminal session host (termhost/: Claude Code in hidden ConPTY terminals, page http://127.0.0.1:8791/) is a
+    process of its own that outlives this server: start it if it does not answer (ELITRA_NO_TERMHOST=1 skips it)."""
+    p = ROOT / "termhost" / "autostart.py"
+    if not p.exists():
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("termhost_autostart", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    print(f"termhost: {json.dumps(mod.ensure(), ensure_ascii=False)}", flush=True)
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -1790,6 +1803,7 @@ if __name__ == "__main__":
     migrate_ui()
     reg_load()
     start_bridge()
+    threading.Thread(target=start_termhost, daemon=True, name="termhost").start()
     if not os.environ.get("ELITRA_NO_WATCH"):
         threading.Thread(target=watch_and_build, daemon=True).start()
     threading.Thread(target=voice_watchdog, daemon=True).start()
