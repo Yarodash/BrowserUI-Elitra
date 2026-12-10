@@ -438,13 +438,28 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-dstatus { font-size: 11.5px; color: var(--err); overflow-wrap: anywhere; }
 .ec-dsec { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ec-dsec-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 11.5px; color: var(--muted); }
-.ec-dlist { display: flex; flex-direction: column; gap: 0; }
-.ec .ec-dlist button { width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 2px 8px; font-size: 12px; line-height: 16px; }
-.ec .ec-dlist button:hover { background: #ffffff14; }
+/* ⋮ menu buttons: square-ish filled tiles in a grid; hover lifts with an accent tint, press sinks in, on = accent fill */
+.ec-dlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ec .ec-dlist button { min-width: 0; min-height: 58px; padding: 8px 8px 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  text-align: center; white-space: normal; overflow-wrap: anywhere; font: 500 12px/1.25 var(--ui); color: var(--fg-strong); cursor: pointer;
+  background: linear-gradient(180deg, #ffffff12, #ffffff08); border: 1px solid #ffffff2e; border-radius: 9px; box-shadow: inset 0 1px 0 #ffffff12, 0 1px 2px rgba(0,0,0,.35);
+  transition: background-color .12s, border-color .12s, box-shadow .12s, transform .12s, color .12s; }
+.ec .ec-dlist button:hover:not(:disabled) { background: #7aa2f726; border-color: #7aa2f7aa; color: #fff; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.45), 0 0 0 1px #7aa2f740; }
+.ec .ec-dlist button:active:not(:disabled) { transform: translateY(1px); background: #7aa2f714; border-color: #7aa2f780; box-shadow: inset 0 2px 5px rgba(0,0,0,.55); }
+.ec .ec-dlist button[aria-pressed="true"] { background: #4c7bd9; border-color: #9bb8fa; color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 #ffffff33, 0 1px 3px rgba(0,0,0,.4); }
+.ec .ec-dlist button[aria-pressed="true"]:hover:not(:disabled) { background: #5f8ae6; border-color: #c3d3fb; }
+.ec .ec-dlist button[aria-pressed="true"]:active:not(:disabled) { background: #3b66bf; }
+.ec .ec-dlist button:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.ec .ec-dlist button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec-tile-i { display: flex; align-items: center; justify-content: center; height: 20px; font-size: 17px; line-height: 1; }
+.ec-tile-t { display: block; }
+.ec-tile-s { display: block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 15px; background: #ffffff14; color: var(--muted); }
+.ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #ffffff33; color: #fff; }
+.ec .ec-swatch { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff55;
+  color: #fff; font: 700 12px/1 var(--ui); font-style: normal; text-shadow: 0 1px 2px #000; }
+@media (prefers-reduced-motion: reduce) { .ec .ec-dlist button:hover:not(:disabled), .ec .ec-dlist button:active:not(:disabled) { transform: none !important; } }
 .ec-dsec-scripts:has(> .ec-dock:empty) { display: none; }
-.ec .ec-dlist button.ec-theme { display: flex; align-items: center; gap: 6px; }
-.ec .ec-theme i { flex: none; width: 1em; font-style: normal; text-align: center; color: var(--accent); }
-.ec .ec-theme.on { color: var(--fg-strong); font-weight: 600; }
+
 .ec-dock { color: var(--muted); font-size: 11.5px; }
 .ec-dock > * { max-width: 100%; }
 .ec-trows { display: flex; flex-direction: column; }
@@ -459,17 +474,27 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-trow:hover .ec-pct, .ec-trow:focus-within .ec-pct { display: none; }
 .ec .ec-tbtns button { padding: 1px 8px; font-size: 11.5px; }
 .ec-sessions { gap: 0; }
-.ec .ec-sess { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 2px 8px; border-color: transparent; background: transparent; text-align: left; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
+.ec-sessions .ec-sess + .ec-sess { margin-top: 4px; }
+.ec .ec-sess { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 32px; padding: 6px 10px; border: 1px solid #ffffff2e; border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff12, #ffffff08); text-align: left; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,.35); transition: background-color .12s, border-color .12s, box-shadow .12s, transform .12s; }
+.ec .ec-sess:hover:not(:disabled) { border-color: #7aa2f7aa; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+.ec .ec-sess:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 2px 5px rgba(0,0,0,.55); }
+@media (prefers-reduced-motion: reduce) { .ec .ec-sess:hover:not(:disabled), .ec .ec-sess:active:not(:disabled) { transform: none !important; } }
 .ec .ec-sess-chat { flex: none; margin-left: auto; font-size: 10.5px; color: var(--ok); }
 .ec-sess-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ec .ec-sess:hover { background: #ffffff14; }
-.ec .ec-sess.on { background: var(--accent-bg); border-color: #7aa2f766; color: #b4c9fb; }
+.ec .ec-sess:hover { background: #7aa2f726; }
+.ec .ec-sess.on { background: #4c7bd9; border-color: #9bb8fa; color: #fff; font-weight: 600; }
 .ec .ec-sess i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6b7480; }
 .ec .ec-sess.live i { background: var(--ok); animation: ec-pulse 2s ease-out infinite; }
 @keyframes ec-pulse { 0% { box-shadow: 0 0 0 0 #3fb95099; } 70% { box-shadow: 0 0 0 6px #3fb95000; } 100% { box-shadow: 0 0 0 0 #3fb95000; } }
 @media (prefers-reduced-motion: reduce) { .ec .ec-sess.live i { animation: none; box-shadow: 0 0 0 3px #3fb9502b; } }
 .ec-dock, .ec-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; align-items: center; }
 .ec-links .ec-chip { max-width: none; width: 100%; min-width: 0; }
+.ec .ec-links .ec-chip { height: 32px; border-radius: 8px; background: #ffffff0a; border-color: #ffffff2e; }
+.ec .ec-links .ec-chip button { flex: none; height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid #ffffff2e; background: #ffffff14; color: var(--fg-strong); }
+.ec .ec-links .ec-chip button:hover:not(:disabled) { background: #7aa2f733; border-color: #7aa2f7aa; }
+.ec .ec-links .ec-chip button:active:not(:disabled) { background: #7aa2f71a; box-shadow: inset 0 2px 4px rgba(0,0,0,.5); }
 .ec-links .ec-note { grid-column: 1 / -1; }
 /* session tabs: the console's own session / project picker, one row under the header */
 .ec-stabs-wrap { order: 1; flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -984,6 +1009,18 @@ function Toasts({ s, store }) {
 // the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
 const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98' };
 const THEME_ORDER = Object.keys(THEME_NAMES);
+const THEME_SWATCH = { '': 'linear-gradient(135deg, #0f1216 50%, #4c7bd9 50%)', winxp: 'linear-gradient(135deg, #0054e3 50%, #ece9d8 50%)',
+  autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)' };
+// a ⋮ menu button: a square-ish tile with a glyph on top, the label and an optional state line («вкл» / «выкл»)
+function Tile({ ico, state, pressed, className, children, ...rest }) {
+  return (
+    <button {...rest} className={'ec-tile' + (className ? ' ' + className : '')} aria-pressed={pressed}>
+      {ico ? <span className="ec-tile-i" aria-hidden="true">{ico}</span> : null}
+      <span className="ec-tile-t">{children}</span>
+      {state ? <span className="ec-tile-s">{state}</span> : null}
+    </button>
+  );
+}
 function ThemePicker({ store }) {
   const [info, setInfo] = useState(null);
   const [msg, setMsg] = useState('');
@@ -1008,8 +1045,9 @@ function ThemePicker({ store }) {
           {list.map((t) => {
             const on = (info.theme || '') === t;
             return (
-              <button key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} aria-pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
-                onClick={() => { if (!on) pick(t); }}><i aria-hidden="true">{on ? '✓' : ''}</i>{THEME_NAMES[t] || t}</button>
+              <Tile key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
+                ico={<i className="ec-swatch" style={{ background: THEME_SWATCH[t] || '#8b949e' }}>{on ? '✓' : ''}</i>} state={on ? 'выбрана' : null}
+                onClick={() => { if (!on) pick(t); }}>{THEME_NAMES[t] || t}</Tile>
             );
           })}
         </div>
@@ -1106,7 +1144,6 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
   const body = open && sub ? <div className="ec-dstatus">{sub}</div> : null;
   const rest = open && s.connected ? (
     <>
-      <div className="ec-dlist"><button aria-pressed={!!s.rec} onClick={() => store.setAutoRec(!s.rec)} title="Пока вкладка открыта и в фокусе, всё сказанное уходит Claude кусками «[голос] …»">{'Автозапись голоса: ' + (s.rec ? 'вкл' : 'выкл')}</button></div>
       {shownRows.length ? (
         <section className="ec-dsec">
           <div className="ec-dsec-title"><span>Задачи</span></div>
@@ -1135,8 +1172,8 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
       {s.draft ? (
         <section className="ec-dsec">
           <div className="ec-dlist">
-            <button onClick={() => store.siteDraft(true).then(setNote)}>Сохранить правку навсегда</button>
-            <button onClick={() => store.siteDraft(false).then(setNote)}>Отменить правку</button>
+            <Tile ico="💾" onClick={() => store.siteDraft(true).then(setNote)}>Сохранить правку навсегда</Tile>
+            <Tile ico="↩" onClick={() => store.siteDraft(false).then(setNote)}>Отменить правку</Tile>
           </div>
           {note ? <div className="ec-note">{note}</div> : null}
         </section>
@@ -1159,9 +1196,13 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
       <div ref={panelRef} id="ec-dotsmenu" className="ec-dotsmenu" role="dialog" aria-label="Claude и скрипты сайта" tabIndex={-1} hidden={!open}
         onPointerEnter={hoverIn} onPointerLeave={hoverOut} onKeyDown={(e) => e.stopPropagation()}>
         {body}
-        {onDraw ? (
+        {onDraw || (open && s.connected) ? (
           <section className="ec-dsec">
-            <div className="ec-dlist"><button onClick={() => { setOpen(false); onDraw(); }}>Рисовать</button></div>
+            <div className="ec-dlist">
+              {onDraw ? <Tile ico="✏️" title="Рисовать ручкой поверх страницы и отправить Claude" onClick={() => { setOpen(false); onDraw(); }}>Рисовать</Tile> : null}
+              {open && s.connected ? <Tile ico="🎙️" className="ec-switch" pressed={!!s.rec} state={s.rec ? 'вкл' : 'выкл'} onClick={() => store.setAutoRec(!s.rec)}
+                title="Пока вкладка открыта и в фокусе, всё сказанное уходит Claude кусками «[голос] …»">Автозапись голоса</Tile> : null}
+            </div>
           </section>
         ) : null}
         <section className="ec-dsec ec-dsec-scripts">
