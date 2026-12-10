@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.16
+// @version      3.17
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1363,7 +1363,7 @@ ${defs}
       }),
       // panel.frame(iframe selector, op, arg): drive a media player inside a (cross-origin) iframe of this page
       //   op: state | play | pause | seek(sec) | volume(0..1) | rate(x) | color (mean frame colour) | list(css or {sel, group})
-      //       | click({sel, i | text, group?, g?})
+      //       | click({sel, i | text, group?, g?}) | ui(true/false: hide the player's own controls) | subs(null: list, n: pick)
       //   (only frames that hold a <video>); resolves to the frame's answer, rejects after 4 s
       frame: (sel, op, arg) => new Promise((resolve, reject) => {
         const rid = Math.random().toString(36).slice(2);
@@ -1838,6 +1838,34 @@ ${defs}
         case 'seek': v.currentTime = Math.max(0, Number(a) || 0); return answer({ r: true });
         case 'volume': v.volume = Math.min(1, Math.max(0, Number(a))); if (v.volume > 0) v.muted = false; return answer({ r: true });
         case 'rate': v.playbackRate = Number(a) || 1; return answer({ r: true });
+        case 'ui': {  // arg true: hide the player's own controls (only the video, subtitles and ad / resume prompts stay)
+          let st = document.getElementById('cb-elx-ui');
+          if (!a) { if (st) st.remove(); clearInterval(mediaOp.keepT); return answer({ r: false }); }
+          if (!st) { st = document.createElement('style'); st.id = 'cb-elx-ui'; (document.head || document.documentElement).appendChild(st); }
+          st.textContent = 'body *{visibility:hidden !important}video,[data-cb-keep],[data-cb-keep] *,[class*="capt" i],[class*="capt" i] *,[class*="subtit" i],[class*="subtit" i] *{visibility:visible !important}';
+          const keep = () => { for (const x of document.querySelectorAll('button,a,[role=button],div,span')) {
+            if (x.children.length > 3) continue;
+            if (/пропуст|skip|продолжить|реклам|continue/i.test(x.textContent || '') && (x.textContent || '').length < 60) (x.closest('button,a,[role=button]') || x).setAttribute('data-cb-keep', ''); } };
+          keep(); clearInterval(mediaOp.keepT); mediaOp.keepT = setInterval(keep, 1500);
+          return answer({ r: true });
+        }
+        case 'subs': {  // the player's subtitle menu: the item «Откл / Отключить / Выкл / Off» and its siblings.
+          // arg null: list them; a number: press that item
+          const off = [...document.querySelectorAll('button,[role=menuitemradio],[role=menuitem],li,div,span')]
+            .filter((x) => x.children.length <= 2 && /^(откл(ючить|ючены)?|выкл(ючить)?|off|нет|без субтитров)$/i.test((x.textContent || '').trim()));
+          let items = [];
+          for (const o of off) {
+            const it = o.closest('button,[role=menuitemradio],[role=menuitem],li') || o;
+            const sib = [...it.parentElement.children].filter((y) => (y.textContent || '').trim() && y.tagName === it.tagName);
+            if (sib.length > items.length) items = sib;
+          }
+          if (a === null || a === undefined) {
+            return answer({ r: items.map((y) => ({ text: (y.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60),
+              on: y.getAttribute('aria-checked') === 'true' || /(^|[\s_-])(active|selected|checked|current|is-active)/i.test(String(y.className || '')) })) });
+          }
+          const y = items[Number(a)]; if (!y) return answer({ error: 'no such subtitle item' });
+          y.click(); return answer({ r: true });
+        }
         case 'color': {  // the mean colour of the current frame (0..1 sRGB) and its luma: scene lighting that follows the film
           const c = mediaOp.cv || (mediaOp.cv = document.createElement('canvas')); c.width = 32; c.height = 18;
           const g = mediaOp.cg || (mediaOp.cg = c.getContext('2d', { willReadFrequently: true }));
@@ -2214,7 +2242,7 @@ ${defs}
     const glowBtn = (css) => {
       const on = glowOn();
       const b = el('button', css + (on ? '' : 'opacity:.55;text-decoration:line-through;'), 'подсветка');
-      b.title = 'Подсветка действий Claude на странице (рамка и подпись ~5 с): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить');
+      b.title = 'Курсор Claude на странице (рамка у элемента, полёт к следующему, частица, пока он думает; у каждой сессии свой цвет): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить');
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
         if (!ev.isTrusted) return;
@@ -2248,7 +2276,7 @@ ${defs}
         }
         row.appendChild(dBtn('', 'Забрать', 'Забрать доступ: Claude больше не видит эту вкладку', toggleShare));
         const on = glowOn();
-        row.appendChild(dSwitch('подсветка', on, 'Подсветка действий Claude на странице (рамка и подпись ~5 с): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить'),
+        row.appendChild(dSwitch('подсветка', on, 'Курсор Claude на странице (рамка у элемента, полёт к следующему, частица, пока он думает; у каждой сессии свой цвет): ' + (on ? 'включена' : 'выключена') + '. Клик: ' + (on ? 'выключить' : 'включить'),
           () => { GM_setValue('cbGlow', !on); render(); }));
       }
       if (S.update) {
