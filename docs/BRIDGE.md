@@ -202,7 +202,9 @@ attribute = not bound). Two icon buttons at the right end of the console's sessi
   released and the tab is taken back (= «Забрать», which also clears the binding). The badge menu «Консоль ▾» binds the same way.
   Binding does not change what the console shows; a click on a session tab only views that session (in all tabs).
 - 🔔 this tab's «События в консоль» (above); the switch for all tabs stays the ⋮ tile.
-The right-click Elitra menu stays for shared / bound tabs. A hidden tab polls the console every 5 s (at once when shown again).
+The binding is only about the tab's events, both ways (the tab's user events to the session, the session's work back on the
+tab); writing is not: from any tab the console (also its right-click menu) writes to whichever session it shows. A hidden tab
+polls the console every 5 s (at once when shown again).
 
 ## CLI for Claude
 

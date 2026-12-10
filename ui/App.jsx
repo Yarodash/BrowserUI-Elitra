@@ -1717,8 +1717,7 @@ function ContextMenuHost({ s, store }) {
     const inside = (t) => !!(elRef.current && elRef.current.contains(t));
     const onContext = (e) => {
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
-      const st = store.getState();
-      if (!st.connected || (!st.shared && !st.watcher && document.documentElement.hasAttribute('data-cb-tab'))) return;  // the tab is not shared / bound: the page's own right-click menu stays
+      if (!store.getState().connected) return;  // writing to Claude works from every tab, bound or not (the binding is only about the tab's events)
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
       if (cur.current) {
         // right-click again within 100 px of the last one (or Shift+right-click): the browser's menu opens and ours goes away
@@ -1940,9 +1939,10 @@ function TabBind({ s, store }) {
   const ev = s.tabEv;
   const evKnown = !!ev && typeof ev.tabOn === 'boolean';
   const evOn = evKnown && ev.tabOn && ev.on && s.shared;  // green = this tab's events really go out (bell / crossed bell = its own switch)
-  const bindTip = (b ? 'Вкладка привязана к сессии «' + b.name + '»: она отвечает за эту вкладку и видит её'
-    : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана' : 'Вкладка ни к какой сессии не привязана (Claude её не видит)')
-    + '\nКлик: выбрать сессию' + (b || s.shared ? ' или отвязать' : '');
+  // the binding is only about this tab's events (to the session and its work back on the tab); the chat is with any session, from any tab
+  const bindTip = (b ? 'События вкладки идут сессии «' + b.name + '», она работает с этой вкладкой'
+    : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана' : 'Вкладка ни к какой сессии не привязана: её события никуда не идут')
+    + '\nПисать можно любой сессии — вкладками сессий сверху' + '\nКлик: выбрать сессию' + (b || s.shared ? ' или отвязать' : '');
   const evTip = !ev ? 'События этой вкладки: …'
     : !evKnown ? 'События этой вкладки: сервер консоли старый, перезапусти его'
       : 'События этой вкладки → Claude: ' + (ev.tabOn ? 'вкл' : 'выкл') + '\nКлики, переходы, выделения, диалоги уходят сессиям строками «#tab …»'
@@ -1970,7 +1970,7 @@ function TabBind({ s, store }) {
             return (
               <button key={o.id} role="menuitemradio" aria-checked={on} className={'ec-bindrow' + (on ? ' on' : '') + (o.live || o.chat || o.default ? '' : ' dead')}
                 style={{ '--ah': String(Number.isInteger(o.hue) ? o.hue : agentHue(o.id)) }}
-                title={(o.title || o.name || o.id) + (o.cwd ? '\n' + o.cwd : '') + (on ? '\nэта вкладка привязана к ней' : '\nклик: привязать эту вкладку к ней (она получит «чекни вкладку …»)')}
+                title={(o.title || o.name || o.id) + (o.cwd ? '\n' + o.cwd : '') + (on ? '\nэта вкладка привязана к ней' : '\nклик: её событиями будет заниматься эта сессия (получит «чекни вкладку …»)')}
                 onClick={() => { setOpen(false); if (!on) store.watchTab(o.default ? '' : o.id); }}>
                 <i /><span className="ec-bindrow-t">{originName(o)}</span>{on ? <span aria-hidden="true">✓</span> : null}
               </button>
@@ -1979,7 +1979,7 @@ function TabBind({ s, store }) {
           {w || s.shared ? (
             <>
               <div className="ec-bindsep" />
-              <button role="menuitem" className="ec-bindrow ec-unbind" title="Отвязать: ни одна сессия не отвечает за вкладку, Claude её больше не видит (как «Забрать»)"
+              <button role="menuitem" className="ec-bindrow ec-unbind" title="Отвязать: события вкладки никуда не идут, Claude её больше не видит (как «Забрать»); чат не меняется"
                 onClick={() => { setOpen(false); store.unbindTab(); }}>
                 <span className="ec-bindrow-t">Отвязать</span>
               </button>

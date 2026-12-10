@@ -8,7 +8,7 @@ userscript (bridge/browser-elitra.user.js) under a GM_* shim whose storage is sh
 Checks:
   - the console's window (open / closed, place and size) and the viewed session are the same in both tabs (also live: a
     change in one tab shows in the other), and survive a reload; nothing of it in the sites' localStorage;
-  - the console shows the chat in a tab that is bound to no session;
+  - the console shows the chat in a tab that is bound to no session, and its right-click menu (writing) works there too;
   - 🔗 binds one tab to a session (that session gets «чекни вкладку tX», the other tab stays unbound), binding it to another
     session releases the first one («отпусти вкладку tX»), «Отвязать» releases it and takes the tab back; the button and the
     console's top line wear the bound session's colour;
@@ -374,6 +374,13 @@ class SharedConsole(unittest.TestCase):
         p1.click(".ec-stab:has-text('proj-b')")
         self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-b", 5), self.viewed(p1))
         self.assertTrue(wait_for(lambda: self.viewed(p2) == "proj-b", 5), self.viewed(p2))
+
+        # writing works from an unbound tab too: the right-click Elitra menu opens there (the binding is only about events)
+        p2.bring_to_front()
+        p2.click("h1", button="right")
+        self.assertTrue(wait_for(lambda: p2.locator(".ecm").count() == 1, 5), "no right-click menu in an unbound tab")
+        p2.keyboard.press("Escape")
+        p1.bring_to_front()
 
         # bind tab one to A: A is told, the tab is shared, tab two stays unbound
         self.inbox(A), self.inbox(B)
