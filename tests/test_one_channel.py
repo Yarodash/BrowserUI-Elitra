@@ -127,6 +127,19 @@ class Delivery(unittest.TestCase):
         self.assertEqual((o["channel_mode"], o["channel"]), ("yes", True))
 
 
+class LaunchFlag(unittest.TestCase):
+    def test_one_flag_everywhere(self):
+        sys.path.insert(0, str(ROOT))
+        sys.path.insert(0, str(ROOT / "bridge"))
+        import infra
+        import elitra_bridge
+        self.assertEqual(infra.CHANNEL_FLAG, elitra_bridge.CHANNEL_FLAG)
+        cmd = infra.terminal_cmd("C:/x", "x", ["--continue", "prompt"])
+        self.assertEqual(cmd[-3:], ["prompt", *infra.CHANNEL_FLAG])  # the flag is after the prompt
+        panel = (ROOT / ".explorer_components" / "panel.json").read_text(encoding="utf-8")
+        self.assertIn(" ".join(infra.CHANNEL_FLAG), panel)
+
+
 class FakeBridge(BaseHTTPRequestHandler):
     events = []
     def do_GET(self):

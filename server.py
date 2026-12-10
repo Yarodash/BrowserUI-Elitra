@@ -905,14 +905,8 @@ def launch_prompt(name, pid):
             f"python -u -I D:/BrowserUI-Elitra/inbox_watch.py --project {pid}")
 
 
-# after the prompt: the flag takes a list of entries and would swallow a prompt that follows it
-CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
-
-
 def launch_cmd(path, name, prompt):
-    if shutil.which("wt"):
-        return ["wt.exe", "-w", "new", "-d", path, "claude", prompt, *CHANNEL_FLAG]
-    return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", prompt, *CHANNEL_FLAG]
+    return infra.terminal_cmd(path, name, [prompt])  # + infra.CHANNEL_FLAG (the single definition)
 
 
 def watch_session(p, since):

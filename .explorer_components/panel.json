@@ -22,7 +22,7 @@
       "run": "wt -d ."
     },
     "claude": {
-      "run": "wt -d . claude --continue"
+      "run": "wt -d . claude --continue --dangerously-load-development-channels server:browser-elitra"
     },
     "gitlog": {
       "run": "wt -d . cmd /k git log --oneline -20"

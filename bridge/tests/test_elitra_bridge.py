@@ -593,8 +593,9 @@ class LauncherTest(unittest.TestCase):
         args, kw = self.calls[-1]
         self.assertEqual(kw["cwd"], str(pathlib.Path(self.tmp.name).resolve()))
         self.assertNotIn("--continue", args)  # a temp folder has no conversation
-        self.assertIn("tabc12", args[-1])
-        self.assertIn("watch --tab tabc12", args[-1])  # asks to run Monitor on this tab's events
+        self.assertEqual(args[-2:], bb.CHANNEL_FLAG)  # the channel flag goes after the prompt
+        self.assertIn("tabc12", args[-3])
+        self.assertIn("watch_tab(tabc12)", args[-3])  # asks for the channel events of this tab, no Monitor
         self.assertNotIn("CLAUDECODE", kw["env"])
         for k in ("NO_COLOR", "FORCE_COLOR", "AI_AGENT"):  # an MCP-started bridge has these; Claude would draw white
             self.assertNotIn(k, kw["env"])

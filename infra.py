@@ -39,7 +39,17 @@ ACTIONS = ("send", "continue", "new", "infra")
 CRON_LATE_S = 600
 CRON_TICK_S = 20
 LLM_TIMEOUT = 60
+# The ONE flag that gives a Claude session the claude/channel link (mcp/elitra_link.py): messages and tab events arrive as channel events.
+# It takes a list of entries, so it goes AFTER the prompt. Copies that cannot import this module (a standalone bridge, a .json panel,
+# the Explorer Panels host in D:\explorer_buttons) must carry the same text; tests/test_one_channel.py checks the bridge's copy.
 CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
+
+
+def terminal_cmd(folder, label, claude_args):
+    """Command line that opens `claude <claude_args> <CHANNEL_FLAG>` in a new terminal window in `folder` (wt, else cmd /k)."""
+    if shutil.which("wt"):
+        return ["wt.exe", "-w", "new", "-d", folder, "claude", *claude_args, *CHANNEL_FLAG]
+    return ["cmd", "/c", "start", f"Claude: {label}", "/D", folder, "cmd", "/k", "claude", *claude_args, *CHANNEL_FLAG]
 
 ROUTE_SCHEMA = {
     "type": "object",
@@ -170,10 +180,7 @@ def spawn_claude(folder, prompt, cont, label="elitra"):
     extra = ["--continue"] if cont else []
     if os.environ.get("ELITRA_FAKE_SPAWN"):
         return {"pid": 0, "cmd": ["fake", folder, *extra, prompt]}
-    if shutil.which("wt"):
-        cmd = ["wt.exe", "-w", "new", "-d", folder, "claude", *extra, prompt, *CHANNEL_FLAG]
-    else:
-        cmd = ["cmd", "/c", "start", f"Claude: {label}", "/D", folder, "cmd", "/k", "claude", *extra, prompt, *CHANNEL_FLAG]
+    cmd = terminal_cmd(folder, label, [*extra, prompt])
     proc = subprocess.Popen(cmd, cwd=folder, env=clean_env())
     return {"pid": proc.pid, "cmd": cmd}
 

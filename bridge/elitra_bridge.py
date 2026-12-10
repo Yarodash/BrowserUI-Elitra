@@ -485,6 +485,10 @@ def claude_project_dir(folder):
         return None
 
 
+# Same text as infra.CHANNEL_FLAG (the bridge runs standalone, cannot import it; tests/test_one_channel.py compares them).
+CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
+
+
 def launch_claude(lid, tab=""):
     """Open a new console in a bound folder: claude [--continue] "check the shared tab"."""
     entry = next((d for d in load_launchers() if d["id"] == lid), None)
@@ -503,12 +507,12 @@ def launch_claude(lid, tab=""):
     proj = claude_project_dir(folder)
     cont = bool(proj and any(proj.glob("*.jsonl")))
     # Only fixed text and the validated tab id go on the command line (never the page's url or title).
-    watch_cmd = f"python -I {pathlib.Path(__file__).resolve().as_posix()} watch" + (f" --tab {tab}" if tab else "")
     prompt = (f"Чекни вкладку браузера{' ' + tab if tab else ''}, которой со мной поделились: MCP browser-elitra "
-              f"(tabs, snapshot, text). Посмотри, что там открыто, и скажи, что видишь. Потом включи Monitor на "
-              f"события этой вкладки (persistent, по строке JSON на событие): {watch_cmd} - и реагируй на то, что "
-              f"я там делаю (переходы, клики, ввод, диалоги, новые сообщения).")
-    args = [exe] + (["--continue"] if cont else []) + [prompt.replace(";", ",")]  # ';' splits wt's command line
+              f"(tabs, snapshot, text). Посмотри, что там открыто, и скажи, что видишь. Потом вызови инструмент "
+              f"watch_tab{'(' + tab + ')' if tab else ''}: события этой вкладки (переходы, клики, диалоги, новые вкладки) "
+              f"придут сюда как channel-события «#tab ...» - реагируй на то, что я там делаю.")
+    # the flag goes after the prompt: it takes a list of entries and would swallow a prompt that follows it
+    args = [exe] + (["--continue"] if cont else []) + [prompt.replace(";", ","), *CHANNEL_FLAG]  # ';' splits wt's command line
     kw = {"cwd": folder, "env": env, "stdin": None, "stdout": None, "stderr": None, "close_fds": True}
     # Windows Terminal, not a bare console: a new conhost window has no virtual-terminal mode, and Claude then
     # draws everything without colours.
