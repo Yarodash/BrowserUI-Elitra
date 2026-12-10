@@ -1,10 +1,13 @@
 // Pen drawing over the current page, sent to Claude as a picture (user-only, page-bound function: docs/INFRA.md, Parity table).
 // <DrawOverlay store host onClose/>: a full-viewport canvas (portal into `host`), a toolbar with text labels.
 // Strokes are kept in CSS px (redrawn on resize / undo); the canvas itself is transparent, the white sheet is CSS.
+// Voice: the microphone is on while the sheet is open (store.startMic with partials = word times); words are bound to the objects
+// being drawn (ui/drawSpeech.js), numbered markers + the spoken text are painted on the canvas, so they are in the PNG, and «1: …, 2: …» goes in the message.
 // Send: «По странице» = screenshot of this tab from the server (store.drawShot) + the drawing composited over it on a canvas;
 // «Чистый лист» or no screenshot = the drawing alone on white. Upload + message = exactly like a photo (store.upload + store.send).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { groupStrokes, assignWords, drawMarkers } from './drawSpeech.js';
 
 const PRESETS = ['#e5231b', '#ff8a00', '#ffd400', '#2ecc40', '#1e90ff', '#8e44ad', '#000000', '#ffffff'];
 const Z = 2147483646;
@@ -83,6 +86,9 @@ export function DrawOverlay({ store, host, onClose }) {
   const [err, setErr] = useState('');
   const [hidden, setHidden] = useState(false);  // while the screenshot is taken the overlay must not be on it
   const [count, setCount] = useState(0);
+  const [mic, setMic] = useState('🎙 включаю микрофон…');
+  const speech = useRef({ done: [], part: [] });  // finished words + the phrase being spoken: [{w, t}]
+  const stopMic = useRef(null);
   const cv = useRef(null);
   const strokes = useRef([]);
   const cur = useRef(null);
@@ -99,6 +105,8 @@ export function DrawOverlay({ store, host, onClose }) {
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const st of strokes.current) paintStroke(ctx, st);
+    const objs = groupStrokes(strokes.current);
+    if (objs.length) drawMarkers(ctx, objs, assignWords(objs, speech.current.done.concat(speech.current.part)).texts, c.clientWidth, c.clientHeight, 1);
   }, []);
   const fit = useCallback(() => {
     const c = cv.current;
@@ -114,8 +122,20 @@ export function DrawOverlay({ store, host, onClose }) {
     return () => window.removeEventListener('resize', fit);
   }, [fit]);
 
+  useEffect(() => {  // the microphone lives as long as the sheet
+    let alive = true;
+    const stop = store.startMic({
+      status: (t) => { if (alive) setMic(t); },
+      text: (_t, p) => { if (!alive) return; if (p && p.words) speech.current.done = speech.current.done.concat(p.words); speech.current.part = []; redraw(); },
+      partial: (w) => { if (alive) { speech.current.part = w; redraw(); } },
+      end: () => {},
+    }, { partials: true });
+    stopMic.current = stop;
+    return () => { alive = false; stop(); };
+  }, [store, redraw]);
+
   const undo = useCallback(() => { strokes.current.pop(); setCount(strokes.current.length); redraw(); }, [redraw]);
-  const clear = () => { strokes.current = []; setCount(0); redraw(); };
+  const clear = () => { strokes.current = []; speech.current = { done: [], part: [] }; setCount(0); redraw(); };
   useEffect(() => {  // Esc closes, Ctrl+Z undoes (not while typing the comment); the page gets none of the keys meanwhile
     const k = (e) => {
       const typing = e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'color' && e.target.type !== 'range';
@@ -144,7 +164,8 @@ export function DrawOverlay({ store, host, onClose }) {
     const c = cv.current;
     c.setPointerCapture(e.pointerId);
     const L = live.current;
-    cur.current = { id: e.pointerId, color: L.color, size: L.size, erase: L.erase, pts: [pt(e, c)] };
+    const now = Date.now();
+    cur.current = { id: e.pointerId, color: L.color, size: L.size, erase: L.erase, pts: [pt(e, c)], t0: now, t1: now };
     strokes.current.push(cur.current);
     redraw();
     e.preventDefault();
@@ -155,11 +176,13 @@ export function DrawOverlay({ store, host, onClose }) {
     const c = cv.current;
     const evs = e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
     for (const ev of evs.length ? evs : [e]) st.pts.push(pt(ev, c));
+    st.t1 = Date.now();
     redraw();
   };
   const up = (e) => {
     const st = cur.current;
     if (!st || st.id !== e.pointerId) return;
+    st.t1 = Date.now();
     cur.current = null;
     setCount(strokes.current.length);
     redraw();
@@ -168,6 +191,7 @@ export function DrawOverlay({ store, host, onClose }) {
   const send = async () => {
     if (busy) return;
     setErr('');
+    if (stopMic.current) { stopMic.current(); stopMic.current = null; }  // nothing is said into the picture after Send
     const c = cv.current;
     let shot = null, note = '';
     try {
@@ -197,6 +221,10 @@ export function DrawOverlay({ store, host, onClose }) {
       const file = new File([blob], 'drawing.png', { type: 'image/png' });
       const up1 = await store.upload(file);
       let text = comment.trim();
+      const objs = groupStrokes(strokes.current);
+      const sp = assignWords(objs, speech.current.done.concat(speech.current.part));
+      if (sp.summary) text = (text ? text + '\n' : '') + 'Подписи к объектам на рисунке (по номерам): ' + sp.summary;
+      if (sp.loose) text = (text ? text + '\n' : '') + 'Сказано голосом: ' + sp.loose;
       if (!paper && !shot) text = (text ? text + '\n' : '') + '(скриншот страницы не получился: ' + note + ' — только рисунок, без страницы)';
       store.send(text, null, [{ file: up1.file, url: URL.createObjectURL(blob) }]);
       onClose();
@@ -239,7 +267,8 @@ export function DrawOverlay({ store, host, onClose }) {
         {B('Отправить Claude', send, S.primary)}
         <button type="button" style={S.btn} title="Esc" onClick={onClose} disabled={!!busy}>Закрыть</button>
       </div>
-      {busy || err ? <div style={{ ...S.status, color: err ? '#ff7b72' : '#e6edf3' }}>{err || busy}</div> : null}
+      <div style={{ ...S.status, left: 12, bottom: 12, transform: 'none', opacity: 0.9 }}>{mic}</div>
+      {busy || err ? <div style={{ ...S.status, bottom: 48, color: err ? '#ff7b72' : '#e6edf3' }}>{err || busy}</div> : null}
     </div>,
     host);
 }

@@ -338,9 +338,9 @@ export function createStore(ctx) {
   let ctxBusy = false;
 
   // ---------------------------------------------------------------- microphone (dictation by server.py)
-  // h = {status(text), text(phrase), end()}; returns stop().
+  // h = {status(text), text(phrase, rawPhrase), end(), [partial(words)]}; opts.partials asks for word timing (phrase.words = [{w,t}], partial(words) = the phrase being spoken); returns stop().
   const OWNER = Math.random().toString(36).slice(2) + Date.now().toString(36);  // this tab's id for the server's microphone ownership
-  function startMic(h) {
+  function startMic(h, opts) {
     let on = true, timer = null, vafter = 0;
     async function tick() {
       if (!on) return;
@@ -348,7 +348,8 @@ export function createStore(ctx) {
         const s = await api.get('/api/voice?after=' + vafter + '&owner=' + OWNER);
         if (!on) return;
         if (s.owner && s.owner !== OWNER) { on = false; (h.lost || h.end)(); return; }  // another tab took the microphone over
-        for (const p of s.phrases || []) { h.text(p.text); vafter = p.id; }
+        for (const p of s.phrases || []) { h.text(p.text, p); vafter = p.id; }
+        if (h.partial && s.partial) h.partial(s.partial);
         if (!s.on) { on = false; h.status('🎙 ' + (s.status || 'выключен')); h.end(); return; }
         if (h.wait) h.wait(!!s.wait);
         h.status(s.wait ? '🎙 слушаю дальше…' : '🎙 говорите · ' + (s.status || ''));
@@ -356,7 +357,7 @@ export function createStore(ctx) {
       if (on) timer = setTimeout(tick, 300);
     }
     h.status('🎙 включаю микрофон…');
-    api.post('/api/voice/start', { language: 'ru', owner: OWNER }).then((s) => {
+    api.post('/api/voice/start', { language: 'ru', owner: OWNER, ...(opts && opts.partials ? { partials: true } : {}) }).then((s) => {
       if (!on) return;
       vafter = s.next;
       if (h.on) h.on();

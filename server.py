@@ -484,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "read": read_mark(p, str(data.get("session") or "")[:80], upto)})
         if path == "/api/voice/start":
             lang = data.get("language") if data.get("language") in ("ru", "uk", "en") else "ru"
-            return self.send_json(voice_start(lang, str(data.get("owner") or "")[:64]))
+            return self.send_json(voice_start(lang, str(data.get("owner") or "")[:64], data.get("partials") is True))
         if path == "/api/voice/stop":
             return self.send_json(voice_stop(owner=str(data.get("owner") or "")[:64]))
         if path == "/api/task":
@@ -1302,11 +1302,41 @@ def agent_tasks(p):
 # job object with KILL_ON_JOB_CLOSE ends dictate.py together with this server, however the server ends.
 VOICE_DIR = Path("D:/claude_voice_record")
 VOICE_IDLE_S = 5
-VOICE = {"proc": None, "status": "", "wait": False, "next": 0, "phrases": [], "seen": 0.0, "owner": ""}
+VOICE = {"proc": None, "status": "", "wait": False, "next": 0, "phrases": [], "seen": 0.0, "owner": "",
+         "partials": False, "cur": []}
+# partials: dictate.py --partials also prints "#partial: <unix_ms> <text>" for every interim frame (the service sends no word
+# timestamps, so a word's time = when it first appeared in the growing text). "cur" = the words of the phrase being spoken
+# [{"w", "t"}]; a finished phrase carries them as phrases[].words. Only with partials=true; other clients see nothing new.
 # owner = a random per-tab id: /api/voice/start {owner} makes that tab the owner (a newer start takes over), /api/voice/stop {owner}
 # only stops while that tab is still the owner, /api/voice returns the owner so a tab that lost it stops polling. No owner = the old behaviour.
 VOICE_LOCK = threading.Lock()
 PHRASE = re.compile(r"^\[\d\d:\d\d:\d\d\] (.*)$")
+PARTIAL = re.compile(r"^#partial: (\d+) (.*)$")
+
+
+def _wkey(w):
+    return re.sub(r"[^\w]+", "", w.lower())
+
+
+def partial_words(cur, t, text):
+    """Words of the growing text: the common prefix with the previous words keeps its times, new / revised words get t."""
+    new = text.split()
+    out = []
+    for i, w in enumerate(new):
+        if i < len(cur) and _wkey(cur[i]["w"]) == _wkey(w):
+            out.append({"w": w, "t": cur[i]["t"]})
+        else:
+            out.append({"w": w, "t": t})
+    return out
+
+
+def phrase_words(cur, text, now_ms):
+    """Words of a finished phrase with times taken from the partials (missing ones: the last known time, else now)."""
+    out = []
+    last = cur[-1]["t"] if cur else now_ms
+    for i, w in enumerate(text.split()):
+        out.append({"w": w, "t": cur[i]["t"] if i < len(cur) else last})
+    return out
 _JOB = None
 
 
@@ -1348,6 +1378,8 @@ def kill_with_server(proc):
 def voice_state(after=None):
     d = {"on": VOICE["proc"] is not None and VOICE["proc"].poll() is None, "status": VOICE["status"],
          "wait": VOICE["wait"], "next": VOICE["next"], "owner": VOICE["owner"]}
+    if VOICE["partials"]:
+        d["partial"] = VOICE["cur"]
     if after is not None:
         d["phrases"] = [p for p in VOICE["phrases"] if p["id"] > after]
     return d
@@ -1360,13 +1392,20 @@ def voice_read(proc):
             if VOICE["proc"] is not proc:
                 continue
             m = PHRASE.match(line)
-            if line.startswith("#status:"):
+            mp = PARTIAL.match(line)
+            if mp:
+                VOICE["cur"] = partial_words(VOICE["cur"], int(mp.group(1)), mp.group(2))
+            elif line.startswith("#status:"):
                 VOICE["status"] = line[len("#status:"):].strip()
             elif line in ("#wait", "#go"):
                 VOICE["wait"] = line == "#wait"
             elif m:
                 VOICE["next"] += 1
-                VOICE["phrases"] = (VOICE["phrases"] + [{"id": VOICE["next"], "text": m.group(1)}])[-50:]
+                ph = {"id": VOICE["next"], "text": m.group(1)}
+                if VOICE["partials"]:
+                    ph["words"] = phrase_words(VOICE["cur"], m.group(1), int(time.time() * 1000))
+                VOICE["cur"] = []
+                VOICE["phrases"] = (VOICE["phrases"] + [ph])[-50:]
                 VOICE["wait"] = False
     proc.wait()
     with VOICE_LOCK:
@@ -1374,14 +1413,28 @@ def voice_read(proc):
             VOICE.update(proc=None, wait=False, status="диктовка завершилась" + (": " + VOICE["status"] if VOICE["status"] else ""))
 
 
-def voice_start(language, owner=""):
+def voice_start(language, owner="", partials=False):
+    old = None
     with VOICE_LOCK:
         VOICE["seen"] = time.time()
         VOICE["owner"] = owner  # a newer start takes the microphone over (also when it is already running)
         if VOICE["proc"] is not None and VOICE["proc"].poll() is None:
+            if not partials or VOICE["partials"]:
+                return voice_state()
+            old = VOICE["proc"]  # running without --partials: restart it with them
+            VOICE["proc"] = None
+    if old is not None:
+        old.terminate()
+        try:
+            old.wait(3)
+        except subprocess.TimeoutExpired:
+            pass
+    with VOICE_LOCK:
+        if VOICE["proc"] is not None and VOICE["proc"].poll() is None:
             return voice_state()
-        VOICE.update(status="включаю микрофон…", wait=False)
-        proc = subprocess.Popen([sys.executable, "-u", "dictate.py", "--language", language], cwd=VOICE_DIR,
+        VOICE.update(status="включаю микрофон…", wait=False, partials=bool(partials), cur=[])
+        cmd = [sys.executable, "-u", "dictate.py", "--language", language] + (["--partials"] if partials else [])
+        proc = subprocess.Popen(cmd, cwd=VOICE_DIR,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
@@ -1398,7 +1451,7 @@ def voice_stop(status="микрофон выключен", owner=""):
         if owner and VOICE["owner"] and owner != VOICE["owner"]:
             return voice_state()  # another tab owns the microphone now: leave it on
         proc = VOICE["proc"]
-        VOICE.update(proc=None, wait=False, status=status, owner="")
+        VOICE.update(proc=None, wait=False, status=status, owner="", partials=False, cur=[])
         d = voice_state()
     if proc is not None and proc.poll() is None:
         proc.terminate()
