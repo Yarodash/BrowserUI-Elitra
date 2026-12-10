@@ -42,7 +42,7 @@
   #hist .pv { flex: 1; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #agents .ag { border: 1px solid #e2e5ea; border-radius: 6px; padding: 6px 10px; margin: 6px 0; background: #fff; }
   #agents .ag .t { color: #444; } #agents .ag .n { color: #666; font-size: 13px; } #agents .ag .mt { color: #777; font-size: 12px; }
-  .st { font-weight: 600; } .st.running { color: #1f9d55; } .st.stuck { color: #c0392b; } .st.done, .st.stopped, .st.stale { color: #777; }
+  .st { font-weight: 600; } .st.running { color: #1f9d55; } .st.stuck { color: #c0392b; } .st.done, .st.stopped, .st.stale, .st.interrupted { color: #777; }
   #msg { position: fixed; right: 16px; bottom: 16px; background: #1c1e21; color: #fff; padding: 8px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; max-width: 420px; }
   #msg.show { opacity: .95; }
 </style>
@@ -197,7 +197,7 @@ $('b-prompt').onclick = async () => {
   toast(r.error || (r.changed ? 'Сохранено, старая версия в истории' : 'Без изменений')); loadHistory();
 };
 
-const AGST = { running: 'работает', stuck: 'завис', done: 'готов', stopped: 'остановлен', stale: 'давно молчит' };
+const AGST = { running: 'работает', stuck: 'завис', done: 'готов', stopped: 'остановлен', interrupted: 'оборван перезапуском', stale: 'давно молчит' };
 let agTyping = false;
 function agRow(a) {
   const d = document.createElement('div'); d.className = 'ag';

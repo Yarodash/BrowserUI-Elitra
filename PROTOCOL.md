@@ -23,7 +23,7 @@
 ## Агенты
 Работу раздавай агентам (Agent, model sonnet), сам проверяй и сливай. В задаче агента пропиши:
 - прогресс каждые ~30 с в `D:\BrowserUI-Elitra\agents\<key>.json`:
-  `{"name", "model", "task", "percent": 0-100, "note", "ts", "project": "<id>", "epic": "<epic id>"}`;
+  `{"name", "model", "task", "percent": 0-100, "note", "ts", "project": "<id>", "epic": "<epic id>"}` (необязательно `"run_id"` — agentId запуска, если он известен: точная склейка со стримом инфра-агента);
 - ответ пользователю — строкой `{"ts", "from": "agent", "text"}` в `agents\<key>.chat.jsonl`;
 - никогда не убивать процессы по имени или шаблону (только свой PID) и не трогать порт 8790.
 

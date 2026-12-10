@@ -92,7 +92,13 @@ The infra session is a **managed Claude process owned by server.py**, not a manu
 - Background agents of the infra agent (`infra_agents.py`): `GET /api/infra/agents` → `{agents: [{key, name, model, task, percent,
   note, updated_ago_s, request, status, source}], active}`; sources: `agents/<key>.json` (progress the agent writes) + the infra
   agent's stream (`agent_start` / `agent_event` records in `data/infra/transcript.jsonl`; key = `agents\<key>.json` found in the
-  Agent prompt). status: running · stuck (no update > 5 min) · done · stopped · stale (silent > 1 h); done/stopped/stale kept 24 h.
+  Agent prompt). Stream records also carry `agent_launch` (tool_use id → agentId), `agent_resume` (SendMessage to an agentId) and `agent_event`
+  as JSON `{task_id, status, summary, raw}`; a launch is glued to `agents/<key>.json` by key, json `run_id` (agentId), description
+  words, then time, so one agent = one row (`source` shows `stream+file`). status: running · stuck (live run — started after the
+  last infra-agent process start — with no update > 5 min) · done (task-notification completed, or percent 100) · stopped
+  (stopped/killed/failed, text in note; a SendMessage resume makes it live again) · interrupted («оборван перезапуском»: launched
+  before the last process start/stop marker `запущен pid …` in the stream, not finished; grey, not counted as active) · stale
+  (file only, silent > 1 h); done/stopped/interrupted/stale kept 24 h.
   `POST /api/infra/agents/message {key, text}` / `/stop {key}` do not touch processes: the infra agent gets
   `[агенту <key>] <text>` / `[остановить агента <key>]` on stdin and does SendMessage / TaskStop itself.
 - Admin page `http://127.0.0.1:8790/admin` (and a «Инфра-агент» section in the ⋮ menu linking to it): status,

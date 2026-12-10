@@ -434,7 +434,7 @@ async def infra_agent_send(text: str) -> str:
 
 @mcp.tool()
 async def infra_agents() -> str:
-    """Background agents of the infra agent: key, name, model, task, percent, note, updated_ago_s, request, status (running|stuck|done|stopped)."""
+    """Background agents of the infra agent: key, name, model, task, percent, note, updated_ago_s, request, status (running | stuck = live run silent > 5 min | done | stopped | interrupted = launched before the last infra agent restart and not finished | stale). Stream launches are glued to agents/<key>.json, one row per agent."""
     return await api("GET", "/api/infra/agents")
 
 
