@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.23
+// @version      3.24
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -99,21 +99,25 @@
   const json = (r) => { try { return JSON.parse(r.responseText); } catch (e) { return null; } };
 
   // ------------------------------------------------------------------------------------------ events
-  let outbox = [], flushTimer = null, lastSig = '', lastSigAt = 0;
-  function emit(ev) {
+  // at: where on the screen it happened (a point / rect, not sent): the agent cursor shows a forwarded event flying there
+  let outbox = [], outAt = [], flushTimer = null, lastSig = '', lastSigAt = 0;
+  function emit(ev, at) {
     if (!S.shared || !S.tab) return;
     const sig = JSON.stringify(ev);
     if (sig === lastSig && Date.now() - lastSigAt < 2000) return;  // dedupe repeats
     lastSig = sig; lastSigAt = Date.now();
-    outbox.push(ev);
-    if (outbox.length > 100) outbox = outbox.slice(-100);
+    outbox.push(ev); outAt.push(at || null);
+    if (outbox.length > 100) { outbox = outbox.slice(-100); outAt = outAt.slice(-100); }
     if (!flushTimer) flushTimer = setTimeout(flush, 300);
   }
   function flush() {
     clearTimeout(flushTimer); flushTimer = null;
     if (!outbox.length || !S.tab) return Promise.resolve();
-    const batch = outbox; outbox = [];
-    return api('POST', '/event', { tab: S.tab, frame: S.frame, url: location.href, title: document.title, events: batch }, 10000);
+    const batch = outbox, ats = outAt; outbox = []; outAt = [];
+    const p = api('POST', '/event', { tab: S.tab, frame: S.frame, url: location.href, title: document.title, events: batch }, 10000);
+    // the bridge answers which of them go to which sessions (fwd, to): those fly into the sessions' cursors
+    p.then((r) => { if (IS_TOP && r && r.status === 200) acFed(ats, json(r)); }, () => {});
+    return p;
   }
 
   function labelOf(el) {
@@ -197,13 +201,15 @@
     const el = t.closest('a,button,select,label,summary,input,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[onclick]') ||
       (getComputedStyle(t).cursor === 'pointer' ? t : null);
     if (!el || isText(el)) return;  // clicking into a text field: its value comes with the "input" event
-    emit({ type: 'click', el: describe(el) });
+    emit({ type: 'click', el: describe(el) }, { x: e.clientX, y: e.clientY });
   }, true);
   document.addEventListener('submit', (e) => {
     if (!S.shared || !e.isTrusted) return;
     flushTyping();
     const f = e.target;
-    emit({ type: 'submit', form: { action: clip(f.action || '', 150), name: f.name || f.id || '', path: cssPath(f) }, button: e.submitter ? describe(e.submitter) : null });
+    const sb = (e.submitter || f).getBoundingClientRect();
+    emit({ type: 'submit', form: { action: clip(f.action || '', 150), name: f.name || f.id || '', path: cssPath(f) }, button: e.submitter ? describe(e.submitter) : null },
+      { x: sb.left + sb.width / 2, y: sb.top + Math.min(sb.height / 2, 40) });
   }, true);
 
   // selected text: one event once the selection has stopped changing for 700 ms (dragging changes it many times).
@@ -237,7 +243,13 @@
     if (r.field) ev.field = r.field;
     if (r.path) ev.path = r.path;
     if (r.context && r.context !== squash(text)) ev.context = r.context;
-    emit(ev);
+    let at = null;
+    try {
+      const a = document.activeElement, sel = window.getSelection();
+      const b = r.field && a ? a.getBoundingClientRect() : sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      if (b && (b.width || b.height)) at = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    } catch (e) { /* ignore */ }
+    emit(ev, at);
   }
   document.addEventListener('selectionchange', () => {
     if (!S.shared || S.busy) return;
@@ -868,6 +880,10 @@
     '@keyframes acpu{0%{box-shadow:0 0 0 0 hsl(var(--h) 92% 58% / .55)}100%{box-shadow:0 0 0 12px hsl(var(--h) 92% 58% / 0)}}',
     '@keyframes acf{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(0,-4px) scale(1.22)}}',
     '@keyframes acr{to{transform:rotate(360deg)}}@keyframes acd{to{stroke-dashoffset:-10}}',
+    '.uf{position:fixed;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:#fff;opacity:0;will-change:transform,opacity;',
+    'box-shadow:0 0 0 1.5px rgba(40,44,52,.45),0 0 8px 2px rgba(255,255,255,.85)}',
+    '.gh{position:fixed;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid var(--c);opacity:0;',
+    'box-shadow:0 0 10px 2px var(--g)}',
     '.tip{position:fixed;left:0;top:0;max-width:340px;padding:7px 10px 8px;border-radius:9px;background:rgba(22,24,30,.95);color:#eef1f6;',
     'font:12px/1.4 ' + AC_FONT + ';border:1px solid hsl(var(--h) 92% 58% / .85);box-shadow:0 8px 24px rgba(0,0,0,.35);opacity:0;',
     'transition:opacity .15s ease;white-space:normal;overflow-wrap:anywhere}',
@@ -1562,6 +1578,75 @@
     const vw = acVw(), vh = acVh(), w = c.tip.offsetWidth || 240, h = c.tip.offsetHeight || 60;
     const x = Math.min(vw - w - 8, Math.max(8, acPtr.x + 14)), y = acPtr.y + 18 + h > vh - 8 ? Math.max(8, acPtr.y - 14 - h) : acPtr.y + 18;
     c.tip.style.translate = Math.round(x) + 'px ' + Math.round(y) + 'px';
+  }
+  // ---- the user's own events into the agent: an event of this tab the bridge forwards to a session (a `#tab …` line:
+  // click, selection, submit, dialog, page) sends a small white particle from where it happened along a short curve into
+  // that session's cursor (its dot / frame / dock place; no cursor on screen: a brief ghost of it in the dock), which
+  // takes it in with a pulse. One particle per session per FEED_MS (a burst of clicks: one); «События в консоль» off or
+  // nobody watching: nothing flies. WAAPI transform / opacity only; reduced motion: just the pulse.
+  const AC_FEED_MS = 900;
+  const acFeedAt = new Map();
+  const acFeedLog = [];
+  function acFed(ats, r) {
+    if (!r || !Array.isArray(r.fwd) || !Array.isArray(r.to) || !r.to.length || r.on === false) return;
+    if (!glowOn() || glowHidden || document.visibilityState === 'hidden') return;
+    const vw = acVw(), vh = acVh();
+    const idx = r.fwd.filter((i) => Number.isInteger(i) && i >= 0 && i < (ats || []).length);
+    if (!idx.length) return;
+    const at = ats[idx[idx.length - 1]] || { x: vw / 2, y: 6 };  // the newest one; a page event: the top of the page
+    const now = Date.now();
+    for (const id of r.to.slice(0, 4).map(String)) {
+      if (now - (acFeedAt.get(id) || 0) < AC_FEED_MS) continue;
+      acFeedAt.set(id, now);
+      acFeed({ x: Math.min(vw - 4, Math.max(4, at.x)), y: Math.min(vh - 4, Math.max(4, at.y)) }, id);
+    }
+  }
+  function acFeedDest(id) {  // -> {p, c (the cursor) | null, hue}
+    const c = acCursors.get(id);
+    if (c && c.state !== 'off') {
+      if (c.state === 'frame' && c.shown) return { p: acCenter(c.shown), c, hue: c.hue };
+      if (c.pos) return { p: c.pos, c, hue: c.hue };
+    }
+    const used = [...acCursors.values()].map((x) => x.hue);
+    return { p: acDockPos(acVw(), acVh(), acCursors.size, acObstacles()), c: null, hue: acAgentHue({ id }, used) };
+  }
+  function acFeed(from, id) {
+    if (!acEnsureHost()) return;
+    const d = acFeedDest(id), to = d.p;
+    acFeedLog.push({ t: Date.now(), id, from, to, ghost: !d.c });
+    if (acFeedLog.length > 50) acFeedLog.shift();
+    const done = () => acAbsorb(d, id);
+    if (acReduced()) { done(); return; }
+    const u = document.createElement('div');
+    u.className = 'uf';
+    acRoot.appendChild(u);
+    const dist = acDist(from, to), ms = Math.round(Math.min(700, Math.max(380, 300 + dist * 0.35)));
+    const k = acControl(from, to), frames = [];
+    for (let i = 0; i <= 10; i++) {
+      const q = acPoint(from, k, to, i / 10);
+      frames.push({ transform: `translate(${q.x.toFixed(1)}px,${q.y.toFixed(1)}px) scale(${(1 - 0.45 * (i / 10)).toFixed(2)})`,
+        opacity: i === 0 ? 0 : i === 10 ? 0.2 : 1 });
+    }
+    const a = u.animate(frames, { duration: ms, easing: 'cubic-bezier(.4,0,.6,1)' });
+    a.onfinish = () => { u.remove(); done(); };
+    a.oncancel = () => u.remove();
+  }
+  function acAbsorb(d, id) {  // the session's cursor takes the user's event in: a pulse (or its ghost in the dock)
+    const c = d.c && acCursors.get(id) === d.c ? d.c : null;
+    if (c && c.state === 'frame') { if (c.fr.style.opacity === '1') c.pu.animate([{ transform: 'scale(1)', opacity: 0.9 }, { transform: 'scale(1.06, 1.18)', opacity: 0 }], { duration: 420, easing: 'ease-out' }); return; }
+    if (c && c.pt) {
+      c.pt.animate([{ scale: '1' }, { scale: '1.7' }, { scale: '1' }], { duration: 420, easing: 'ease-out' });
+      return;
+    }
+    const g = document.createElement('div');
+    g.className = 'gh';
+    g.style.setProperty('--c', `hsl(${d.hue} 92% 58%)`);
+    g.style.setProperty('--g', `hsl(${d.hue} 92% 58% / .45)`);
+    acRoot.appendChild(g);
+    const t = `translate(${d.p.x.toFixed(1)}px,${d.p.y.toFixed(1)}px)`;
+    const a = g.animate([{ transform: t + ' scale(.4)', opacity: 0 }, { transform: t + ' scale(1.2)', opacity: 0.9, offset: 0.35 },
+      { transform: t + ' scale(1)', opacity: 0 }], { duration: 900, easing: 'ease-out' });
+    a.onfinish = () => g.remove(); a.oncancel = () => g.remove();
   }
   // ---- hooks
   function acBegin(cmd) {  // execute(): an op starts; cmd.agent ({id, name, hue}, from the MCP server) says whose it is
