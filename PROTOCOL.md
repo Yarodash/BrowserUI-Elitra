@@ -34,9 +34,14 @@
 1. Один раз (уже есть, это тот же MCP, что даёт инструменты браузера): `claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py`
 2. Сессию запускать с `claude --dangerously-load-development-channels server:browser-elitra` (после промпта, если он есть;
    интерактивно, спросит подтверждение). Сообщения придут как `<channel source="browser-elitra" via="browser_console">` — отвечай
-   обычным текстом. Монитор `inbox_watch.py` тогда не нужен (иначе придёт дубль).
-3. Без флага канала (MCP подключён, но push нет) или без MCP: сообщение всё равно лежит в `inbox-o-<8 символов id>.jsonl`;
-   запусти `inbox_watch.py --origin <session id>` под Monitor.
+   обычным текстом. Монитор `inbox_watch.py` тогда не нужен: сервер отдаёт ему `{channel: true}`, он печатает
+   `#status: у сессии есть канал…` и выходит (дубля нет). События вкладок тоже идут каналом: `#tab <id> HH:MM:SS …` с `via="tab_event"`
+   для вкладок из «чекни вкладку tXXXX» (в сообщениях консоли), дочерних вкладок и добавленных инструментом `watch_tab(tab)`
+   (`unwatch_tab` снимает). Сервер считает origin канальным только по hello нового elitra_link (`proto>=2` и `channel_active=true`);
+   hello старой версии (без `proto`, `channel` всегда true) = «неизвестно»: сообщение идёт и в очередь канала, и в inbox-файл
+   (дубль лучше потери).
+3. Запасной путь: без флага канала (MCP подключён, но push нет) или без MCP: сообщение всё равно лежит в `inbox-o-<8 символов id>.jsonl`;
+   запусти `inbox_watch.py --origin <session id> [--tab tXXXX]` под Monitor (он же печатает `#tab` события).
 Сессию MCP определяет по `CLAUDE_CODE_SESSION_ID` и `~/.claude/sessions/<pid claude>.json` (следует за /clear).
 
 ### Подключение по фразе

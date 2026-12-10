@@ -56,7 +56,7 @@ Yarik opens himself (Ctrl+T, then a URL or bookmark) does not. Its event is `sha
 
 Next to «раздать доступ» the badge has **«▸ Claude: <папка>»** and **«▾»**. The button (or **Alt+Shift+C** on the page)
 shares the tab and has the bridge open a new console in the bound folder with
-`claude --continue "Чекни вкладку браузера <tab id> ..., потом включи Monitor: ... watch --tab <tab id>"` (without `--continue` if that folder has no conversation in
+`claude --continue "Чекни вкладку браузера <tab id> ..., потом вызови watch_tab(<tab id>)" --dangerously-load-development-channels server:browser-elitra` (without `--continue` if that folder has no conversation in
 `~/.claude/projects` yet). «▾» lists the bound folders: pick one, «×» unbinds, «+ привязать папку…» asks for a path.
 Bindings live in `data/launchers.json`. From any Claude session: the MCP tool `bind_folder` (default: that
 session's folder), or `python -I bridge/elitra_bridge.py bind <folder> [label]` / `unbind <id>` / `launchers` /
@@ -149,7 +149,14 @@ tools `connect_browser` / `disconnect_browser` / `console_status` («испол�
 it declares the experimental capability `claude/channel`, so messages typed in the console arrive as
 `<channel source="browser-elitra">` events in a session started with
 `claude --dangerously-load-development-channels server:browser-elitra` (otherwise `connect_browser` returns an
-`inbox_watch.py --origin <id>` Monitor command). It is stdlib-only, best effort and silent while Elitra is down;
+`inbox_watch.py --origin <id>` Monitor command). **One delivery path per session**: with the channel flag, `elitra_link`
+also pushes the `#tab <id> HH:MM:SS <what>` events (selection and formatting: `mcp/tab_events.py`, same as `inbox_watch.py`) of the
+session's shared tabs as channel events with `meta via="tab_event" tab=<id>`: the tabs named in «чекни вкладку tXXXX» messages from the
+console, tabs added with the tool `watch_tab(tab)` (`unwatch_tab` removes) and tabs opened from those. No Monitor is needed, and
+`bridge ... watch` is only for scripts. A session started without the flag keeps `inbox_watch.py --origin <id> [--tab tXXXX]` (it
+prints the same lines; for a session that has a channel it prints `#status: у сессии есть канал…` and exits). The hello of the link
+carries `proto: 2` and the real `channel_active` (is the claude process started with the flag): the server trusts only that; an old
+link's hello (no proto, `channel: true` always) is «unknown» and is delivered both ways (channel queue and inbox file). It is stdlib-only, best effort and silent while Elitra is down;
 the browser tools keep working without it. Session id: `CLAUDE_CODE_SESSION_ID`, corrected by `~/.claude/sessions/<claude pid>.json`.
 
 ## CLI for Claude

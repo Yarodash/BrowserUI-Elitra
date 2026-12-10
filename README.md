@@ -19,11 +19,11 @@ Claude Code прямо в браузере, одной системой: **ко�
   `bridge/tests/` — тесты. Подробно: [docs/BRIDGE.md](docs/BRIDGE.md), протокол консоли: [PROTOCOL.md](PROTOCOL.md).
 - `mcp/browser_elitra_mcp.py` + `mcp/elitra_link.py` — MCP-сервер `browser-elitra` (инструменты браузера + связь с консолью, канал `claude/channel`).
 - `data/` (не в git) — страничные скрипты, привязанные папки, логи, `cv/`. `.venv/` — Python с пакетом `mcp` (`requirements.txt`).
-- `inbox_watch.py` — Monitor в сессии Claude: сообщения из консоли и события вкладок.
+- `inbox_watch.py` — запасной путь (Monitor) только для сессии Claude без флага канала: сообщения из консоли и события вкладок. С флагом всё приходит каналом (`mcp/elitra_link.py`, `mcp/tab_events.py`), монитор не нужен и сам выходит.
 
 ## MCP
 `claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py`
-Сессию с push-сообщениями из консоли запускать с `--dangerously-load-development-channels server:browser-elitra`.
+Сессию запускать с `--dangerously-load-development-channels server:browser-elitra` (единый флаг: `infra.CHANNEL_FLAG`): сообщения из консоли и события вкладок (`#tab …`, `watch_tab`) придут каналом, один путь доставки.
 Фраза «используй browser elitra» → инструмент `connect_browser`.
 
 ## Userscript
@@ -53,7 +53,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
   перезагружается сама (черновик в поле ввода сохраняется). Ошибка сборки видна в заголовке окна консоли.
 - `web/console.js` — окно консоли; `browser/mount.js` — куда всё ставится (дашборд GitHub или кнопка «Claude» сбоку на других сайтах); `browser/entry.jsx` —
   корень React (компоненты в shadow DOM, у каждого свой ErrorBoundary).
-- `inbox_watch.py` — запускается в сессии Claude под Monitor: каждая строка — сообщение из окна.
+- `inbox_watch.py` — запасной путь для сессии без флага канала, под Monitor: каждая строка — сообщение из окна. Для сессии с каналом выходит сам.
 - Связь со страницей — через `panel.fetch` userscript Browser Elitra (мост, userscript 2.14+).
 
 ## Роутер, infra-сессия, cron, автозапуск

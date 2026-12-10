@@ -25,6 +25,8 @@ User types a prompt (any site: ⋮ menu field «Открыть Claude…», or A
      send to the infra session (or `--continue` in D:\BrowserUI-Elitra if it is not live).
 3. Executes: `send`/`infra` live → same path as `/api/send` with `origin`; otherwise spawn like
    `/api/projects/add` does (`wt.exe -w new -d <folder> claude [--continue] "<prompt + tab hint>" --dangerously-load-development-channels server:browser-elitra`).
+   The flag comes from the single `infra.CHANNEL_FLAG` / `infra.terminal_cmd` (also used by `/api/projects/add`; the badge launcher
+   in the bridge and `.explorer_components/panel.json` carry the same text, checked by `tests/test_one_channel.py`).
    If a tab is given, the prompt gets the suffix «(вкладка tXXXX: url)» and the tab is shared first.
 4. Returns `{ok, decision, delivered_to | spawned_pid}` and appends a line to `data/route.jsonl`.
    On a router failure (claude missing, timeout 60 s, bad JSON) → fall back to `infra`.
