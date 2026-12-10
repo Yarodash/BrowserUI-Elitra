@@ -123,7 +123,7 @@ function renderStatus(s) {
 
 let next = 0, first = true;
 function addMsg(it) {
-  if (it.role === 'agent_start' || it.role === 'agent_event') return;
+  if (['agent_start', 'agent_event', 'agent_launch', 'agent_resume'].includes(it.role)) return;
   const d = document.createElement('div');
   d.className = 'm ' + it.role; d.dataset.role = it.role;
   const w = document.createElement('span'); w.className = 'who'; w.textContent = (ROLE[it.role] || it.role) + ' · ' + new Date(it.ts * 1000).toLocaleTimeString('ru-RU');

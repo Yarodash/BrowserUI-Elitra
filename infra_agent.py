@@ -197,6 +197,8 @@ def normalize(d):
             elif b.get("type") == "tool_use":
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 out.append(("tool", f"{b.get('name')} {json.dumps(b.get('input'), ensure_ascii=False)[:500]}"))
+                if b.get("name") == "SendMessage" and isinstance(inp.get("to"), str):  # resumes a background agent (infra_agents.py)
+                    out.append(("agent_resume", json.dumps({"to": inp["to"]}, ensure_ascii=False)))
                 if b.get("name") == "Agent":  # structured launch record for infra_agents.py
                     m = re.search(r"agents[\\/]+([A-Za-z0-9_.-]+?)\.json", str(inp.get("prompt") or ""))
                     out.append(("agent_start", json.dumps({"id": b.get("id"), "description": inp.get("description"), "model": inp.get("model"),
@@ -205,9 +207,22 @@ def normalize(d):
     if t == "user":
         c = (d.get("message") or {}).get("content")
         if isinstance(c, str) and "<task-notification>" in c:
-            return [("agent_event", c[:3000])]
+            def tag(n):
+                m = re.search(rf"<{n}>(.*?)</{n}>", c, re.S)
+                return m.group(1).strip() if m else None
+            return [("agent_event", json.dumps({"task_id": tag("task-id"), "status": tag("status"), "summary": (tag("summary") or "")[:600],
+                                                "raw": c[:3000]}, ensure_ascii=False))]
         if isinstance(c, list):
-            return [("tool", "→ " + (flat(b.get("content")) or "")[:800]) for b in c if isinstance(b, dict) and b.get("type") == "tool_result"]
+            out = []
+            for b in c:
+                if not isinstance(b, dict) or b.get("type") != "tool_result":
+                    continue
+                txt = flat(b.get("content")) or ""
+                out.append(("tool", "→ " + txt[:800]))
+                m = re.search(r"Async agent launched.*?agentId:\s*([A-Za-z0-9]+)", txt, re.S)
+                if m:  # tool_use id -> agentId, for infra_agents.py
+                    out.append(("agent_launch", json.dumps({"id": b.get("tool_use_id"), "agent_id": m.group(1)})))
+            return out
         return []
     if t == "result":
         txt = d.get("result") if isinstance(d.get("result"), str) else ""
