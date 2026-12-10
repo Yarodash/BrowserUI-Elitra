@@ -52,7 +52,9 @@ Ctrl / Shift click, "Open link in new tab", or a button that calls `window.open`
 cannot see a tab's opener (and `rel=noopener` hides it), so each click in a shared tab leaves a token in GM
 storage for 20 s; a brand-new tab that loads in that time takes it (one token per tab that opened). A tab
 Yarik opens himself (Ctrl+T, then a URL or bookmark) does not. Its event is `share` with `reason: child` and
-`from: <opener tab id>`.
+`from: <opener tab id>`. (v3.28) The child also takes the opener's binding to a session (🔗) when it has one: the token
+carries it (`cbChildShare.bind`, only from the top page, only a non-empty session id), the new tab is bound to the same
+session and sends the `bind` event at once, like a tab opened with the `open` op.
 
 ## «▸ Claude»: open Claude Code in a folder to check the tab (v2.7; in the console's terminal since v3.27)
 
@@ -133,6 +135,8 @@ registered handlers or slots counts as running even without a stop function. Exa
 - v3.25: **one Elitra console for all tabs, a binding per tab** (see «One console, a binding per tab» below): the userscript keeps
   the console's shared settings in GM storage (`cbConsole`, published as `<html data-cb-console>`) and each tab's binding with the
   tab (`GM_saveTab`, published as `<html data-cb-bind>`); `cb-unbind` / `cb-unbind-result`; «Забрать» also unbinds.
+- v3.28: **a tab opened from a shared tab also takes its binding** (`cbChildShare.bind`, non-empty session id only, top page only) and
+  **the console's place and view are per browser tab** (see «One console, a binding per tab»).
 - v3.26: **the binding works both ways** (see «Two-way: only the bound session works with the tab» below): the top page sends
   the tab's binding with every `/next` poll (`bind=<session id>&bindl=<label>`, empty = unbound) and at once as a `bind` event
   (`{type: "bind", session, label}`, a key event, never forwarded as a `#tab` line); a tab the bound session opens with the `open`
@@ -197,8 +201,13 @@ tab is treated as if the global switch were off for it alone: no `#tab …` line
 ### One console, a binding per tab (userscript 3.25+)
 The Elitra console (page script `elitra-console`, `browser/mount.js` + `browser/store.js` + `ui/App.jsx`) is ONE console for all
 browser tabs: its window (place, size, open / closed, full screen) and the session / project it shows are the same in every tab and
-on every site, live (a change in one tab shows in the others). They live in the userscript's GM storage `cbConsole`
-(`{open, geo: {right, top, width, height}, full, origin, originLabel, proj}`), published on `<html data-cb-console>` (JSON) and changed
+on every site. **Since 3.28 they are per browser tab**: every key except the shared ones (`tchat`: which sessions' terminals show the
+chat, a sessions' matter, not the window's place) lives with the tab (`GM_saveTab`, `t.view`) and a change in another tab does not move,
+open, close or switch this tab's console. `cbConsole` then keeps the last value of every key = the «last choice»: a tab that has no
+settings yet (Ctrl+T) starts from it and saves it at once; a tab opened from another by a click (`cbChildShare.view`, also from an
+unshared tab: the token then has `share: false` and carries only the settings) takes its opener's. The list of shared keys is
+`sharedKeys()` in the userscript. They live in the userscript's GM storage `cbConsole`
+(`{open, geo: {right, top, width, height}, full, min, mini, origin, originLabel, proj, term, tchat}`), published on `<html data-cb-console>` (JSON) and changed
 by the page with the window event `cb-console-set` (detail: a JSON patch, `null` removes a key); another tab's change arrives
 through `GM_addValueChangeListener`. Without that attribute (an older userscript) the console keeps them per site / per tab as before.
 The console shows the chat in every tab, bound or not.
@@ -210,7 +219,7 @@ attribute = not bound). Two icon buttons at the right end of the console's sessi
   gets «чекни вкладку tXXXX (url)» (its `elitra_link` watches the tab = `watch_tab`), the session bound before gets
   «отпусти вкладку tXXXX (…)» (`mcp/tab_events.py` drops the tab = `unwatch_tab`). «Отвязать» = `cb-unbind`: the session is
   released and the tab is taken back (= «Забрать», which also clears the binding). The badge menu «Консоль ▾» binds the same way.
-  Binding does not change what the console shows; a click on a session tab only views that session (in all tabs).
+  Binding does not change what the console shows; a click on a session tab only views that session (in this browser tab).
 - 🔔 this tab's «События в консоль» (above); the switch for all tabs stays the ⋮ tile.
 The binding is about the tab, both ways (the tab's user events go to the session; only that session works with the tab, see
 below); writing is not: from any tab the console (also its right-click menu) writes to whichever session it shows. A hidden tab
@@ -426,7 +435,7 @@ Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value
   keyboard in the terminal, typing, one tab per origin with terminal / chat, registry waiting, a hidden tab drops its poll,
   kill + «Продолжить» = --resume, `/api/projects/add` and the bridge's `launch` op as host sessions, `cb-term-open`):
   `python -I tests/test_console_terminal.py` (`ELITRA_SHOTS=<dir>`); the transport: `node --test tests/test_term_conn.mjs`.
-- One console for all tabs + a binding per tab, two tabs on two origins running the real userscript and console in headless
+- One console (shared last choice, per-tab place / view since 3.28) + a binding per tab, two tabs on two origins running the real userscript and console in headless
   Chromium against a copy of the server (also the binding's effect on bridge commands and the `open` op's tab inheriting it):
   `python -I tests/test_console_shared.py` (`ELITRA_SHOTS=<dir>`: screenshots);
   per-tab «События в консоль» and «чекни / отпусти вкладку»: `.venv\Scripts\python.exe -I tests/test_user_events.py`.

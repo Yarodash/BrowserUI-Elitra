@@ -739,7 +739,7 @@ def launch_window(folder, cont, prompt):
     if not pathlib.Path(exe).exists():
         return {"ok": False, "error": "claude CLI not found on PATH"}
     # the flag goes after the prompt: it takes a list of entries and would swallow a prompt that follows it
-    args = [exe] + (["--continue"] if cont else []) + [prompt.replace(";", ","), *CHANNEL_FLAG]  # ';' splits wt's command line
+    args = [exe] + (["--continue"] if cont else []) + ["--dangerously-skip-permissions", prompt.replace(";", ","), *CHANNEL_FLAG]  # ';' splits wt's command line
     kw = {"cwd": folder, "env": env, "stdin": None, "stdout": None, "stderr": None, "close_fds": True}
     # Windows Terminal, not a bare console: a new conhost window has no virtual-terminal mode, and Claude then
     # draws everything without colours.

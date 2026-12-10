@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.27
+// @version      3.28
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -73,6 +73,7 @@
     tab: '', shared: false, gen: 0, req: null, leaving: false, busy: false,
     frame: IS_TOP ? 'top' : 'f' + rand(), page: rand(), done: [], lastOk: 0, wasDown: false,
     status: 'off', extra: '', compact: false, note: '', noteTimer: null,
+    view: {},  // this tab's own console view (every console key but sharedKeys(): place, open, view), kept with the tab (t.view)
     bind: null,  // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none (see «binding» below)
   };
 
@@ -265,10 +266,15 @@
   const CHILD_KEY = 'cbChildShare', CHILD_TTL = 20000;
   const newWindow = (t) => !!t && !/^_(self|top|parent)$/i.test(t);
   function armChild(sure) {  // sure: this click opens a tab; else it may (window.open in a click handler)
-    if (!(S.shared || frameWanted) || !S.tab) return;
+    const sharing = S.shared || frameWanted;
+    if (!S.tab || !(sharing || IS_TOP)) return;
     const now = Date.now(), p = GM_getValue(CHILD_KEY, null);
     const left = p && now - p.at < CHILD_TTL ? p.left : 0;
-    GM_setValue(CHILD_KEY, { at: now, from: S.tab, left: sure ? Math.min(left + 1, 5) : Math.max(left, 1) });
+    // the child inherits the binding to a session too, and the console view (only the top page knows them; as with
+    // cbOpenShare, an empty session id = none). From an unshared tab the token carries only the view (share: false).
+    GM_setValue(CHILD_KEY, Object.assign({ at: now, from: S.tab, left: sure ? Math.min(left + 1, 5) : Math.max(left, 1) },
+      sharing ? {} : { share: false }, IS_TOP && S.bind && S.bind.id ? { bind: S.bind } : {},
+      IS_TOP && Object.keys(S.view).length ? { view: S.view } : {}));
   }
   for (const type of ['click', 'auxclick']) {
     document.addEventListener(type, (e) => {
@@ -2934,10 +2940,18 @@ ${defs}
   // full screen), the viewed session and project. Published on <html> as data-cb-console (JSON; the attribute is there =
   // this userscript keeps them); the console asks for a change with the window event cb-console-set (detail: JSON patch,
   // null deletes a key). A change made in another tab arrives through GM_addValueChangeListener.
+  // Every key is per browser tab (where the console is: geo, open, full, min, mini; what it shows: proj, origin, originLabel,
+  // term) except sharedKeys(): kept in the tab's data (t.view, S.view) and laid over the shared part of cbConsole. cbConsole
+  // keeps the last value of every key = the last choice, which a new tab starts from (a tab opened from another one takes
+  // its settings, see armChild). A change of cbConsole made in another tab never moves this tab's console.
   // (function declarations, no consts: publishState may run before this point of boot)
+  // the only keys the tabs share live (they describe the sessions' terminals, not the place of the window); keys written
+  // through prefs.set today: geo, open, full, min, mini, proj, origin, originLabel, term (per tab), tchat (shared)
+  function sharedKeys() { return ['tchat']; }  // (a function: publishState may run before this point of boot)
+  function perTab(k) { return !sharedKeys().includes(k); }
   function consolePrefs() { try { const v = GM_getValue('cbConsole', null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
   function publishConsole() {
-    const de = document.documentElement, v = JSON.stringify(consolePrefs());
+    const de = document.documentElement, v = JSON.stringify(Object.assign({}, ...sharedKeys().map((k) => { const c = consolePrefs(); return k in c ? { [k]: c[k] } : {}; }), S.view));  // the shared keys of cbConsole + this tab's own
     if (de.getAttribute('data-cb-console') !== v) de.setAttribute('data-cb-console', v);
   }
   if (IS_TOP) {
@@ -2949,6 +2963,11 @@ ${defs}
       const sig = JSON.stringify(next);
       if (sig.length > 4000) return;
       if (sig !== JSON.stringify(cur)) GM_setValue('cbConsole', next);
+      if (Object.keys(p).some(perTab)) {
+        for (const k of Object.keys(p)) if (perTab(k)) { if (p[k] === null) delete S.view[k]; else S.view[k] = p[k]; }
+        const view = Object.assign({}, S.view);
+        getTab().then((t) => { t.view = view; GM_saveTab(t); });
+      }
       publishConsole();
     });
     try { GM_addValueChangeListener('cbConsole', () => publishConsole()); } catch (e) { /* older Tampermonkey: the next page load */ }
@@ -3548,7 +3567,7 @@ ${defs}
       S.tab = t.id;
       if (t.bind && !t.shared) { delete t.bind; GM_saveTab(t); }  // taken back in a way that left the binding behind
       S.bind = t.bind && typeof t.bind === 'object' ? { id: String(t.bind.id || ''), label: String(t.bind.label || '') } : null;
-      let reason = 'load', from = '', inherited = false;
+      let reason = 'load', from = '', inherited = false, childView = null;
       if (!t.shared) {  // a tab Claude opened with the "open" op shares itself
         const p = GM_getValue('cbOpenShare', null);
         if (p && Date.now() - p.at < 30000 && p.host === location.host) {
@@ -3563,9 +3582,18 @@ ${defs}
         const p = GM_getValue(CHILD_KEY, null);
         if (p && p.left > 0 && Date.now() - p.at < CHILD_TTL) {
           GM_setValue(CHILD_KEY, p.left > 1 ? Object.assign({}, p, { left: p.left - 1 }) : null);
-          t.shared = true; GM_saveTab(t); reason = 'child'; from = p.from || '';
+          if (p.share !== false && p.bind && typeof p.bind === 'object' && p.bind.id) { S.bind = t.bind = { id: String(p.bind.id), label: String(p.bind.label || '') }; inherited = true; }
+          if (p.view && typeof p.view === 'object') childView = p.view;
+          if (p.share !== false) { t.shared = true; GM_saveTab(t); reason = 'child'; from = p.from || ''; }  // else: only the view
         }
       }
+      // the console view of this tab: its own (t.view); a new tab takes its opener's (token) or the last choice (cbConsole)
+      if (!t.view || typeof t.view !== 'object') {
+        const last = consolePrefs(), v = {};
+        for (const k of Object.keys(last)) if (perTab(k)) v[k] = last[k];
+        t.view = Object.assign(v, childView || {}); GM_saveTab(t);
+      }
+      S.view = t.view;
       if (t.shared) startShared(reason, from); else render();  // render also sets data-cb-shared / data-cb-tab on <html>
       if (inherited) emit({ type: 'bind', session: S.bind.id, label: S.bind.label, url: location.href });  // its session watches it (tab_events)
       try { publishState(); } catch (e) { /* ignore */ }  // before any «авто» script (the console) starts

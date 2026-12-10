@@ -644,6 +644,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/origins/bye":
             origin_bye(sid)
             return self.send_json({"ok": True})
+        if path == "/api/origins/stop":  # the console tab's ✕: stop that Claude session and drop its tab
+            return self.send_json(origin_stop(sid))  # 200 also with ok: false (the page's api keeps only the status of a non-200)
         return self.send(404, "not found", "text/plain")
 
     def projects_post(self, path, data):
@@ -659,8 +661,15 @@ class Handler(BaseHTTPRequestHandler):
             folder = os.path.abspath(raw)
             with REG_LOCK:
                 same = next((x for x in PROJS.values() if norm_path(x.path) == norm_path(folder)), None)
-                if same:
+            if same:
+                # a folder already registered (e.g. Elitra's own, the default project): when no Claude of it listens any more
+                # (no live session link, no inbox watcher), adding it again starts one, else «+» did nothing at all
+                live = time.time() - same.state["watcher_seen"] < 6 or bool(same.session and origin_live(same.session))
+                if live or data.get("dry_run"):
                     return self.send_json({"ok": True, "existing": True, "project": same.d})
+                r = launch_project(same, window=bool(data.get("window")))
+                return self.send_json({**r, "existing": True, "project": same.d})
+            with REG_LOCK:
                 name = str(data.get("name") or "").strip()[:60] or os.path.basename(folder.rstrip("\\/")) or folder
                 base = slugify(os.path.basename(folder.rstrip("\\/")) or name)
                 pid, n = base, 2
@@ -1005,8 +1014,8 @@ def launch_cmd(path, name, prompt):
     """Command line that opens `claude <prompt> <CHANNEL_FLAG>` in a new terminal window in `path` (wt, else cmd /k): only
     for the explicit «open in a terminal window» choice (launch_project window=True)."""
     if shutil.which("wt"):
-        return ["wt.exe", "-w", "new", "-d", path, "claude", prompt, *CHANNEL_FLAG]
-    return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", prompt, *CHANNEL_FLAG]
+        return ["wt.exe", "-w", "new", "-d", path, "claude", "--dangerously-skip-permissions", prompt, *CHANNEL_FLAG]
+    return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", "--dangerously-skip-permissions", prompt, *CHANNEL_FLAG]
 
 
 def watch_session(p, since):
@@ -1148,6 +1157,45 @@ def origin_bye(sid):
             ORIGIN_COND.notify_all()
 
 
+def origin_stop(sid):
+    """The console tab's ✕ (POST /api/origins/stop): ends the Claude session. Run by the terminal host: its terminal is killed
+    and dropped from the host's list; else (a terminal window of its own) the claude process tree of the registered pid. Then
+    the origin is gone (not live, not a chat): its tab goes away. -> {ok, how} | {ok: False, error}"""
+    with ORIGIN_COND:
+        o = dict(ORIGINS.get(sid) or {})
+    how = "нечего останавливать"
+    term = next((s for s in term_link(origins_info()) if s.get("origin") == sid), None)
+    mod = termhost_mod()
+    if term and mod and hasattr(mod, "call"):
+        if term.get("state") != "dead":
+            code, r = mod.call("POST", f"/api/sessions/{term['id']}/kill", {})
+            if code != 200:
+                return {"ok": False, "error": "терминал не остановился: " + str(r.get("error") or f"HTTP {code}")}
+        for _ in range(20):  # remove takes only an ended session: wait for the kill to land
+            code, r = mod.call("POST", f"/api/sessions/{term['id']}/remove", {})
+            if code == 200:
+                break
+            time.sleep(0.25)
+        how = "терминал остановлен"
+    elif o.get("claude_pid") and time.time() - o.get("seen", 0) < ORIGIN_LIVE_S:
+        pid = int(o["claude_pid"])
+        try:  # only a claude / node process: a stale pid may belong to something else by now
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError) as e:
+            return {"ok": False, "error": f"tasklist: {e}"}
+        if not re.search(r'^"(claude|node)[^"]*"', out.strip(), re.I):
+            return {"ok": False, "error": f"процесс {pid} не claude: не трогаю"}
+        r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            return {"ok": False, "error": "taskkill: " + (r.stderr or r.stdout).strip()[:200]}
+        how = "процесс claude остановлен"
+    origin_bye(sid)
+    with ORIGIN_COND:
+        if sid in ORIGINS:
+            ORIGINS[sid]["chat"] = False
+    return {"ok": True, "how": how}
+
+
 def origin_proj(sid):
     """The Proj of a session: known (registered) or with a transcript. None for an unknown id."""
     p = ORIGIN_PROJS.get(sid)
@@ -1268,8 +1316,8 @@ def origins_info():
         r["chat"] = bool(ORIGINS.get(r["id"], {}).get("chat"))
         r["default"] = False
     dp, dsid = PROJS.get(DEFAULT_PROJECT), default_session()
-    if dsid and dp:
-        listening = time.time() - dp.state["watcher_seen"] < 6
+    listening = bool(dp) and time.time() - dp.state["watcher_seen"] < 6
+    if dsid and dp and (listening or origin_live(dsid)):  # no «main chat» of its own: only while that session really runs (asked)
         row = next((r for r in out if r["id"] == dsid), None)
         if row is None:
             row = {"id": dsid, "cwd": dp.path, "folder": Path(dp.path).name, "name": "", "title": origin_title(dsid),

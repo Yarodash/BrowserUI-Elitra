@@ -22,7 +22,7 @@
       "run": "wt -d ."
     },
     "claude": {
-      "run": "wt -d . claude --continue --dangerously-load-development-channels server:browser-elitra"
+      "run": "wt -d . claude --continue --dangerously-skip-permissions --dangerously-load-development-channels server:browser-elitra"
     },
     "gitlog": {
       "run": "wt -d . cmd /k git log --oneline -20"
@@ -185,6 +185,24 @@
     },
     "theme-xp-bronze": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-bronze",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-copper": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-copper",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-rosegold": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-rosegold",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-garnet": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-garnet",
       "needs": [
         "console"
       ]
@@ -448,6 +466,18 @@
         {
           "label": "Тема: XP Бронза",
           "do": "theme-xp-bronze"
+        },
+        {
+          "label": "Тема: XP Медь",
+          "do": "theme-xp-copper"
+        },
+        {
+          "label": "Тема: XP Розовое золото",
+          "do": "theme-xp-rosegold"
+        },
+        {
+          "label": "Тема: XP Гранат",
+          "do": "theme-xp-garnet"
         },
         {
           "label": "Тема: XP Мята",

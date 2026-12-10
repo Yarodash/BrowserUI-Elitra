@@ -13,13 +13,14 @@ test('CHANNEL_FLAG is the same text as server.CHANNEL_FLAG', () => {
   assert.deepEqual(JSON.parse(`[${m[1]}]`), CHANNEL_FLAG);
 });
 
+const SKIP = '--dangerously-skip-permissions';
 test('claudeArgs: new / continue / resume, the prompt before the channel flag', () => {
-  assert.deepEqual(claudeArgs(), CHANNEL_FLAG);
-  assert.deepEqual(claudeArgs({ mode: 'continue' }), ['--continue', ...CHANNEL_FLAG]);
+  assert.deepEqual(claudeArgs(), [SKIP, ...CHANNEL_FLAG]);
+  assert.deepEqual(claudeArgs({ mode: 'continue' }), ['--continue', SKIP, ...CHANNEL_FLAG]);
   assert.deepEqual(claudeArgs({ mode: 'resume', resume: 'fe569403-7e52-470a-a2c5-08c7be6902d6' }),
-    ['--resume', 'fe569403-7e52-470a-a2c5-08c7be6902d6', ...CHANNEL_FLAG]);
-  assert.deepEqual(claudeArgs({ prompt: 'привет; мир "x"' }), ['привет; мир "x"', ...CHANNEL_FLAG]);
-  assert.deepEqual(claudeArgs({ mode: 'continue', channel: false }), ['--continue']);
+    ['--resume', 'fe569403-7e52-470a-a2c5-08c7be6902d6', SKIP, ...CHANNEL_FLAG]);
+  assert.deepEqual(claudeArgs({ prompt: 'привет; мир "x"' }), [SKIP, 'привет; мир "x"', ...CHANNEL_FLAG]);
+  assert.deepEqual(claudeArgs({ mode: 'continue', channel: false }), ['--continue', SKIP]);
   assert.throws(() => claudeArgs({ mode: 'resume' }), /session id/);
   assert.throws(() => claudeArgs({ mode: 'resume', resume: '--dangerously-skip-permissions' }), /session id/);
   assert.throws(() => claudeArgs({ mode: 'fork' }), /mode/);

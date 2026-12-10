@@ -38,6 +38,19 @@ const getOpen = () => {
   return v !== undefined ? v === true : localStorage.getItem(OPEN_KEY) === '1';  // not shared yet: this site's old value
 };
 const setOpen = (v) => { if (prefs.on()) { if (prefs.get('open') !== !!v) prefs.set({ open: !!v }); } else localStorage.setItem(OPEN_KEY, v ? '1' : '0'); };
+// minimized: the console is an 80x80 button (prefs `min` = true / null, its place `mini` = {right, top} px from the window's right / top)
+const MIN_KEY = 'elitra-min:' + location.host, MINI_KEY = 'elitra-mini:' + location.host;
+const MINI = 80;
+const getMin = () => (prefs.on() ? prefs.get('min') === true : localStorage.getItem(MIN_KEY) === '1');
+const setMin = (v) => {
+  if (prefs.on()) { if ((prefs.get('min') === true) !== !!v) prefs.set({ min: v ? true : null }); } else if (v) localStorage.setItem(MIN_KEY, '1'); else localStorage.removeItem(MIN_KEY);
+};
+const loadMini = () => {
+  let g = prefs.on() ? prefs.get('mini') : null;
+  if (!g) { try { g = JSON.parse(localStorage.getItem(MINI_KEY) || 'null'); } catch (e) { g = null; } }
+  return g && typeof g === 'object' ? g : {};
+};
+const saveMini = (g) => { if (prefs.on()) prefs.set({ mini: g }); else localStorage.setItem(MINI_KEY, JSON.stringify(g)); };
 const Z = 2147483520;  // Elitra owns z-index 2147483000+ (always above the page and its page scripts, which stay below 2147483000); window 2147483520 < toasts 2147483540 < ✳/⋮ 2147483550 < menus
 const IS_GITHUB = location.hostname === 'github.com' || location.hostname.endsWith('.github.com');
 const isFull = () => !!document.querySelector('.ec.ec-full');  // full-window mode: position:fixed inside a transformed box would break
@@ -457,14 +470,15 @@ function mountFloat() {
   const root = mk('div', 'all:initial;position:fixed;z-index:' + Z + ';top:0;left:0;width:0;height:0;');
   root.id = 'elitra-root';
   installSheet();
-  const btn = mk('button', 'all:initial;position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:' + Z +
-    ';display:flex;align-items:center;gap:6px;padding:9px 12px 9px 14px;border-radius:20px 0 0 20px;' +
-    'background:#1f2d3d;color:#fff;font:600 13px/1 arial,helvetica,sans-serif;cursor:pointer;' +
-    'box-shadow:0 2px 8px rgba(0,0,0,.35);');
+  // minimized console: an 80x80 button (✳ + «Claude» + status dot), draggable, its place is prefs `mini` {right, top}
+  const btn = mk('button', 'all:initial;position:fixed;right:12px;top:120px;width:' + MINI + 'px;height:' + MINI + 'px;box-sizing:border-box;z-index:' + Z +
+    ';display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:16px;touch-action:none;user-select:none;' +
+    'background:#1f2d3d;color:#fff;font:600 13px/1 arial,helvetica,sans-serif;cursor:grab;box-shadow:0 4px 16px rgba(0,0,0,.45);');
   btn.className = 'elitra-btn';
   btn.title = 'Открыть консоль Claude';
-  const dot = mk('span', 'width:9px;height:9px;border-radius:50%;background:#cc6600;border:1px solid rgba(255,255,255,.6);');
-  btn.append(dot, mk('span', '', 'Claude'));
+  btn.setAttribute('aria-label', 'Открыть консоль Claude');
+  const dot = mk('span', 'position:absolute;right:8px;top:8px;width:9px;height:9px;border-radius:50%;background:#cc6600;border:1px solid rgba(255,255,255,.6);');
+  btn.append(dot, mk('span', 'font-size:30px;line-height:30px;', '\u2733'), mk('span', '', 'Claude'));
   const win = mk('div', 'all:initial;position:fixed;right:12px;top:15vh;width:420px;z-index:' + Z +
     ';display:none;flex-direction:column;background:#0f1216;color:#d7dce2;border:0;outline:0;margin:0;padding:0;box-sizing:border-box;' +
     'border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.45);overflow:hidden;');
@@ -483,19 +497,49 @@ function mountFloat() {
   // React (its listener sits on the container inside) has seen them.
   for (const t of ['keydown', 'keypress', 'keyup']) win.addEventListener(t, (e) => e.stopPropagation());
   float = { root, win, btn, dot, stop: null, show: null };
+  let minimized = getMin();
+  const paintMini = () => {
+    const g = loadMini(), mw = Math.min(MINI, innerWidth), mh = Math.min(MINI, innerHeight);
+    btn.style.right = clamp(g.right != null ? g.right : 12, 0, innerWidth - mw) + 'px';
+    btn.style.top = clamp(g.top != null ? g.top : 120, 0, innerHeight - mh) + 'px';
+  };
+  const showBtn = () => { const v = minimized && win.style.display === 'none'; btn.style.display = v ? 'flex' : 'none'; if (v) paintMini(); };
   const show = (open) => {
+    if (open) { minimized = false; setMin(false); }  // opened (✳ / ⋮ / the button): no longer minimized
     if (open && windowMode()) { popOut(); return; }
     setOpen(open);
     win.style.display = open ? 'flex' : 'none';
-    btn.style.display = 'none';  // no round button any more: the ⋮ panel opens and hides the console
+    showBtn();
   };
   float.show = show;
-  btn.onclick = () => show(true);
+  float.minimize = () => { minimized = true; setMin(true); show(false); };
+  // drag the button (pointer events, 4px threshold so a drag is not a click); a click opens the console where it was
+  const bg = { on: false, moved: false };
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const r = btn.getBoundingClientRect();
+    Object.assign(bg, { on: true, moved: false, x: e.clientX, y: e.clientY, right: innerWidth - r.right, top: r.top });
+    try { btn.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!bg.on) return;
+    const dx = e.clientX - bg.x, dy = e.clientY - bg.y;
+    if (!bg.moved && Math.hypot(dx, dy) < 4) return;
+    bg.moved = true;
+    bg.pos = { right: Math.round(clamp(bg.right - dx, 0, innerWidth - MINI)), top: Math.round(clamp(bg.top + dy, 0, innerHeight - MINI)) };
+    btn.style.right = bg.pos.right + 'px'; btn.style.top = bg.pos.top + 'px';
+  });
+  const bgUp = () => { if (bg.on && bg.moved && bg.pos) saveMini(bg.pos); bg.on = false; };
+  btn.addEventListener('pointerup', bgUp);
+  btn.addEventListener('pointercancel', bgUp);
+  btn.onclick = (e) => { if (bg.moved) { bg.moved = false; e.preventDefault(); return; } show(true); };
+  float.showBtn = showBtn;
   root.addEventListener('pointerdown', altDrag, true);
   show(isOpen());
   document.documentElement.appendChild(root);
   const stopUI = ElitraUI.mount(con, mkCtx(savedH() ? (savedH() - 120) + 'px' : 'calc(70vh - 120px)', {
     popOut: pipSupported() ? popOut : null,
+    minimize: () => float && float.minimize && float.minimize(),
     setWindowHeight: (px) => {
       const g = loadGeo();
       if (px == null) delete g.height; else g.height = Math.round(clampH(px));
@@ -552,13 +596,15 @@ function mountFloat() {
   // a drag that started on the header must not toggle «collapse» (the header handles click)
   win.addEventListener('click', (e) => { if (gesture.moved) { gesture.moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
-  on(window, 'resize', () => applyGeo(win, loadGeo()));
+  on(window, 'resize', () => { applyGeo(win, loadGeo()); paintMini(); });
   // another tab moved / resized / opened / closed the console: this one follows (not in the middle of its own drag)
   float.sync = () => {
     if (gesture.mode) return;
     applyGeo(win, loadGeo());
     const open = isOpen();
     if ((win.style.display !== 'none') !== open) { win.style.display = open ? 'flex' : 'none'; }
+    minimized = getMin() && !open;
+    showBtn();
   };
   float.stop = stopUI;
   paintDot();

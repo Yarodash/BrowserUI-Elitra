@@ -6,7 +6,7 @@ Run under Claude Code's Monitor: prints each message typed in the browser consol
 
 Also (unless --no-tabs) the browser bridge's events, one line each: `#tab <id> HH:MM:SS <what>` — clicks, page
 loads, selections, dialogs, submits, shares. The main console gets every shared tab's events (as the bridge's own
-`watch` did); an --origin session only the tabs given to it: «чекни вкладку tXXXX» in its inbox (the badge's
+`watch` did) except the tabs bound (🔗) to another session; an --origin session only the tabs given to it: «чекни вкладку tXXXX» in its inbox (the badge's
 «Консоль ▾» sends that) or --tab, and the tabs opened from those. Typing is not reported (only that a form was
 submitted), nor anything inside the Elitra console itself."""
 import json
@@ -59,7 +59,11 @@ if after < 0:  # start after what is already there: old messages were answered b
     except OSError:
         after = 0
 if not args.no_tabs:  # only now: a session with a channel has already exited above
-    threading.Thread(target=tab_events.follow, args=(BRIDGE, WATCH, lambda tab, line: say(line)), kwargs={"who": args.origin or None}, daemon=True).start()
+    # the main console (--project) skips the tabs bound to another session; its own session id (Claude Code exports it to
+    # the commands it runs) keeps a tab bound to this session in
+    threading.Thread(target=tab_events.follow, args=(BRIDGE, WATCH, lambda tab, line: say(line)),
+                     kwargs={"who": args.origin or None, "me": args.origin or os.environ.get("CLAUDE_CODE_SESSION_ID") or None},
+                     daemon=True).start()
 down = False
 while True:
     try:

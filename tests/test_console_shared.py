@@ -6,8 +6,10 @@ touched), deploys the console page script built from this checkout (ui/App.jsx +
 that bridge, and opens two tabs on two different origins (127.0.0.1 and localhost of a small test site) that run the real
 userscript (bridge/browser-elitra.user.js) under a GM_* shim whose storage is shared by all tabs, like Tampermonkey's.
 Checks:
-  - the console's window (open / closed, place and size) and the viewed session are the same in both tabs (also live: a
-    change in one tab shows in the other), and survive a reload; nothing of it in the sites' localStorage;
+  - the console's window (open / closed, place and size) and the viewed session are per browser tab (userscript 3.28+): another
+    tab neither opens, moves nor closes the window and does not switch the session; a tab opened with Ctrl+T starts from the
+    last choice, one opened from a tab by a click takes that tab's settings; they survive a reload; nothing of it in the
+    sites' localStorage;
   - the console shows the chat in a tab that is bound to no session, and its right-click menu (writing) works there too;
   - 🔗 binds one tab to a session (that session gets «чекни вкладку tX», the other tab stays unbound), binding it to another
     session releases the first one («отпусти вкладку tX»), «Отвязать» releases it and takes the tab back; the button and the
@@ -315,10 +317,10 @@ class SharedConsole(unittest.TestCase):
         return (self.op(op="tabs")[1]["tabs"].get(tab) or {}).get("bound", {}).get("session")
 
     # ------------------------------------------------------------------------------------------ helpers
-    def open_tab(self, key, url):
+    def open_tab(self, key, url, referer=None):  # referer: a tab opened by a link has one (a Ctrl+T one has none)
         page = self.ctx.new_page()
         page.add_init_script(f"window.__gmTab = {json.dumps(key)};")
-        page.goto(url)
+        page.goto(url, referer=referer)
         page.wait_for_function("() => document.documentElement.hasAttribute('data-cb-console') && document.querySelector('#elitra-root .elitra-win') "
                                "&& document.querySelector('.ec-tabbind')", timeout=30000)
         return page
@@ -370,8 +372,10 @@ class SharedConsole(unittest.TestCase):
         self.assertTrue(wait_for(lambda: p1.locator(".ec-stab").count() >= 2, 15), "session tabs did not show")
         self.assertTrue(p1.locator(".ec-composer textarea, .ec textarea").count() >= 1, "no composer in an unbound tab")
 
-        # the other tab (other origin) follows live: open, same place
-        self.assertTrue(wait_for(lambda: self.win(p2)["open"], 5), self.win(p2))
+        # the other tab (other origin) does not follow: its window stays closed (the place is per tab)
+        time.sleep(1.5)
+        self.assertFalse(self.win(p2)["open"], self.win(p2))
+        self.assertIs(GM["values"]["cbConsole"]["v"]["open"], True)  # ... the last choice, for a new tab
 
         # move and resize in tab one (drag the header, then the left edge)
         g = p1.locator(".elitra-win .ec-grip").bounding_box()
@@ -391,12 +395,40 @@ class SharedConsole(unittest.TestCase):
         self.assertEqual((geo["right"], geo["top"], geo["width"]), (w1["right"], w1["top"], w1["width"]), (geo, w1))
         for p in (p1, p2):  # nothing per site any more
             self.assertEqual(p.evaluate("() => Object.keys(localStorage).filter((k) => /^elitra-(win|open):/.test(k))"), [])
-        self.assertTrue(wait_for(lambda: {k: v for k, v in self.win(p2).items()} == w1, 5), (self.win(p2), w1))
+        self.assertFalse(self.win(p2)["open"], self.win(p2))
 
-        # the viewed session is one for all tabs: pick session B's tab in tab one, tab two shows B too
+        # a tab opened later (Ctrl+T) starts from the last choice: open, same place; then it is on its own
+        p5 = self.open_tab("tab-five", f"http://127.0.0.1:{self.sport}/p/five")
+        self.assertTrue(wait_for(lambda: self.win(p5) == w1, 5), (self.win(p5), w1))
+        p5.close()
+        p1.bring_to_front()
+
+        # the viewed session is per tab: pick session B in tab one; tab two (opened below) is not switched
         p1.click(".ec-stab:has-text('proj-b')")
         self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-b", 5), self.viewed(p1))
-        self.assertTrue(wait_for(lambda: self.viewed(p2) == "proj-b", 5), self.viewed(p2))
+        p2.bring_to_front()
+        p2.evaluate("() => document.querySelector('.ec-open').click()")  # tab two opens its own window, where the last choice put it
+        self.assertTrue(wait_for(lambda: self.win(p2)["open"], 5), self.win(p2))
+        self.assertTrue(wait_for(lambda: p2.locator(".ec-stab").count() >= 2, 15))
+        self.assertTrue(wait_for(lambda: self.win(p1) == w1, 5), (self.win(p1), w1))  # tab one's window did not move
+        self.assertNotEqual(self.viewed(p2), "proj-b", self.viewed(p2))
+        p2.click(".ec-stab:has-text('proj-b')")  # ... and what it picks does not switch tab one
+        self.assertTrue(wait_for(lambda: self.viewed(p2) == "proj-b", 5))
+        p1.click(".ec-stab:has-text('proj-a')")
+        self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-a", 5))
+        time.sleep(1)
+        self.assertEqual(self.viewed(p2), "proj-b")
+        # a tab opened from an UNSHARED tab takes its console settings only: not shared, not bound
+        p2.evaluate("""() => { const a = document.createElement('a'); a.href = '#k'; a.target = '_blank'; a.textContent = 'k';
+          a.addEventListener('click', (e) => e.preventDefault()); document.body.prepend(a); }""")
+        p2.click("a[target=_blank]")
+        p6 = self.open_tab("tab-six", f"http://localhost:{self.sport}/p/six", referer=p2.url)
+        self.assertTrue(wait_for(lambda: self.viewed(p6) == "proj-b", 10), self.viewed(p6))
+        self.assertEqual((self.attr(p6, "data-cb-shared"), self.bind(p6)), ("0", None))
+        p6.close()
+        p1.bring_to_front()
+        p1.click(".ec-stab:has-text('proj-b')")
+        self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-b", 5))
 
         # writing works from an unbound tab too: the right-click Elitra menu opens there (the binding is only about events)
         p2.bring_to_front()
@@ -457,6 +489,21 @@ class SharedConsole(unittest.TestCase):
         self.assertEqual(self.op(A, tab=t3)[0], 409)
         p3.close()
         p1.bring_to_front()
+        # a tab opened FROM the bound tab (a target=_blank click; userscript 3.28+) shares itself and takes the binding too
+        p1.evaluate("""() => { const a = document.createElement('a'); a.id = 'kid'; a.href = '#kid'; a.target = '_blank'; a.textContent = 'kid';
+          a.addEventListener('click', (e) => e.preventDefault()); document.body.prepend(a); }""")
+        p1.click("#kid")
+        p4 = self.open_tab("tab-four", f"http://127.0.0.1:{self.sport}/p/four", referer=p1.url)
+        p4.wait_for_function("() => document.documentElement.getAttribute('data-cb-bind')", timeout=30000)
+        t4 = self.attr(p4, "data-cb-tab")
+        self.assertEqual((self.bind(p4)["id"], self.attr(p4, "data-cb-shared")), (B, "1"))
+        self.assertTrue(wait_for(lambda: self.owner(t4) == B, 10), self.owner(t4))
+        self.assertTrue(wait_for(lambda: any(e["type"] == "bind" and e["tab"] == t4 and e.get("session") == B for e in evs()), 10))
+        self.assertEqual(self.op(A, tab=t4)[0], 409)
+        self.assertTrue(wait_for(lambda: self.viewed(p4) == "proj-b", 10), self.viewed(p4))  # it takes the opener's console settings too
+        self.assertTrue(self.win(p4)["open"])
+        p4.close()
+        p1.bring_to_front()
 
         # 🔔: this tab's events off on the server, the other tab's untouched; on again
         ev = p1.locator(".ec-tabbind .ec-tb >> nth=1")
@@ -486,10 +533,45 @@ class SharedConsole(unittest.TestCase):
         self.assertEqual(p1.locator(".ec.ec-bound").count(), 0)
         self.assertNotIn(t1, self.op(op="tabs")[1]["tabs"])  # taken back: no session works with it
 
-        # closing in one tab closes it in the other
+        # closing in one tab does not close it in the other (only the last choice changes)
         p2.evaluate("() => document.querySelector('.elitra-win .ec-x').click()")
-        self.assertTrue(wait_for(lambda: not self.win(p1)["open"], 5), self.win(p1))
+        self.assertTrue(wait_for(lambda: not self.win(p2)["open"], 5), self.win(p2))
+        time.sleep(1)
+        self.assertTrue(self.win(p1)["open"], self.win(p1))
         self.assertIs(GM["values"]["cbConsole"]["v"]["open"], False)
+
+    def test_zz_minimize_to_button(self):
+        """«Свернуть» turns the console into an 80x80 draggable button (prefs `min` / `mini`); a click brings the window back."""
+        p = self.open_tab("tab-min", f"http://127.0.0.1:{self.sport}/p/min")
+        p.bring_to_front()
+        btn = lambda: p.evaluate("""() => { const b = document.querySelector('#elitra-root .elitra-btn'); const r = b.getBoundingClientRect();
+            return { shown: getComputedStyle(b).display !== 'none', w: Math.round(r.width), h: Math.round(r.height), right: Math.round(innerWidth - r.right), top: Math.round(r.top) }; }""")
+        p.evaluate("() => document.querySelector('.ec-open').click()")
+        self.assertTrue(wait_for(lambda: self.win(p)["open"], 5))
+        p.click(".elitra-win .ec-min")
+        self.assertTrue(wait_for(lambda: not self.win(p)["open"] and btn()["shown"], 5), (self.win(p), btn()))
+        b = btn()
+        self.assertEqual((b["w"], b["h"]), (80, 80))
+        self.assertIs(GM["values"]["cbConsole"]["v"].get("min"), True)
+        # drag by 100px left and 60px down: the place is saved, the click that ends the drag does not open the console
+        box = p.locator("#elitra-root .elitra-btn").bounding_box()
+        p.mouse.move(box["x"] + 40, box["y"] + 40)
+        p.mouse.down()
+        p.mouse.move(box["x"] - 60, box["y"] + 100, steps=8)
+        p.mouse.up()
+        b2 = btn()
+        self.assertEqual((b2["right"], b2["top"]), (b["right"] + 100, b["top"] + 60), (b, b2))
+        self.assertTrue(wait_for(lambda: GM["values"]["cbConsole"]["v"].get("mini") == {"right": b2["right"], "top": b2["top"]}, 5), GM["values"]["cbConsole"]["v"])
+        self.assertTrue(btn()["shown"] and not self.win(p)["open"])
+        # clamped to the window, also after a resize
+        p.set_viewport_size({"width": 500, "height": 400})
+        self.assertTrue(wait_for(lambda: btn()["right"] <= 420 and btn()["top"] <= 320, 5), btn())
+        p.set_viewport_size({"width": 1280, "height": 800})
+        # a click opens the window back and clears `min`
+        p.click("#elitra-root .elitra-btn")
+        self.assertTrue(wait_for(lambda: self.win(p)["open"] and not btn()["shown"], 5), (self.win(p), btn()))
+        self.assertTrue(wait_for(lambda: GM["values"]["cbConsole"]["v"].get("min") is None, 5), GM["values"]["cbConsole"]["v"])
+        p.close()
 
 
 if __name__ == "__main__":

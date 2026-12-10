@@ -254,7 +254,7 @@ class ConsoleTerminal(unittest.TestCase):
         page.wait_for_selector(".ec-term", state="detached", timeout=5000)
         self.assertTrue(page.is_visible(".ec-pane"))
         self.assertEqual(page.inner_text(otab + " .ec-tmode"), "чат")
-        other.wait_for_selector(otab + " .ec-tmode:has-text('чат')", timeout=10000)  # the one console: every browser tab follows
+        other.wait_for_selector(otab + " .ec-tmode:has-text('чат')", timeout=10000)  # the chat / terminal mode of a session (tchat) is shared by every browser tab
         page.click(otab)
         page.wait_for_selector(".ec-term .xterm-rows", timeout=5000)
         self.wait_screen(page, "FAKE STARTED")
@@ -266,6 +266,7 @@ class ConsoleTerminal(unittest.TestCase):
         page.keyboard.type("b")
         page.wait_for_selector(otab + ":not(.ec-stab-wait)", timeout=15000)
         # a hidden browser tab drops its output poll; shown again it attaches with a snapshot (cursor -1)
+        other.click(otab)  # the viewed tab is per browser tab (userscript 3.28+): tab two picks it itself
         other.wait_for_selector(".ec-term .xterm-rows", timeout=15000)
         hide = """(h) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
                     document.dispatchEvent(new Event('visibilitychange')); }"""

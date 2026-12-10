@@ -44,7 +44,7 @@ test('a session runs its command in the folder, with the mode\'s arguments and a
   assert.ok(s.pid > 0, 'pid known at once (node-pty 1.1.0)');
   await until(() => text(s).includes('FAKE READY'), 'the fake to start');
   const out = text(s);
-  assert.match(out, /FAKE ARGS \[.*"--continue","--dangerously-load-development-channels","server:browser-elitra"\]/);
+  assert.match(out, /FAKE ARGS \[.*"--continue","--dangerously-skip-permissions","--dangerously-load-development-channels","server:browser-elitra"\]/);
   assert.ok(out.includes(`FAKE CWD ${work}`), out);
   assert.match(out, /CLAUDECODE=- COLORTERM=truecolor/);
   assert.match(out, /SIZE 90x25/);
@@ -186,6 +186,40 @@ test('kill ends the process; remove forgets only a dead session', async () => {
   await until(() => !pidAlive(pid), 'the process gone');
   m.remove(s.id);
   assert.throws(() => m.get(s.id), /no such session/);
+});
+
+test('restart runs the same session again: --resume <claude id> (else --continue), same host id, size and channel; works when dead', async () => {
+  const m = manager();
+  managers.push(m);
+  const s = m.create({ folder: work, title: 'T', cols: 90, rows: 25 });
+  await until(() => text(s).includes('FAKE READY'), 'ready');
+  await m.tick();
+  assert.equal(s.info().claudeSessionId, 'fake-session-0001');
+  const id = s.id;
+  const before = text(s).length;
+  const r = await m.restart(id);
+  assert.equal(r, s, 'the same session object');
+  assert.equal(r.id, id);
+  await until(() => text(s).slice(before).includes('FAKE READY'), 'ready again');
+  const out = text(s).slice(before);
+  assert.match(out, /FAKE ARGS \[.*"--resume","fake-session-0001","--dangerously-skip-permissions","--dangerously-load-development-channels","server:browser-elitra"\]/);
+  assert.match(out, /SIZE 90x25/);
+  assert.equal(s.alive, true);
+  assert.equal(s.title, 'T');
+  assert.equal(s.info().mode, 'resume');
+  // dead session without a known claude id: --continue
+  const s2 = m.create({ folder: work, cols: 80, rows: 24 });
+  await until(() => text(s2).includes('FAKE READY'), 'ready 2');
+  s2.write('q');
+  await until(() => s2.state === 'dead', 'dead');
+  s2.claude = null;
+  s2.claudeIds = [];
+  const before2 = text(s2).length;
+  await m.restart(s2.id);
+  await until(() => text(s2).slice(before2).includes('FAKE READY'), 'ready again 2');
+  assert.match(text(s2).slice(before2), /FAKE ARGS \[.*"--continue","--dangerously-skip-permissions","--dangerously-load/);
+  assert.equal(s2.alive, true);
+  assert.equal(s2.exitCode, null);
 });
 
 test('create refuses a bad folder, size, mode or resume id', () => {

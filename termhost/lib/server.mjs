@@ -137,7 +137,7 @@ export function createServer(o) {
       send(res, 200, { ok: true });
       return setImmediate(() => o.onShutdown?.());
     }
-    const m = /^\/api\/sessions\/([0-9a-f]{8})\/(input|resize|kill|remove|rename)$/.exec(p);
+    const m = /^\/api\/sessions\/([0-9a-f]{8})\/(input|resize|kill|remove|rename|restart)$/.exec(p);
     if (!m) throw new HttpError(404, 'not found');
     const s = manager.get(m[1]);
     if (m[2] === 'input') {
@@ -152,6 +152,7 @@ export function createServer(o) {
       return send(res, 200, { ok: true, cols: s.cols, rows: s.rows });
     }
     if (m[2] === 'kill') return send(res, 200, { ok: s.kill() });
+    if (m[2] === 'restart') return send(res, 200, { ok: true, session: (await manager.restart(s.id)).info() });
     if (m[2] === 'remove') {
       manager.remove(s.id);
       return send(res, 200, { ok: true });

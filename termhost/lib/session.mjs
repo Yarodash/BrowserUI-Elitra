@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { SESSION_ID } from './claude.mjs';
 import { OutputLog } from './outlog.mjs';
 import { LivenessChecker, readRegistryDir, registryDir } from './registry.mjs';
 import { readSubagents, sessionDirOf, projectsRoot } from './transcripts.mjs';
@@ -84,6 +85,7 @@ export class Session extends EventEmitter {
     this.title = o.title || path.basename(o.folder) || o.folder;
     this.mode = o.mode || 'new';
     this.resume = o.resume || null;
+    this.channel = o.channel !== false; // started with the channel flag (restart keeps it)
     this.created = o.created || Date.now();
     this.cols = o.cols || 120;
     this.rows = o.rows || 32;
@@ -399,7 +401,7 @@ export class SessionManager extends EventEmitter {
       throw new HttpError(400, e.message);
     }
     const s = new Session({
-      id: crypto.randomBytes(4).toString('hex'), folder: dir, title: title.trim(), mode, resume: mode === 'resume' ? resume : null,
+      id: crypto.randomBytes(4).toString('hex'), folder: dir, title: title.trim(), mode, resume: mode === 'resume' ? resume : null, channel: channel !== false,
       file: cmd[0], args, env: this.env(), cols, rows, scrollback: this.scrollback, logLimit: this.logLimit,
     });
     this.adopt(s);
@@ -428,6 +430,46 @@ export class SessionManager extends EventEmitter {
     this.save();
     this.bump();
     return s;
+  }
+
+  /**
+   * Stops the session's claude (if running) and starts it again in the same session object (same host id, folder, title, size,
+   * channel): `--resume <claude session id>` when that id is known and valid, else `--continue`; no prompt. Works for dead sessions.
+   */
+  async restart(id) {
+    const s = this.get(id);
+    if (s.restarting) throw new HttpError(409, 'the session is already restarting');
+    const cmd = this.command();
+    if (!cmd) throw new HttpError(500, 'claude.exe not found (PATH, ~/.local/bin; or set ELITRA_TERMHOST_CLAUDE_EXE)');
+    s.restarting = true;
+    try {
+      const sid = s.claude?.sessionId ?? s.claudeIds.at(-1) ?? s.resume;
+      const resumable = typeof sid === 'string' && SESSION_ID.test(sid);
+      const mode = resumable ? 'resume' : 'continue';
+      const args = [...cmd.slice(1), ...this.claudeArgs({ mode, resume: resumable ? sid : null, prompt: '', channel: s.channel })];
+      if (s.alive) {
+        const gone = new Promise((resolve) => s.once('exit', resolve));
+        s.kill();
+        await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 10000))]);
+        if (s.alive) throw new HttpError(500, 'the old claude did not exit');
+      }
+      s.killed = false;
+      s.lost = false;
+      s.exitCode = null;
+      s.exitedAt = null;
+      s.claude = null;
+      s.startPrompt = null;
+      s.mode = mode;
+      s.resume = resumable ? sid : null;
+      s.spec = { file: cmd[0], args, env: this.env() };
+      s.output(`\r\n\x1b[2m(перезапуск: ${resumable ? '--resume ' + sid : '--continue'})\x1b[0m\r\n`);
+      s.start();
+      this.save();
+      this.bump();
+      return s;
+    } finally {
+      s.restarting = false;
+    }
   }
 
   /** Forgets a dead session (409 while it runs: kill it first). */
@@ -530,7 +572,7 @@ export class SessionManager extends EventEmitter {
   save() {
     if (!this.stateFile) return;
     const rows = [...this.sessions.values()].map((s) => ({
-      id: s.id, folder: s.folder, title: s.title, mode: s.mode, resume: s.resume, created: s.created, pid: s.pid,
+      id: s.id, folder: s.folder, title: s.title, mode: s.mode, resume: s.resume, channel: s.channel, created: s.created, pid: s.pid,
       alive: s.alive, exitedAt: s.exitedAt, claude: s.claude, claudeIds: s.claudeIds, lost: s.lost,
     }));
     try {
@@ -558,7 +600,7 @@ export class SessionManager extends EventEmitter {
     for (const r of Array.isArray(rows) ? rows : []) {
       if (!r || typeof r.id !== 'string' || typeof r.folder !== 'string' || this.sessions.has(r.id)) continue;
       const s = new Session({
-        id: r.id, folder: r.folder, title: r.title, mode: r.mode, resume: r.resume, created: r.created, pid: r.pid,
+        id: r.id, folder: r.folder, title: r.title, mode: r.mode, resume: r.resume, channel: r.channel, created: r.created, pid: r.pid,
         claude: r.claude ? { ...r.claude, status: null, waitingFor: null } : null, claudeIds: Array.isArray(r.claudeIds) ? r.claudeIds : [],
         lost: r.alive ? true : !!r.lost, exitedAt: r.exitedAt ?? (r.alive ? Date.now() : null), scrollback: 100, logLimit: 1000,
       });

@@ -223,6 +223,25 @@ class Faces(unittest.TestCase):
         everything.bound({"type": "bind", "tab": "tnew01", "session": other}, me)
         self.assertIsNone(everything.listed())
 
+    def test_main_console_skips_tabs_bound_elsewhere(self):
+        # the main console (inbox_watch --project, tabs=None) gets every tab except those Yarik bound to another session:
+        # the ones bound when it starts (the bridge's `tabs`) and later `bind` events; its own and unbound tabs stay in
+        me, other = "aaaa1111-0000-4000-8000-00000000000a", "bbbb2222-0000-4000-8000-00000000000b"
+        click = lambda tab: {"type": "click", "tab": tab, "el": {"tag": "a", "text": "x"}}  # noqa: E731
+        w = tab_events.Watch(None)
+        w.seed({"tother": {"bound": {"session": other}}, "tmine1": {"bound": {"session": me}}, "tfree1": {}}, me)
+        self.assertIsNone(w.feed(click("tother")))
+        self.assertIsNotNone(w.feed(click("tmine1")))
+        self.assertIsNotNone(w.feed(click("tfree1")))
+        w.bound({"type": "bind", "tab": "tfree1", "session": other}, me)  # bound to the other session later
+        self.assertIsNone(w.feed(click("tfree1")))
+        w.bound({"type": "bind", "tab": "tother", "session": ""}, me)  # unbound again: everyone's
+        self.assertIsNotNone(w.feed(click("tother")))
+        anon = tab_events.Watch(None)  # no session id known: any tab bound to a session is someone else's
+        anon.bound({"type": "bind", "tab": "tx0001", "session": me}, None)
+        self.assertIsNone(anon.feed(click("tx0001")))
+        self.assertIsNone(anon.listed())
+
     def test_mcp_tool_and_explicit_events(self):
         src = (ROOT / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
         self.assertIn("async def user_events(on: bool | None = None, tab: str | None = None)", src)

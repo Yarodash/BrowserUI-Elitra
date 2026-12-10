@@ -788,6 +788,11 @@ export function createStore(ctx) {
       if (state.termView === id) setTermView('');
     }
   }
+  // stop this tab's Claude and start it again in the same host session, continuing the same conversation (--resume / --continue)
+  async function restartTerm(id) {
+    try { await termApi.post('/api/sessions/' + id + '/restart', {}); }
+    catch (e) { flash('не перезапустилось: ' + errText(e)); }
+  }
   const termFolders = () => termApi.get('/api/folders');
   const termResumable = (folder) => termApi.get('/api/resumable?folder=' + encodeURIComponent(folder));
   const termSubagents = (id) => termApi.get('/api/sessions/' + id + '/subagents');
@@ -809,6 +814,24 @@ export function createStore(ctx) {
     await api.post('/api/projects/remove', { id });
     if (id === projectId) switchProject('elitra');
     set({ projects: state.projects.filter((p) => p.id !== id) });
+  }
+  // a session tab's ✕: stop that Claude session and drop the tab ({kind: origin | term | project, id, on})
+  async function closeTab(t) {
+    if (t.kind === 'term') {
+      try { await termApi.post('/api/sessions/' + t.id + '/kill', {}); } catch (_) { /* already ended */ }
+      for (let i = 0; i < 20; i++) {  // remove takes only an ended session
+        try { await termApi.post('/api/sessions/' + t.id + '/remove', {}); break; } catch (_) { await new Promise((r) => setTimeout(r, 250)); }
+      }
+      set({ terms: state.terms.filter((x) => x.id !== t.id) });
+      if (state.termView === t.id) setTermView('');
+      return;
+    }
+    if (t.kind === 'project') { await removeProject(t.id); return; }
+    const r = await api.post('/api/origins/stop', { session_id: t.id });
+    if (r && r.ok === false) throw new Error(r.error || 'не остановилась');
+    set({ origins: state.origins.map((o) => (o.id === t.id ? { ...o, live: false, chat: false, term: null } : o)) });
+    if (t.on) { if (state.termView) setTermView(''); if (projectId !== 'elitra') switchProject('elitra'); else switchOrigin(''); }
+    refreshOrigins();
   }
 
   // ---------------------------------------------------------------- toasts + read marker (shared across tabs by the server)
@@ -888,10 +911,10 @@ export function createStore(ctx) {
     listeners.clear();
   }
   return {
-    subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
+    subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, minimize: ctx.minimize, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, userEvents, setUserEvents, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, renameTab,
-    termApi, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, termFolders, termResumable, termSubagents,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, closeTab, renameTab,
+    termApi, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, restartTerm, termFolders, termResumable, termSubagents,
     prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,
     draftKey: DRAFT_KEY,
   };

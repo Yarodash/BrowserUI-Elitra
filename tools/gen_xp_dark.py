@@ -65,6 +65,13 @@ VARIANTS = {
                     bg="#0f1a1b", deep="#163a3b", pastel="#a5e3cc", glow="#f2db9c", send="#b7ecc9", rose="#eca3ad"),
     "xp-powder": dict(title="XP Пудра", about="dark slate → powder blue, peach glow",
                       bg="#12161f", deep="#22314d", pastel="#a9c7ec", glow="#f4c7a6", send="#a8e2c4", rose="#e9a0ab"),
+    # ---- between XP Бронза and a dark bordeaux-violet (seeds mixed in sRGB at 1/4, 2/4, 3/4) ----
+    "xp-copper": dict(title="XP Медь", about="bronze → bordeaux 1/4: umber-copper, honey-peach glow",
+                       bg="#1a1312", deep="#4a2c20", pastel="#dda876", glow="#f0ca9a", send="#b4dfa8", rose="#e8978f"),
+    "xp-rosegold": dict(title="XP Розовое золото", about="bronze → bordeaux 2/4: cocoa-wine → rose gold",
+                         bg="#191214", deep="#4a2427", pastel="#dca390", glow="#f1c4a9", send="#b4dfa8", rose="#e89594"),
+    "xp-garnet": dict(title="XP Гранат", about="bronze → bordeaux 3/4: wine-plum → dusty garnet rose",
+                       bg="#181015", deep="#4a1d2e", pastel="#da9eaa", glow="#f2beb8", send="#b4dfa8", rose="#e8939a"),
     # ---- pink / blue ----
     "xp-cottoncandy": dict(title="XP Сахарная вата", about="dark base, a soft pink → baby blue title bar with dark text, pink and blue accents",
                            bg="#15121d", deep="#2e2546", pastel=PINK, blue=BABY_BLUE, glow=BABY_BLUE, send="#a6e3c0", rose="#e99aa8",

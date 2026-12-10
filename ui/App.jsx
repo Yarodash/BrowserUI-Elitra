@@ -191,7 +191,17 @@ const CSS = /* css */ `/*@elitra-css*/
   border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.55); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
 .ecm button.ecm-item { text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 7px 10px; background: transparent; border-color: transparent; }
 .ecm button.ecm-item:hover { background: #ffffff14; }
+.ecm-top { display: flex; align-items: stretch; gap: 4px; }
+.ecm-top > button.ecm-item { flex: 1; min-width: 0; }
+.ecm button.ecm-close { flex: none; width: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); font-size: 14px; line-height: 1; }
+.ecm button.ecm-close:hover { background: #e5484d; border-color: #e5484d; color: #fff; }
 .ecm-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
+.ec .ec-stab .ec-stab-x { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--muted); opacity: .55; cursor: pointer; }
+.ec .ec-stab .ec-stab-x:hover { opacity: 1; background: #e5484d; color: #fff; }
+.ec .ec-stab .ec-stab-r { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 16px; color: var(--muted); opacity: .7; cursor: pointer; }
+.ec .ec-stab .ec-stab-r:hover { opacity: 1; background: var(--accent, #3b82f6); color: #fff; }
+.ec .ec-stab .ec-stab-r.arm { opacity: 1; background: var(--accent, #3b82f6); color: #fff; font-weight: 600; }
+.ec .ec-stab .ec-stab-x.arm { opacity: 1; background: #e5484d; color: #fff; font-weight: 600; }
 .ecm-sep { height: 1px; background: var(--line); margin: 0 4px; }
 .ecm-ctx { color: var(--name); font-size: 12px; max-height: 3.9em; overflow: hidden; word-break: break-word; padding: 0 6px; }
 /* right-click highlight (ElementHighlight): drawn by the page's own elements, so what covers them covers the highlight */
@@ -459,6 +469,9 @@ const CSS = /* css */ `/*@elitra-css*/
   .ec .ec-outline { display: none; }
   .ec .ec-cluster .ec-cbtn > button, .ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { transition: opacity .2s !important; }
 }
+/* the tab is shared with Claude: ⋮ stays visible and glows green (over any theme: only the ring and the glyph, the face stays the theme's) */
+.ec .ec-cluster .ec-cbtn.ec-shared > button.ec-dots { opacity: 1 !important; pointer-events: auto !important; border-color: #3fb950 !important; color: #7ee787 !important;
+  box-shadow: 0 0 0 1px #3fb950, 0 0 10px 2px #3fb95099 !important; }
 .ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .ec .ec-dots[data-state="err"]::after { background: var(--err); }
 .ec .ec-dotsmenu { position: fixed; bottom: 54px; right: 12px; z-index: 2147483560; width: 420px; min-width: min(280px, calc(100vw - 16px)); max-width: calc(100vw - 24px); max-height: min(60vh, calc(100vh - 66px)); overflow: auto;
@@ -1108,19 +1121,19 @@ function Toasts({ s, store }) {
 // the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
 const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98', 'xp-zephyr': 'XP Зефир', 'xp-sky': 'XP Небо',
   'xp-cottoncandy': 'XP Сахарная вата', 'xp-sakura': 'XP Сакура', 'xp-sunset': 'XP Закат', 'xp-y2k': 'XP Y2K',
-  'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-bronze': 'XP Бронза', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра' };
+  'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-bronze': 'XP Бронза', 'xp-copper': 'XP Медь', 'xp-rosegold': 'XP Розовое золото', 'xp-garnet': 'XP Гранат', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра' };
 const THEME_ORDER = Object.keys(THEME_NAMES);
 // the pastel XP swatches (ui/themes/xp-*.css, tools/gen_xp_dark.py): base / title-bar colours + the mint Start-button corner
 const xpDark = (deep, pastel) => 'linear-gradient(135deg, ' + deep + ' 0 46%, ' + pastel + ' 46% 78%, #a6e3c0 78%)';
 const xp3 = (a, b, c) => 'linear-gradient(135deg, ' + a + ' 0 34%, ' + b + ' 34% 62%, ' + c + ' 62% 84%, #a6e3c0 84%)';
 const THEME_SWATCH = { '': 'linear-gradient(135deg, #0f1216 50%, #4c7bd9 50%)', winxp: 'linear-gradient(135deg, #0054e3 50%, #ece9d8 50%)',
   autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)',
-  'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-bronze': xpDark('#4a3318', '#dfac5c'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec'),
+  'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-bronze': xpDark('#4a3318', '#dfac5c'), 'xp-copper': xpDark('#4a2c20', '#dda876'), 'xp-rosegold': xpDark('#4a2427', '#dca390'), 'xp-garnet': xpDark('#4a1d2e', '#da9eaa'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec'),
   'xp-cottoncandy': xp3('#15121d', '#f4b4d1', '#a8d3f5'), 'xp-sakura': xp3('#4a2a3c', '#e9aabd', '#a9c7ec'), 'xp-sunset': xp3('#4d2347', '#d886ad', '#aeb0f2'),
   'xp-y2k': xp3('#ffbfe0', '#e9c4ff', '#b9d9ff'), 'xp-zephyr': xp3('#fbf3f9', '#f5b0d0', '#a6cff5'), 'xp-sky': xp3('#f2f8fd', '#8fc6ef', '#f5c1d2') };
 // the picker's groups (a theme not listed here goes to «Другие»)
 const THEME_GROUPS = [['Светлые', ['winxp', 'autumn98', 'xp-zephyr', 'xp-sky']],
-  ['Тёмные', ['', 'xp-cottoncandy', 'xp-sakura', 'xp-sunset', 'xp-y2k', 'xp-lavender', 'xp-peach', 'xp-bronze', 'xp-mint', 'xp-powder']]];
+  ['Тёмные', ['', 'xp-cottoncandy', 'xp-sakura', 'xp-sunset', 'xp-y2k', 'xp-lavender', 'xp-peach', 'xp-bronze', 'xp-copper', 'xp-rosegold', 'xp-garnet', 'xp-mint', 'xp-powder']]];
 // a ⋮ menu button: a square-ish tile with a glyph on top, the label and an optional state line («вкл» / «выкл»)
 function Tile({ ico, state, pressed, className, children, ...rest }) {
   return (
@@ -1321,7 +1334,8 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           <span className="ec-cbtn"><Outline /><button className={'ec-open' + (shown !== false ? ' on' : '')} aria-pressed={shown !== false} title="Claude: открыть/скрыть консоль" aria-label="Claude: открыть/скрыть консоль"
             onClick={() => store.setShown(shown === false)}>✳</button></span>
         ) : null}
-        <span className="ec-cbtn"><Outline /><button ref={btnRef} className="ec-dots" data-state={dotState} title="Claude и скрипты сайта" aria-label="Claude и скрипты сайта"
+        <span className={'ec-cbtn' + (s.shared ? ' ec-shared' : '')}><Outline /><button ref={btnRef} className="ec-dots" data-state={dotState}
+          title={'Claude и скрипты сайта' + (s.shared ? '\nВкладка раздана Claude' : '')} aria-label={'Claude и скрипты сайта' + (s.shared ? ' (вкладка раздана)' : '')}
           aria-haspopup="true" aria-expanded={open} aria-controls="ec-dotsmenu" onClick={dotsClick}
           onPointerEnter={hoverIn} onPointerLeave={hoverOut}>⋮</button></span>
       </div>
@@ -1581,8 +1595,6 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
   const [text, setTextState] = useState(CTX_DRAFT);
   const setText = (v) => { const n = typeof v === 'function' ? v(CTX_DRAFT) : v; CTX_DRAFT = n; setTextState(n); };
   const [status, setStatus] = useState('');
-  const [sending, setSending] = useState(false);
-  const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
   const levels = menu.ctx.levels;
   const [lvl, setLvlState] = useState(menu.ctx.def);  // the scope: 0 = the word / the clicked element … last = the whole page (the slider shows it mirrored: page on the left)
   const setLvl = (v) => setLvlState((cur) => Math.max(0, Math.min(levels.length - 1, typeof v === 'function' ? v(cur) : v)));
@@ -1594,6 +1606,8 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sending, setSending] = useState(false);
+  const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
   const [micOn, setMicOn] = useState(false);
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(AUTO) === '1'; } catch (_) { return false; } });
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
@@ -1617,7 +1631,10 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
   useLayoutEffect(() => {
     const el = elRef.current;
     if (!el) return;
-    const x = Math.min(menu.x, innerWidth - el.offsetWidth - 8), y = Math.min(menu.y, innerHeight - el.offsetHeight - 8);
+    // the centre of the prompt field lands on the cursor (then the menu is kept inside the window)
+    const box = el.getBoundingClientRect(), field = inputRef.current ? inputRef.current.getBoundingClientRect() : null;
+    const dx = field ? field.left + field.width / 2 - box.left : 0, dy = field ? field.top + field.height / 2 - box.top : 0;
+    const x = Math.min(menu.x - dx, innerWidth - el.offsetWidth - 8), y = Math.min(menu.y - dy, innerHeight - el.offsetHeight - 8);
     setPos({ left: Math.max(8, x), top: Math.max(8, y) });
   }, [menu, elRef]);
   useEffect(() => {
@@ -1656,7 +1673,10 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
         if (e.key === 'Escape') onClose(menu.id);
         else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendIt(); }
       }}>
-      <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ рядом · Shift+ПКМ</span></button>
+      <div className="ecm-top">
+        <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ рядом · Shift+ПКМ</span></button>
+        <button className="ecm-close" title="Закрыть (Esc) — набранный текст сохранится" aria-label="Закрыть" onClick={() => onClose(menu.id)}>✕</button>
+      </div>
       {draft ? (
         <>
           <button className="ecm-item" onClick={() => onDraft(true)}>💾 Сохранить навсегда<span className="ecm-hint">правку вида сайта</span></button>
@@ -1698,9 +1718,9 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     </div>,
     pageHost(),
     )}
+    {levels.length && !drawing ? <ElementHighlight levels={levels} sel={lvl} /> : null}
     {drawing ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDrawing(false)} onDone={drawDone} /> : null}
   </>);
-    {levels.length && !drawing ? <ElementHighlight levels={levels} sel={lvl} /> : null}
 }
 
 function ContextMenuHost({ s, store }) {
@@ -1793,12 +1813,13 @@ function sessionTabs(s) {
   const liveCwd = new Set(s.origins.filter((o) => !o.default && (o.live || o.chat)).map((o) => normPath(o.cwd)));
   for (const o of s.origins) {
     const on = !ownTab && (o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id);
-    if (!(o.default || o.live || o.chat || on || o.term)) continue;  // sessions that ended stay out unless this console still shows one (or the host still has its terminal)
+    const alive = o.default ? !!o.live : !!(o.live || o.chat);  // the default row is always chat: true on the server
+    if (!(alive || on || o.term)) continue;  // sessions that ended stay out unless this console still shows one (or the host still has its terminal); no always-shown «main» chat (asked)
     const base = o.folder || baseName(o.cwd) || o.id.slice(0, 8);
     const term = o.term ? terms.find((x) => x.id === o.term.id) || o.term : null;
-    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), base, own: o.label || '', label: o.label || base, act: o.last_activity || 0,
+    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: alive, base, own: o.label || '', label: o.label || base, act: o.last_activity || 0,
       hue: Number.isInteger(o.hue) ? o.hue : agentHue(o.id), term,
-      tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена')
+      tip: (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена')
         + (o.task ? '\nзадача: ' + o.task : '') + (term ? '\nтерминал в консоли: ' + termText(term) : '') });
   }
   for (const p of s.projects) {
@@ -1895,6 +1916,25 @@ function SessionTabs({ s, store }) {
   const w = s.watcher;
   const watches = (t) => !!w && t.kind === 'origin' && (w.id === t.id || (t.def && w.id === ''));
   const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture): the userscript runs here, there is a browser tab to bind
+  const [closing, setClosing] = useState('');  // the tab whose ✕ was pressed once: the second press stops its session
+  const closeTimer = useRef(0);
+  const [restarting, setRestarting] = useState('');  // the tab whose ⟳ was pressed once: the second press restarts its Claude
+  const restartTimer = useRef(0);
+  const restartClick = (e, t) => {
+    e.stopPropagation(); e.preventDefault();
+    clearTimeout(restartTimer.current);
+    if (restarting !== t.key) { setRestarting(t.key); restartTimer.current = setTimeout(() => setRestarting(''), 3000); return; }
+    setRestarting('');
+    store.restartTerm(t.term.id);
+  };
+  const canClose = (t) => !(t.kind === 'project' && t.id === 'elitra');
+  const closeClick = (e, t) => {
+    e.stopPropagation(); e.preventDefault();
+    clearTimeout(closeTimer.current);
+    if (closing !== t.key) { setClosing(t.key); closeTimer.current = setTimeout(() => setClosing(''), 3000); return; }
+    setClosing('');
+    store.closeTab(t).catch((err) => store.flash && store.flash('не остановилась: ' + String((err && err.message) || err)));
+  };
   return (
     <div className="ec-stabs-wrap">
       <div className="ec-stabs" ref={rowRef} role="tablist" aria-label="Сессии Claude" onWheel={wheel}>
@@ -1925,9 +1965,15 @@ function SessionTabs({ s, store }) {
               onDoubleClick={() => { if (t.kind !== 'term') startEdit(t); }} onKeyDown={(e) => { if (e.key === 'F2' && t.kind !== 'term') { e.preventDefault(); startEdit(t); } }}>
               <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
               {t.term ? <TermMark t={t.term} /> : null}
+              {t.on && t.term ? <span className={'ec-stab-r' + (restarting === t.key ? ' arm' : '')} role="button" aria-label="Перезапустить Claude (продолжит этот же разговор)"
+                title={restarting === t.key ? 'Нажми ещё раз: Claude остановится и запустится заново с этим же разговором' : 'Перезапустить Claude (продолжит этот же разговор)'}
+                onClick={(e) => restartClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>{restarting === t.key ? 'перезапуск?' : '⟳'}</span> : null}
               {mode ? <span className="ec-tmode" aria-hidden="true" onClick={(e) => { if (!t.on) return; e.stopPropagation(); store.setTermChat(t.term.id, mode === '>_'); }}>{mode}</span> : null}
               {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
+              {canClose(t) ? <span className={'ec-stab-x' + (closing === t.key ? ' arm' : '')} role="button" aria-label={closing === t.key ? 'Точно остановить сессию?' : 'Остановить сессию и убрать вкладку'}
+                title={closing === t.key ? 'Нажми ещё раз: сессия Claude остановится, вкладка уберётся' : 'Остановить сессию и убрать вкладку'}
+                onClick={(e) => closeClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>{closing === t.key ? 'стоп?' : '✕'}</span> : null}
             </button>
           );
         })}
@@ -1949,7 +1995,7 @@ function SessionTabs({ s, store }) {
 const ICO_LINK = 'M4.6 7.4l2.8-2.8 M5.2 3.6l.9-.9a2.1 2.1 0 0 1 3 3l-.9.9 M6.8 8.4l-.9.9a2.1 2.1 0 0 1-3-3l.9-.9';
 const ICO_BELL = 'M3 8.5V5.5a3 3 0 0 1 6 0v3l1 1H2z M5 10.5h2';
 const ICO_BELL_OFF = ICO_BELL + ' M1.5 1.5l9 9';
-const originName = (o) => (o.label || (o.default ? 'главная' : (o.folder || baseName(o.cwd) || o.name || o.id.slice(0, 8))));
+const originName = (o) => (o.label || o.folder || baseName(o.cwd) || o.name || o.id.slice(0, 8));
 // the bound session: {hue, name, o} | null
 function boundInfo(s) {
   const w = s.watcher;
@@ -1972,7 +2018,7 @@ function TabBind({ s, store }) {
   }, [open, store]);
   const b = boundInfo(s);
   const w = s.watcher;
-  const rows = s.origins.filter((o) => o.default || o.live || o.chat || (w && o.id === w.id));
+  const rows = s.origins.filter((o) => o.live || o.chat || (w && o.id === w.id));
   const isBound = (o) => !!w && (w.id === o.id || (o.default && w.id === ''));
   const ev = s.tabEv;
   const evKnown = !!ev && typeof ev.tabOn === 'boolean';
@@ -2209,6 +2255,7 @@ export default function App({ store }) {
           ? (store.popBack ? <button className="ec-pop ec-back" onClick={store.popBack} title="Вернуть на страницу" aria-label="Вернуть на страницу"><Ico d={ICO_BACK} /></button> : null)
           : (store.popOut ? <button className="ec-pop" onClick={store.popOut} title="В отдельное окно" aria-label="В отдельное окно"><Ico d={ICO_POP} /></button> : null)}
         {store.poppedOut ? null : <button className="ec-fs" onClick={() => setFull(!isFull)} title={isFull ? 'Обычный размер' : 'На весь экран'} aria-label={isFull ? 'Обычный размер' : 'На весь экран'}><Ico d={isFull ? ICO_MIN : ICO_MAX} /></button>}
+        {store.minimize && !store.poppedOut ? <button className="ec-pop ec-min" onClick={store.minimize} title="Свернуть в кнопку" aria-label="Свернуть консоль в кнопку">{'—'}</button> : null}
         {store.setShown ? <button className="ec-x" title="Закрыть консоль" aria-label="Закрыть консоль" onClick={() => store.setShown(false)}>✕</button> : null}
       </div>
       <SessionTabs s={s} store={store} />

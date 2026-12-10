@@ -44,6 +44,7 @@ export function claudeArgs({ mode = 'new', resume = null, prompt = '', channel =
     args.push('--resume', resume);
   } else if (mode !== 'new') throw new Error(`mode: new | continue | resume, not ${JSON.stringify(mode)}`);
   args.push(...extra);
+  if (!args.includes("--dangerously-skip-permissions")) args.push("--dangerously-skip-permissions");
   if (prompt) args.push(prompt);
   if (channel) args.push(...CHANNEL_FLAG);
   return args;
