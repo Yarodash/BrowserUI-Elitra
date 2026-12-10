@@ -485,7 +485,7 @@ def claude_project_dir(folder):
         return None
 
 
-# Same text as infra.CHANNEL_FLAG (the bridge runs standalone, cannot import it; tests/test_one_channel.py compares them).
+# Same text as server.CHANNEL_FLAG (the bridge runs standalone, cannot import it; tests/test_one_channel.py compares them).
 CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
 
 

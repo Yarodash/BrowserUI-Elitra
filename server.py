@@ -46,11 +46,6 @@ GET /api/projects -> {projects}; POST /api/projects/add {path, name?, dry_run?} 
   folder dialog; POST /api/projects/remove {id} (not elitra). inbox_watch.py [after] [--project id].
 Env: ELITRA_PORT (default 8790), ELITRA_NO_WATCH=1 (no build watcher), ELITRA_BRIDGE_PORT (the hosted bridge, default 8766),
   ELITRA_NO_BRIDGE=1 (do not host it).
-Infra (infra.py, docs/INFRA.md): POST /api/route {prompt, tab?, url?, title?} -> {ok, decision, delivered_to|spawned_pid} (Sonnet router);
-  POST /api/infra/request {from_origin?, from_folder, task, priority?} -> {ok, id, request}; GET /api/infra/requests?status= -> {requests};
-  POST /api/infra/update {id, status, note?, agent?} -> {ok, request, echoed}; cron (Haiku parses the text once): POST /api/cron/add {text}
-  -> {ok, job}; GET /api/cron -> {jobs}; POST /api/cron/update {id, enabled?, cron?, prompt?, title?, target?}; /api/cron/remove {id};
-  /api/cron/run {id}. Data: data/route.jsonl, data/infra_requests.jsonl, data/cron.json. ELITRA_NO_CRON=1: no scheduler thread.
 The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
 Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): GET /api/origins -> {origins: [{id, cwd, folder,
   name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel (true only when the hello of a new elitra_link said proto>=2 + channel_active), channel_mode
@@ -77,8 +72,6 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
-import infra
-import infra_agent
 import pdf_viewer
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -261,11 +254,6 @@ def newest_transcript(p):
         return files[0] if files else None
     if p.id != "elitra":
         return None  # its Claude session has not been found yet
-    sid = infra_agent.session_id()
-    if sid:
-        files = list(PROJECTS.glob(f"*/{sid}.jsonl"))
-        if files:
-            return files[0]
     files = list(PROJECTS.glob("*/*.jsonl"))
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
@@ -434,11 +422,6 @@ class Handler(BaseHTTPRequestHandler):
     def trusted(self):
         return bool(self.headers.get("X-Claude-Page-Script"))
 
-    def origin_ok(self):
-        """The admin / infra-agent API: only same-origin pages (the /admin page) or non-browser clients (no Origin header)."""
-        o = self.headers.get("Origin")
-        return not o or o in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
-
     def send_json(self, obj, code=200):
         self.send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
@@ -446,8 +429,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok() or not self.trusted():
             return self.send(403, "forbidden", "text/plain")
         path = urlparse(self.path).path
-        if infra_agent.protected(path) and not self.origin_ok():
-            return self.send(403, "forbidden origin", "text/plain")
         try:
             n = int(self.headers.get("Content-Length") or 0)
             limit = 15 * 1024 * 1024 if urlparse(self.path).path == "/api/upload" else 64 * 1024
@@ -458,11 +439,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self.send_json({"error": "bad json"}, 400)
-        res = infra.handle_post(path, data)
-        if res is None:
-            res = infra_agent.handle_post(path, data)
-        if res is not None:
-            return self.send_json(*res)
         if path.startswith("/api/projects/"):
             return self.projects_post(path, data)
         if path.startswith("/api/origins/"):
@@ -635,15 +611,8 @@ class Handler(BaseHTTPRequestHandler):
         p = resolve_proj((parse_qs(url.query).get("project") or ["elitra"])[0], (parse_qs(url.query).get("origin") or [""])[0])
         if p is None and url.path in ("/api/inbox", "/api/agent", "/api/console"):
             return self.send_json({"error": "нет такого проекта или origin"}, 404)
-        res = infra.handle_get(url.path, parse_qs(url.query))
-        if res is None:
-            res = infra_agent.handle_get(url.path, parse_qs(url.query))
-        if res is not None:
-            return self.send_json(*res)
         if url.path.startswith("/pdf/"):
             return self.do_pdf(url)
-        if url.path == "/admin":
-            return self.send(200, (ROOT / "web" / "admin.html").read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/origins":
             return self.send_json({"origins": origins_info()})
         if url.path == "/api/origins/next":
@@ -734,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
                 inbox = [m for m in inbox if m.get("iso") and m["iso"] >= oldest] if oldest else inbox[-50:]
             inbox = [{"id": m["id"], "ts": m.get("iso"), "text": m["text"]} for m in inbox[-200:]]
             body = {"session": path.stem if path else None, "next": len(items) - 1,
-                    "listening": origin_live(p.d["origin"]) if p.d.get("origin") else (time.time() - p.state["watcher_seen"] < 6 or (p.id == DEFAULT_PROJECT and infra_agent.alive())),
+                    "listening": origin_live(p.d["origin"]) if p.d.get("origin") else time.time() - p.state["watcher_seen"] < 6,
                     "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins_info(),
                     "projects": projects_info(), "read": read_get(p, path.stem if path else None),
                     "build": build_id(), "build_error": BUILD["error"], "ui": read_ui(p), "inbox": inbox, "inbox_next": inbox_next, "style": style((q.get("host") or [""])[0])[0], "tasks": running_tasks(p),
@@ -905,8 +874,18 @@ def launch_prompt(name, pid):
             f"python -u -I D:/BrowserUI-Elitra/inbox_watch.py --project {pid}")
 
 
+# The ONE flag that gives a Claude session the claude/channel link (mcp/elitra_link.py): messages and tab events arrive as channel
+# events. It takes a list of entries, so it goes AFTER the prompt (it would swallow a prompt that follows it). Copies that cannot
+# import this module (the standalone bridge, the .json panel, the Explorer Panels host in D:\explorer_buttons) carry the same text;
+# tests/test_one_channel.py checks the bridge's and the panel's copy.
+CHANNEL_FLAG = ["--dangerously-load-development-channels", "server:browser-elitra"]
+
+
 def launch_cmd(path, name, prompt):
-    return infra.terminal_cmd(path, name, [prompt])  # + infra.CHANNEL_FLAG (the single definition)
+    """Command line that opens `claude <prompt> <CHANNEL_FLAG>` in a new terminal window in `path` (wt, else cmd /k)."""
+    if shutil.which("wt"):
+        return ["wt.exe", "-w", "new", "-d", path, "claude", prompt, *CHANNEL_FLAG]
+    return ["cmd", "/c", "start", f"Claude: {name}", "/D", path, "cmd", "/k", "claude", prompt, *CHANNEL_FLAG]
 
 
 def watch_session(p, since):
@@ -955,8 +934,6 @@ def inbox_add(p, text, page="", title=""):  # page/title: the site the user wrot
             f.write(json.dumps(msg, ensure_ascii=False) + "\n")
     if p.d.get("origin"):
         origin_queue(p, msg)
-    elif p.id == DEFAULT_PROJECT and infra_agent.alive():  # the managed infra agent is the default session: its stdin
-        infra_agent.send(text + (f"\n(со страницы {page})" if page else ""))
     return msg
 
 
@@ -1028,9 +1005,6 @@ def origin_proj(sid):
 
 def default_session():
     """Session id of the main (default) project: --session / projects.json, else its newest transcript."""
-    sid = infra_agent.session_id()  # the managed infra agent, when it runs
-    if sid:
-        return sid
     p = PROJS.get(DEFAULT_PROJECT)
     f = newest_transcript(p) if p else None
     return f.stem if f else None
@@ -1135,7 +1109,7 @@ def origins_info():
         r["default"] = False
     dp, dsid = PROJS.get(DEFAULT_PROJECT), default_session()
     if dsid and dp:
-        listening = time.time() - dp.state["watcher_seen"] < 6 or infra_agent.alive()
+        listening = time.time() - dp.state["watcher_seen"] < 6
         row = next((r for r in out if r["id"] == dsid), None)
         if row is None:
             row = {"id": dsid, "cwd": dp.path, "folder": Path(dp.path).name, "name": "", "title": origin_title(dsid),
@@ -1146,8 +1120,6 @@ def origins_info():
                 act = files[0].stat().st_mtime
                 row.update(last_activity=act, last_activity_iso=datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         row.update(default=True, chat=True, live=listening or row.get("live", False))
-        if infra_agent.session_id() == dsid:
-            row.update(title="Инфра-агент", name="Инфра-агент", infra_agent=True, pid=infra_agent.A["pid"])
     out.sort(key=lambda r: (not r["default"], not (r["chat"] and r["live"]), not r["live"], -(r["last_activity"] or 0)))
     return out
 
@@ -1569,12 +1541,7 @@ if __name__ == "__main__":
     print(f"BrowserUI-Elitra console: http://127.0.0.1:{PORT}/", flush=True)
     migrate_ui()
     reg_load()
-    infra.init(sys.modules[__name__])
-    infra_agent.init(sys.modules[__name__])
-    if not os.environ.get("ELITRA_NO_CRON"):
-        infra.start_cron()
     start_bridge()
-    infra_agent.start_background()
     if not os.environ.get("ELITRA_NO_WATCH"):
         threading.Thread(target=watch_and_build, daemon=True).start()
     threading.Thread(target=voice_watchdog, daemon=True).start()

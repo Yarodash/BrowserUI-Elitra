@@ -100,15 +100,15 @@ class Server(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = WORK / "srv"
         cls.dir.mkdir()
-        for f in ("server.py", "infra.py", "infra_agent.py", "pdf_viewer.py"):
+        for f in ("server.py", "pdf_viewer.py"):
             shutil.copy(ROOT / f, cls.dir / f)
         cls.pdf = WORK / "srv-doc.pdf"
         cls.pdf.write_bytes(PDF)
         cls.txt = WORK / "srv-secret.txt"
         cls.txt.write_text("secret")
         cls.port = free_port()
-        env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_NO_BRIDGE="1", ELITRA_NO_WATCH="1", ELITRA_NO_INFRA_AGENT="1",
-                   ELITRA_FAKE_SPAWN="1", USERPROFILE=str(WORK / "home"), HOME=str(WORK / "home"))
+        env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_NO_BRIDGE="1", ELITRA_NO_WATCH="1",
+                   USERPROFILE=str(WORK / "home"), HOME=str(WORK / "home"))
         cls.proc = subprocess.Popen([sys.executable, "-u", str(cls.dir / "server.py")], cwd=cls.dir, env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):

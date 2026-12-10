@@ -40,15 +40,15 @@ class Delivery(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = Path(WORK) / "srv"
         cls.dir.mkdir()
-        for f in ("server.py", "infra.py", "infra_agent.py", "pdf_viewer.py"):
+        for f in ("server.py", "pdf_viewer.py"):
             shutil.copy(ROOT / f, cls.dir / f)
         home = Path(WORK) / "home"
         (home / ".claude" / "projects" / "D--x").mkdir(parents=True)
         cls.folder = str(Path(WORK) / "f")
         os.makedirs(cls.folder)
         cls.port = free_port()
-        cls.env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_NO_BRIDGE="1", ELITRA_NO_WATCH="1", ELITRA_FAKE_LLM="1",
-                       ELITRA_FAKE_SPAWN="1", ELITRA_NO_INFRA_AGENT="1", ELITRA_BRIDGE_PORT=str(free_port()),
+        cls.env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_NO_BRIDGE="1", ELITRA_NO_WATCH="1",
+                       ELITRA_BRIDGE_PORT=str(free_port()),
                        USERPROFILE=str(home), HOME=str(home))
         cls.proc = subprocess.Popen([sys.executable, "-u", str(cls.dir / "server.py")], cwd=cls.dir, env=cls.env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -131,13 +131,13 @@ class LaunchFlag(unittest.TestCase):
     def test_one_flag_everywhere(self):
         sys.path.insert(0, str(ROOT))
         sys.path.insert(0, str(ROOT / "bridge"))
-        import infra
+        import server
         import elitra_bridge
-        self.assertEqual(infra.CHANNEL_FLAG, elitra_bridge.CHANNEL_FLAG)
-        cmd = infra.terminal_cmd("C:/x", "x", ["--continue", "prompt"])
-        self.assertEqual(cmd[-3:], ["prompt", *infra.CHANNEL_FLAG])  # the flag is after the prompt
+        self.assertEqual(server.CHANNEL_FLAG, elitra_bridge.CHANNEL_FLAG)
+        cmd = server.launch_cmd("C:/x", "x", "prompt")
+        self.assertEqual(cmd[-3:], ["prompt", *server.CHANNEL_FLAG])  # the flag is after the prompt
         panel = (ROOT / ".explorer_components" / "panel.json").read_text(encoding="utf-8")
-        self.assertIn(" ".join(infra.CHANNEL_FLAG), panel)
+        self.assertIn(" ".join(server.CHANNEL_FLAG), panel)
 
 
 class FakeBridge(BaseHTTPRequestHandler):
