@@ -472,7 +472,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-stabs-wrap { order: 1; flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--line); }
 .ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
-.ec .ec-stab { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 56px; max-width: 170px; padding: 3px 9px 4px; margin: 0;
+.ec .ec-stab { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 4px; margin: 0; white-space: nowrap;
   border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 16px; }
 .ec .ec-stab:hover { background: #ffffff0d; color: var(--fg-strong); }
 .ec .ec-stab.on { background: var(--bg); border-color: var(--line2); color: var(--fg-strong); }
@@ -480,8 +480,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-stab i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6b7480; }
 .ec .ec-stab.live i { background: var(--ok); }
 .ec .ec-stab.on i { box-shadow: 0 0 0 2px var(--accent-bg); }
-.ec-stab-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ec-stab-f { flex: none; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
+.ec-stab-t { white-space: nowrap; }
 .ec .ec-stab .ec-stab-u { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4c7bd9; box-shadow: 0 0 0 2px #4c7bd966; }
 .ec .ec-stab-add { flex: none; min-width: 0; padding: 2px 9px; margin: 0 0 3px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 16px; }
 .ec .ec-stab-add:hover, .ec .ec-stab-add[aria-expanded="true"] { color: var(--fg-strong); background: #ffffff0d; }
@@ -1364,7 +1363,7 @@ function ContextMenuHost({ s, store }) {
 }
 
 // ------------------------------------------------------------------ session tabs
-// The console's own picker: one tab per connected Claude session (origins: the main one, live / chat-ready ones) and per
+// The console's own picker: one tab per connected Claude session, labelled with its folder name in full (title and path on hover) (origins: the main one, live / chat-ready ones) and per
 // registered project; a click switches the console like the old ⋮ list did. Unread dot: the session's transcript changed
 // after it was last shown here (origins only; per browser, localStorage elitra-seen). «+» adds a project (/api/projects/add).
 const normPath = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -1379,16 +1378,21 @@ function sessionTabs(s) {
   for (const o of s.origins) {
     const on = o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id;
     if (!(o.default || o.live || o.chat || on)) continue;  // sessions that ended stay out unless this console still shows one
-    const title = o.default ? (o.title ? clip(o.title, 40) : 'главная') : clip(o.title || o.name || o.folder || o.id.slice(0, 8), 40);
-    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), title, folder: o.folder || '', act: o.last_activity || 0,
-      tip: (o.default ? 'главная сессия · ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') });
+    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), label: o.folder || baseName(o.cwd) || o.id.slice(0, 8), act: o.last_activity || 0,
+      tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') });
   }
   for (const p of s.projects) {
     if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
     const on = !s.origin && s.proj === p.id;
     if (!on && liveCwd.has(normPath(p.path))) continue;  // its session is already a tab of its own
-    tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, title: p.name, folder: baseName(p.path), act: 0,
+    tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, label: baseName(p.path) || p.name, act: 0,
       tip: 'проект ' + p.name + '\n' + p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…') });
+  }
+  const seenLabel = {};  // two sessions in one folder: the folder stays whole, the second one gets « ·2»
+  for (const t of tabs) {
+    const n = (seenLabel[t.label] || 0) + 1;
+    seenLabel[t.label] = n;
+    if (n > 1) t.label += ' ·' + n;
   }
   return tabs;
 }
@@ -1434,8 +1438,7 @@ function SessionTabs({ s, store }) {
           return (
             <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')}
               title={t.tip + (unread ? '\nесть новое' : '')} onClick={() => pick(t)}>
-              <i /><span className="ec-stab-t">{t.title}</span>
-              {t.folder && t.folder !== t.title ? <span className="ec-stab-f">{t.folder}</span> : null}
+              <i /><span className="ec-stab-t">{t.label}</span>
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
             </button>
           );
