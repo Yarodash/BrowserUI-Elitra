@@ -187,7 +187,6 @@
   box-shadow: inset 1px 1px 0 var(--sh), inset -1px -1px 0 var(--hi), inset 2px 2px 0 var(--dk), inset -2px -2px 0 #efe2c4; }
 .ec .ec-dotsmenu .ec-addpop { background: #d8c8a8; border: 0; border-radius: 0; padding: 6px;
   box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--dk), inset 2px 2px 0 #efe2c4, inset -2px -2px 0 var(--sh); }
-.ec .ec-dotsmenu .ec-projbar { box-shadow: none; }
 
 /* top strip = slim title bar with the close button */
 .ec .ec-grip { height: 30px; background: linear-gradient(90deg, #6b1d0f 0%, #a8431a 55%, #c8641e 100%); border: 0; box-shadow: none; }

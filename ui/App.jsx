@@ -468,11 +468,24 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-dock, .ec-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; align-items: center; }
 .ec-links .ec-chip { max-width: none; width: 100%; min-width: 0; }
 .ec-links .ec-note { grid-column: 1 / -1; }
-.ec .ec-dotsmenu .ec-projbar { padding: 0; background: transparent; border: 0; }
-.ec .ec-dotsmenu .ec-bar-label { display: none; }
-.ec-plist { display: flex; flex-direction: column; gap: 2px; }
-.ec .ec-plist .ec-pill { width: 100%; justify-content: flex-start; align-items: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: 6px; padding: 4px 8px; }
-.ec .ec-plist .ec-pill .ec-pdot { margin-top: 5px; }
+/* session tabs: the console's own session / project picker, one row under the header */
+.ec-stabs-wrap { order: 1; flex: none; position: relative; background: var(--panel); border-bottom: 1px solid var(--line); }
+.ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
+.ec .ec-stab { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 56px; max-width: 170px; padding: 3px 9px 4px; margin: 0;
+  border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 16px; }
+.ec .ec-stab:hover { background: #ffffff0d; color: var(--fg-strong); }
+.ec .ec-stab.on { background: var(--bg); border-color: var(--line2); color: var(--fg-strong); }
+.ec .ec-stab.off { opacity: .6; }
+.ec .ec-stab i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6b7480; }
+.ec .ec-stab.live i { background: var(--ok); }
+.ec .ec-stab.on i { box-shadow: 0 0 0 2px var(--accent-bg); }
+.ec-stab-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-stab-f { flex: none; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
+.ec .ec-stab .ec-stab-u { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4c7bd9; box-shadow: 0 0 0 2px #4c7bd966; }
+.ec .ec-stab-add { flex: none; min-width: 0; padding: 2px 9px; margin: 0 0 3px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 16px; }
+.ec .ec-stab-add:hover, .ec .ec-stab-add[aria-expanded="true"] { color: var(--fg-strong); background: #ffffff0d; }
+.ec-stabs-wrap .ec-addpop { margin: 4px 6px 6px; }
 .ec-pop-row { flex-wrap: nowrap; }
 .ec .ec-pop-row button { flex: 1 1 auto; min-width: 0; padding: 5px 6px; white-space: normal; }
 .ec .ec-pop-del { width: 100%; text-align: left; white-space: normal; }
@@ -968,7 +981,6 @@ function Toasts({ s, store }) {
 
 function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw }) {
   const [open, setOpen] = useState(false);
-  const [projOpen, setProjOpen] = useState(false);
   const [note, setNote] = useState('');
   const btnRef = useRef(null);
   const panelRef = useRef(null);
@@ -1061,11 +1073,6 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           </div>
         </section>
       ) : null}
-      {s.projects.length ? (
-        <section className="ec-dsec">
-          <ProjectsBar s={s} store={store} open={projOpen} setOpen={setProjOpen} />
-        </section>
-      ) : null}
       {s.draft ? (
         <section className="ec-dsec">
           <div className="ec-dlist">
@@ -1101,17 +1108,17 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           <div className="ec-dsec-title">Вкладка и скрипты</div>
           <div className="ec-dock" data-cb-badge-dock="" data-cb-scripts-dock="" />
         </section>
-        {open ? (
+        {open && !s.connected ? (  // not connected yet: connect the tab here; a connected console switches sessions with its own tabs (SessionTabs)
           <section className="ec-dsec ec-sessions" aria-label="Сессии Claude">
-            {s.connected ? null : <div className="ec-dsec-title"><span>Подключить вкладку к Claude</span></div>}
-            {s.connected ? null : (s.origins.length ? null : <div className="ec-note">Нет запущенных сессий Claude</div>)}
+            <div className="ec-dsec-title"><span>Подключить вкладку к Claude</span></div>
+            {s.origins.length ? null : <div className="ec-note">Нет запущенных сессий Claude</div>}
             {s.origins.map((o) => {
               const on = s.origin === o.id || (o.default && !s.origin);  // unshared: the preselected (last) choice
               const label = o.default ? 'Эта сессия (главная)' : (o.folder || o.name || o.id) + (o.title ? ' · ' + clip(o.title, 32) : '');
               return (
                 <button key={o.id} className={'ec-sess' + (o.live || o.chat ? ' live' : '') + (o.chat ? ' chat' : '') + (on ? ' on' : '')} aria-pressed={on}
                   title={label + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') + (o.cwd ? '\n' + o.cwd : '')}
-                  onClick={() => store.switchOrigin(s.connected ? (on || o.default ? '' : o.id) : (o.default ? '' : o.id))}>
+                  onClick={() => store.switchOrigin(o.default ? '' : o.id)}>
                   <i /><span className="ec-sess-t">{label}</span>{o.chat ? <span className="ec-sess-chat">готова к чату</span> : null}
                 </button>
               );
@@ -1356,14 +1363,97 @@ function ContextMenuHost({ s, store }) {
   );
 }
 
-// ------------------------------------------------------------------ projects
-function ProjectsBar({ s, store, open, setOpen }) {
+// ------------------------------------------------------------------ session tabs
+// The console's own picker: one tab per connected Claude session (origins: the main one, live / chat-ready ones) and per
+// registered project; a click switches the console like the old ⋮ list did. Unread dot: the session's transcript changed
+// after it was last shown here (origins only; per browser, localStorage elitra-seen). «+» adds a project (/api/projects/add).
+const normPath = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const baseName = (x) => String(x || '').split(/[\\/]/).filter(Boolean).pop() || String(x || '');
+const SEEN = 'elitra-seen';
+const seenLoad = () => { try { const v = JSON.parse(localStorage.getItem(SEEN) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } };
+
+function sessionTabs(s) {
+  const tabs = [];
+  const hasDefault = s.origins.some((o) => o.default);
+  const liveCwd = new Set(s.origins.filter((o) => !o.default && (o.live || o.chat)).map((o) => normPath(o.cwd)));
+  for (const o of s.origins) {
+    const on = o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id;
+    if (!(o.default || o.live || o.chat || on)) continue;  // sessions that ended stay out unless this console still shows one
+    const title = o.default ? (o.title ? clip(o.title, 40) : 'главная') : clip(o.title || o.name || o.folder || o.id.slice(0, 8), 40);
+    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), title, folder: o.folder || '', act: o.last_activity || 0,
+      tip: (o.default ? 'главная сессия · ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') });
+  }
+  for (const p of s.projects) {
+    if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
+    const on = !s.origin && s.proj === p.id;
+    if (!on && liveCwd.has(normPath(p.path))) continue;  // its session is already a tab of its own
+    tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, title: p.name, folder: baseName(p.path), act: 0,
+      tip: 'проект ' + p.name + '\n' + p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…') });
+  }
+  return tabs;
+}
+
+function SessionTabs({ s, store }) {
+  const [adding, setAdding] = useState(false);
+  const [seen, setSeen] = useState(seenLoad);
+  const rowRef = useRef(null);
+  const tabs = sessionTabs(s);
+  const cur = tabs.find((t) => t.on);
+  useEffect(() => {  // remember what was seen: the active session now, every other one the first time it shows up
+    const next = { ...seen };
+    let changed = false;
+    for (const t of tabs) {
+      if (t.kind !== 'origin') continue;
+      if (t.on ? next[t.id] == null || t.act > next[t.id] : next[t.id] == null) {
+        next[t.id] = t.on ? Math.max(t.act, Date.now() / 1000) : t.act;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    setSeen(next);
+    try { localStorage.setItem(SEEN, JSON.stringify(next)); } catch (_) { /* storage off */ }
+  }, [s.origins, s.origin, s.proj]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {  // keep the active tab in view (scroll the row only, never the page)
+    const row = rowRef.current, el = row && row.querySelector('.ec-stab.on');
+    if (!el) return;
+    if (el.offsetLeft < row.scrollLeft) row.scrollLeft = el.offsetLeft - 4;
+    else if (el.offsetLeft + el.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = el.offsetLeft + el.offsetWidth - row.clientWidth + 4;
+  }, [cur && cur.key]);
+  const pick = (t) => {
+    if (t.on) return;
+    if (t.kind === 'project') store.switchProject(t.id);
+    else if (t.def) { if (s.proj !== 'elitra') store.switchProject('elitra'); else store.switchOrigin(''); }
+    else store.switchOrigin(t.id);
+  };
+  const wheel = (e) => { if (!e.deltaX && e.deltaY && rowRef.current) rowRef.current.scrollLeft += e.deltaY; };
+  return (
+    <div className="ec-stabs-wrap">
+      <div className="ec-stabs" ref={rowRef} role="tablist" aria-label="Сессии Claude" onWheel={wheel}>
+        {tabs.map((t) => {
+          const unread = t.kind === 'origin' && !t.on && seen[t.id] != null && t.act > seen[t.id] + 1;
+          return (
+            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')}
+              title={t.tip + (unread ? '\nесть новое' : '')} onClick={() => pick(t)}>
+              <i /><span className="ec-stab-t">{t.title}</span>
+              {t.folder && t.folder !== t.title ? <span className="ec-stab-f">{t.folder}</span> : null}
+              {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
+            </button>
+          );
+        })}
+        <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
+          onClick={() => setAdding((v) => !v)}>+</button>
+      </div>
+      {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
+    </div>
+  );
+}
+
+function ProjectAdd({ s, store, onClose }) {
   const [path, setPath] = useState('');
   const [name, setName] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!s.projects.length) return null;  // one project: no row, «Проекты…» lives in the menu
-  const cur = s.projects.find((p) => p.id === s.proj);
+  const cur = !s.origin ? s.projects.find((p) => p.id === s.proj) : null;
   const msgOf = (e) => clip(String((e && e.message) || e), 90);
   const pick = async () => {
     setBusy(true); setMsg('выбери папку в окне Windows…');
@@ -1379,36 +1469,21 @@ function ProjectsBar({ s, store, open, setOpen }) {
     setBusy(true); setMsg('… добавляю');
     try {
       await store.addProject(pth, name.trim());
-      setOpen(false); setPath(''); setName(''); setMsg('');
-    } catch (e) { setMsg('✗ не добавлено: ' + msgOf(e)); }
-    setBusy(false);
+      onClose();
+    } catch (e) { setMsg('✗ не добавлено: ' + msgOf(e)); setBusy(false); }
   };
-  const keys = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } };
+  const keys = (e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } };
   return (
-    <div className="ec-projbar">
-      {s.projects.length > 1 ? (
-        <div className="ec-plist">
-          {s.projects.map((p) => (
-            <button key={p.id} className={'ec-pill' + (p.id === s.proj ? ' on' : '')} onClick={() => store.switchProject(p.id)}
-              title={p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…')}>
-              <i className={'ec-pdot ' + (!p.has_session ? 'start' : p.listening ? 'ok' : '')} />{p.name + (p.has_session ? '' : ' · запускается…')}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {open ? (
-        <div className="ec-addpop">
-          <input className="ec-field" value={path} placeholder="Путь к папке проекта" onChange={(e) => setPath(e.target.value)} onKeyDown={keys} />
-          <input className="ec-field" value={name} placeholder="Название (необязательно)" onChange={(e) => setName(e.target.value)} onKeyDown={keys} />
-          <div className="ec-pop-row">
-            <button disabled={busy} onClick={pick}>Выбрать папку…</button>
-            <button className="ec-primary" disabled={busy || !path.trim()} onClick={add}>Добавить</button>
-            <button onClick={() => setOpen(false)}>Отмена</button>
-          </div>
-          {cur && cur.id !== 'elitra' ? <button className="ec-pop-del" onClick={() => store.removeProject(cur.id).catch((e) => setMsg('✗ ' + msgOf(e)))}>{'Убрать «' + cur.name + '»'}</button> : null}
-          {msg ? <div className="ec-pop-msg">{msg}</div> : null}
-        </div>
-      ) : <div className="ec-dlist"><button onClick={() => setOpen(true)}>+ Проект…</button></div>}
+    <div className="ec-addpop" onKeyDown={(e) => e.stopPropagation()}>
+      <input className="ec-field" value={path} placeholder="Путь к папке проекта" aria-label="Путь к папке проекта" onChange={(e) => setPath(e.target.value)} onKeyDown={keys} />
+      <input className="ec-field" value={name} placeholder="Название (необязательно)" aria-label="Название проекта" onChange={(e) => setName(e.target.value)} onKeyDown={keys} />
+      <div className="ec-pop-row">
+        <button disabled={busy} onClick={pick}>Выбрать папку…</button>
+        <button className="ec-primary" disabled={busy || !path.trim()} onClick={add}>Добавить</button>
+        <button onClick={onClose}>Отмена</button>
+      </div>
+      {cur && cur.id !== 'elitra' ? <button className="ec-pop-del" onClick={() => store.removeProject(cur.id).then(onClose, (e) => setMsg('✗ ' + msgOf(e)))}>{'Убрать проект «' + cur.name + '»'}</button> : null}
+      {msg ? <div className="ec-pop-msg" role="status">{msg}</div> : null}
     </div>
   );
 }
@@ -1418,7 +1493,7 @@ const ICO_BACK = 'M2.5 2.5h7v7h-7z M8.5 3.5L5 7 M5 4.5V7h2.5';
 const ICO_POP = 'M5 2.5H2.5v7h7V7 M7 2h3v3 M10 2L5.5 6.5';
 const ICO_MAX = 'M1.5 4.5v-3h3 M7.5 1.5h3v3 M10.5 7.5v3h-3 M4.5 10.5h-3v-3';
 const ICO_MIN = 'M4.5 1.5v3h-3 M10.5 4.5h-3v-3 M7.5 10.5v-3h3 M1.5 7.5h3v3';
-// The console is bare: the conversation and the composer. Everything else (menu, site scripts, tasks, projects) is in <Dots>.
+// The console: session tabs, the conversation and the composer. Everything else (menu, site scripts, tasks, links) is in <Dots>.
 export default function App({ store }) {
   DOC = store.doc || document;
   const s = useSyncExternalStore(store.subscribe, store.getState);
@@ -1528,6 +1603,7 @@ export default function App({ store }) {
         {store.poppedOut ? null : <button className="ec-fs" onClick={() => setFull(!isFull)} title={isFull ? 'Обычный размер' : 'На весь экран'} aria-label={isFull ? 'Обычный размер' : 'На весь экран'}><Ico d={isFull ? ICO_MIN : ICO_MAX} /></button>}
         {store.setShown ? <button className="ec-x" title="Закрыть консоль" aria-label="Закрыть консоль" onClick={() => store.setShown(false)}>✕</button> : null}
       </div>
+      <SessionTabs s={s} store={store} />
       <div className="ec-main">
         {chat ? (
           <AgentPane s={s} store={store} agent={chatAgent} height={height} agentKey={chat} name={names.current[chat] || chat} onBack={() => setChat('')} />

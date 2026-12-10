@@ -15,13 +15,14 @@ shown in a terminal window).
 |---|---|---|---|
 | Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
 | Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
-| Connect session to console / list sessions | ⋮ session list, badge «Консоль ▾» | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
+| Connect session to console / list sessions | badge «Консоль ▾»; ⋮ list «Подключить вкладку к Claude» (only while the tab is not connected) | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
+| Switch the console's active session / project: UI only | session tabs at the top of the console window (one per main / live / chat-ready session and per project; unread dot) | — | — (the choice belongs to one browser tab's console) |
 | Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
 | Read / drive tab (snapshot, text, fill, click, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names | — (agent-only by design) |
 | Tab events | — | `events`, `watch_tab` / `unwatch_tab` (channel) | «Лог событий вкладок» |
 | Page scripts: list / get / save / auto / remove / run | badge «▶», «авто», «■» | `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`, `script_run` | — (per-site, lives on the page) |
 | Bound folders («▸ Claude») | badge, Alt+Shift+C | `launchers`, `bind_folder`, `unbind_folder` | «Claude здесь» (current folder) |
-| Projects: list / add / remove | ⋮ ProjectsBar | `project_list` / `project_add` / `project_remove` | menu «Консоль» → «Проекты: список / добавить (путь из буфера) / убрать (id из буфера)» |
+| Projects: list / add / remove | console tabs (one per project) and «+» (add; remove the current one) | `project_list` / `project_add` / `project_remove` | menu «Консоль» → «Проекты: список / добавить (путь из буфера) / убрать (id из буфера)» |
 | Background tasks: list / stop / restart | ⋮ «Задачи» | `task_list` / `task_control` | menu «Консоль» → «Задачи: список / остановить / перезапустить (id из буфера)» |
 | Pin / unpin links | ⋮ chips | `pin_list` / `pin_add` / `pin_remove` | menu «Консоль» → «Ссылки: закреплённые / закрепить / открепить» (URL from clipboard) |
 | Voice auto-record | ⋮ «Автозапись голоса», mic in context menu | — | — (needs the browser microphone) |
@@ -40,5 +41,6 @@ shown in a terminal window).
 
 Gaps left on purpose:
 - Voice, site drafts, share-tab click, page scripts: need the live page or the microphone (a human click or page-bound).
+- Choosing the console's active session: a per-tab view choice of the browser console, nothing to do for an agent or a panel.
 - Agent chat and UI-question answers: tied to one session's conversation; Claude itself is the other party, an MCP twin would be circular.
 - Panel text input: Explorer Panels has no free-text field, so text actions read the clipboard.
