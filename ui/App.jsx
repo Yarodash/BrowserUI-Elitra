@@ -3,7 +3,7 @@
 // To change the interface edit this file only. CSS edits apply live in open pages (no reload): server.py takes the
 // text of `const CSS` (it must stay in exactly this form, no backticks or dollar-brace inside) and the store swaps
 // a constructable stylesheet. Nothing here may reference CSS, so esbuild drops it from the bundle.
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { DrawOverlay } from './Draw.jsx';
 
@@ -466,6 +466,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-tile-t { display: block; }
 .ec-tile-s { display: block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 15px; background: #ffffff14; color: var(--muted); }
 .ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #ffffff33; color: #fff; }
+.ec-tgroup { margin: 3px 0 1px; font-size: 10.5px; font-weight: 600; color: var(--muted); }
 .ec .ec-swatch { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff55;
   color: #fff; font: 700 12px/1 var(--ui); font-style: normal; text-shadow: 0 1px 2px #000; }
 @media (prefers-reduced-motion: reduce) { .ec .ec-dlist button:hover:not(:disabled), .ec .ec-dlist button:active:not(:disabled) { transform: none !important; } }
@@ -1043,10 +1044,16 @@ function Toasts({ s, store }) {
 }
 
 // the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
-const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98' };
+const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98',
+  'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра' };
 const THEME_ORDER = Object.keys(THEME_NAMES);
+// the dark pastel XP swatches: title bar deep end / pastel end + the mint Start-button corner
+const xpDark = (deep, pastel) => 'linear-gradient(135deg, ' + deep + ' 0 46%, ' + pastel + ' 46% 78%, #a6e3c0 78%)';
 const THEME_SWATCH = { '': 'linear-gradient(135deg, #0f1216 50%, #4c7bd9 50%)', winxp: 'linear-gradient(135deg, #0054e3 50%, #ece9d8 50%)',
-  autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)' };
+  autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)',
+  'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec') };
+// the picker's groups (a theme not listed here goes to «Другие»)
+const THEME_GROUPS = [['Светлые', ['winxp', 'autumn98']], ['Тёмные', ['', 'xp-lavender', 'xp-peach', 'xp-mint', 'xp-powder']]];
 // a ⋮ menu button: a square-ish tile with a glyph on top, the label and an optional state line («вкл» / «выкл»)
 function Tile({ ico, state, pressed, className, children, ...rest }) {
   return (
@@ -1073,21 +1080,27 @@ function ThemePicker({ store }) {
   };
   const rank = (t) => { const i = THEME_ORDER.indexOf(t); return i < 0 ? THEME_ORDER.length : i; };
   const list = info ? [''].concat((info.themes || []).filter(Boolean)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)) : [];
+  const grouped = new Set(THEME_GROUPS.flatMap(([, ts]) => ts));
+  const groups = THEME_GROUPS.map(([g, ts]) => [g, list.filter((t) => ts.includes(t))])
+    .concat([['Другие', list.filter((t) => !grouped.has(t))]]).filter(([, ts]) => ts.length);
   return (
     <section className="ec-dsec ec-themes" aria-label="Тема">
       <div className="ec-dsec-title"><span>Тема</span></div>
-      {list.length ? (
-        <div className="ec-dlist">
-          {list.map((t) => {
-            const on = (info.theme || '') === t;
-            return (
-              <Tile key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
-                ico={<i className="ec-swatch" style={{ background: THEME_SWATCH[t] || '#8b949e' }}>{on ? '✓' : ''}</i>} state={on ? 'выбрана' : null}
-                onClick={() => { if (!on) pick(t); }}>{THEME_NAMES[t] || t}</Tile>
-            );
-          })}
-        </div>
-      ) : null}
+      {groups.map(([g, ts]) => (
+        <Fragment key={g}>
+          <div className="ec-tgroup">{g}</div>
+          <div className="ec-dlist" role="group" aria-label={g}>
+            {ts.map((t) => {
+              const on = (info.theme || '') === t;
+              return (
+                <Tile key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
+                  ico={<i className="ec-swatch" style={{ background: THEME_SWATCH[t] || '#8b949e' }}>{on ? '✓' : ''}</i>} state={on ? 'выбрана' : null}
+                  onClick={() => { if (!on) pick(t); }}>{THEME_NAMES[t] || t}</Tile>
+              );
+            })}
+          </div>
+        </Fragment>
+      ))}
       {msg ? <div className="ec-note" role="status">{msg}</div> : null}
     </section>
   );

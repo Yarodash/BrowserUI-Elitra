@@ -134,6 +134,30 @@
       "needs": [
         "console"
       ]
+    },
+    "theme-xp-lavender": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-lavender",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-peach": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-peach",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-mint": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-mint",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-xp-powder": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set xp-powder",
+      "needs": [
+        "console"
+      ]
     }
   },
   "values": {
@@ -300,6 +324,22 @@
         {
           "label": "Тема: Осень 98",
           "do": "theme-autumn98"
+        },
+        {
+          "label": "Тема: XP Лаванда",
+          "do": "theme-xp-lavender"
+        },
+        {
+          "label": "Тема: XP Персик",
+          "do": "theme-xp-peach"
+        },
+        {
+          "label": "Тема: XP Мята",
+          "do": "theme-xp-mint"
+        },
+        {
+          "label": "Тема: XP Пудра",
+          "do": "theme-xp-powder"
         }
       ]
     },
