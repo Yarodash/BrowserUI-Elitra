@@ -193,6 +193,25 @@ const CSS = /* css */ `/*@elitra-css*/
 .ecm-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
 .ecm-sep { height: 1px; background: var(--line); margin: 0 4px; }
 .ecm-ctx { color: var(--name); font-size: 12px; max-height: 3.9em; overflow: hidden; word-break: break-word; padding: 0 6px; }
+/* right-click highlight (ElementHighlight): drawn by the page's own elements, so what covers them covers the highlight */
+[data-eco] { outline: 1px dashed rgba(122,162,247,var(--eco-a,.6)) !important; outline-offset: -1px !important;
+  box-shadow: inset 0 0 0 100vmax rgba(122,162,247,.035) !important; }
+[data-eco=target] { outline: 2px solid #ff9e64 !important; outline-offset: -2px !important; box-shadow: inset 0 0 0 100vmax rgba(255,158,100,.16) !important; }
+[data-eco=spot] { outline: 1px dotted rgba(255,158,100,.95) !important; outline-offset: 0 !important; box-shadow: none !important; }
+::highlight(eco-word) { background-color: rgba(255,158,100,.5); }
+::highlight(eco-spot) { background-color: rgba(255,158,100,.22); }
+.eco { position: fixed; inset: 0; z-index: 2147483590; pointer-events: none; overflow: hidden; }
+.eco-page { position: absolute; inset: 0; border: 3px solid #ff9e64; background: rgba(255,158,100,.06); pointer-events: none; }
+.eco-tag { position: absolute; left: 0; top: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  padding: 1px 5px; border-radius: 3px 0 3px 0; font: 600 10px/14px ui-monospace, Consolas, monospace; color: #fff;
+  background: rgba(70,100,170,var(--eco-a,.6)); }
+.eco-tag.eco-tag-target { background: #e07a3f; }
+/* the scope slider of the right-click menu: word / element … ancestors … whole page */
+.ecm-scope { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 2px 8px; padding: 0 6px; }
+.ecm-scope-end { color: var(--muted); font-size: 11px; }
+.ecm-range { width: 100%; margin: 0; accent-color: #ff9e64; cursor: pointer; }
+.ecm-scope-l { grid-column: 1 / -1; text-align: center; color: #ff9e64; font: 600 11px/1.3 ui-monospace, Consolas, monospace;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ecm-input { width: 100%; field-sizing: content; min-height: 1.45em; max-height: calc(9.45em + 18px); overflow-y: auto; resize: none; padding: 8px 10px; margin: 0;
   background: var(--bg); color: var(--fg-strong); border: 1px solid var(--line2); border-radius: 8px; font: 13.5px/1.45 var(--ui); outline: none; }
 .ecm-input:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
@@ -1361,7 +1380,7 @@ function AgentPane({ s, store, agent, agentKey, name, height, onBack }) {
 
 // ------------------------------------------------------------------ context menu (right click anywhere on the page)
 const AUTO = 'elitra-autorec';
-function describe(target) {
+function describe(target, x, y) {
   const parts = [];
   const own = target.closest('[data-ec-ctx]');
   if (own) parts.push(own.getAttribute('data-ec-ctx'));
@@ -1371,13 +1390,168 @@ function describe(target) {
   if (a) parts.push('ссылка: ' + (clip((a.innerText || '').trim().replace(/\s+/g, ' '), 80) + ' ').trimStart() + a.href);
   const img = target.closest('img');
   if (img && img.src) parts.push('картинка: ' + (img.alt ? img.alt + ' ' : '') + img.src);
-  if (!parts.length) {
-    const t = target.closest('button, [role=button], summary, label, h1, h2, h3, h4, li, td, p, .ec-postwrap') || target;
-    const text = clip((t.innerText || t.textContent || '').trim().replace(/\s+/g, ' '), 160);
-    parts.push('элемент <' + t.tagName.toLowerCase() + '>' + (text ? ' «' + text + '»' : ''));
+  if (own) return { short: clip(parts[0], 200), parts, levels: [], def: 0 };
+  // the scope slider of the menu: the word under the cursor → the clicked element → its ancestors → the whole page
+  const levels = [];
+  const word = wordAt(target, x, y);
+  if (word) levels.push({ kind: 'word', el: target, ...word });
+  const chain = scopeChain(target);
+  for (const e of chain) levels.push({ kind: 'el', el: e });
+  levels.push({ kind: 'page' });
+  const meaningful = target.closest('button, [role=button], summary, label, h1, h2, h3, h4, li, td, p');  // the default stop
+  const at = meaningful ? chain.findIndex((e) => e.contains(meaningful)) : -1;  // it or the nearest visible block holding it
+  return { short: parts.length ? clip(parts[0], 200) : '', parts, levels, def: (word ? 1 : 0) + Math.max(0, at) };
+}
+// the whole word under the point (letters, digits, combining accents, inner hyphens / apostrophes), as a live Range
+function wordAt(target, x, y) {
+  let node = null, off = 0;
+  try {
+    if (DOC.caretPositionFromPoint) { const p = DOC.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
+    else if (DOC.caretRangeFromPoint) { const r = DOC.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+  } catch (_) { return null; }
+  if (!node || node.nodeType !== 3 || !target.contains(node)) return null;
+  const s = node.data, isW = (c) => /[\p{L}\p{N}\p{M}_'’-]/u.test(c);
+  let a = off, b = off;
+  while (a > 0 && isW(s[a - 1])) a--;
+  while (b < s.length && isW(s[b])) b++;
+  while (a < b && /['’-]/.test(s[a])) a++;
+  while (b > a && /['’-]/.test(s[b - 1])) b--;
+  if (a === b) return null;
+  const range = DOC.createRange();
+  range.setStart(node, a); range.setEnd(node, b);
+  const r = range.getBoundingClientRect();
+  if (!(x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3)) return null;  // the caret snapped to a word away from the cursor
+  return { word: s.slice(a, b), range };
+}
+// the visible blocks from the clicked element up to (not including) <body>: an element with no box (zero size,
+// display: contents, hidden, opacity 0) or with the same box as the block already taken inside it (a pure wrapper) is skipped
+const sameBox = (a, b) => Math.abs(a.left - b.left) <= 3 && Math.abs(a.top - b.top) <= 3 && Math.abs(a.right - b.right) <= 3 && Math.abs(a.bottom - b.bottom) <= 3;
+function scopeChain(el) {
+  const out = [];
+  const view = DOC.defaultView || window;
+  let last = null;
+  for (let e = el; e && e.nodeType === 1 && e !== DOC.body && e !== DOC.documentElement && out.length < 30; e = e.parentElement) {
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const cs = view.getComputedStyle(e);
+    if (cs.display === 'contents' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || Number(cs.opacity) === 0) continue;
+    if (last && sameBox(r, last)) continue;
+    out.push(e);
+    last = r;
   }
-  if (!own) parts.push('путь: ' + domPath(target));
-  return { short: clip(parts[0], 200), full: parts.join('\n') };
+  if (!out.length && el && el.nodeType === 1 && el !== DOC.documentElement) out.push(el);  // the target is <body> itself
+  return out;
+}
+const outlineName = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : ''));
+const elText = (e, n) => clip((e.innerText || e.textContent || '').trim().replace(/\s+/g, ' '), n);
+// the slider's caption under the slider
+function scopeLabel(l) {
+  if (!l) return '';
+  if (l.kind === 'word') return 'слово «' + clip(l.word, 40) + '»';
+  if (l.kind === 'page') return 'вся страница';
+  return '<' + outlineName(l.el) + '>';
+}
+// what goes to Claude after «[ПКМ на url]»: the named things (selection, link, picture) + the chosen scope + its DOM path
+function ctxFull(ctx, l) {
+  const parts = ctx.parts.slice();
+  if (l && l.kind === 'word') parts.push('слово: «' + l.word + '» в <' + l.el.tagName.toLowerCase() + '> «' + elText(l.el, 200) + '»', 'путь: ' + domPath(l.el));
+  else if (l && l.kind === 'el') {
+    const t = elText(l.el, 300);
+    parts.push('элемент <' + l.el.tagName.toLowerCase() + '>' + (t ? ' «' + t + '»' : ''), 'путь: ' + domPath(l.el));
+  } else if (l && l.kind === 'page') parts.push('вся страница: «' + DOC.title + '»');
+  return parts.join('\n');
+}
+
+// Right-click highlight of the slider's choice: the chosen block in solid accent, its ancestors (up to 7) as fainter dashed
+// outlines (the nesting is seen through the page), the exact click spot dotted when a wider scope is chosen.
+// Drawn BY THE PAGE ITSELF (attribute data-eco → outline + inset tint, the word → a CSS Custom Highlight), so whatever covers
+// an element (a sticky header, a picture, a popup) covers its highlight too. Tag labels float in an overlay and show only
+// while the corner they sit on is really visible (elementFromPoint). «Вся страница» is a frame around the viewport.
+const OUTLINE_MAX = 7;
+function ElementHighlight({ levels, sel }) {
+  const shown = useMemo(() => {
+    const out = [];
+    const cur = levels[sel];
+    if (!cur) return out;
+    if (cur.kind === 'page') return [{ l: cur, role: 'target' }];
+    if (sel > 0) out.push({ l: levels[0], role: 'spot' });
+    out.push({ l: cur, role: 'target' });
+    for (let i = sel + 1, n = 0; i < levels.length && levels[i].kind === 'el' && n < OUTLINE_MAX; i++, n++) out.push({ l: levels[i], role: 'up', n: n + 1 });
+    return out;
+  }, [levels, sel]);
+  // mark the elements / the word in the page
+  useEffect(() => {
+    const marked = [];
+    const hl = (DOC.defaultView || window).CSS;
+    const Highlight = (DOC.defaultView || window).Highlight;
+    const names = [];
+    for (const s of shown) {
+      if (s.l.kind === 'el') {
+        s.l.el.setAttribute('data-eco', s.role);
+        if (s.role === 'up') s.l.el.style.setProperty('--eco-a', String(Math.max(0.3, 0.9 - s.n * 0.1)));
+        marked.push(s.l.el);
+      } else if (s.l.kind === 'word' && hl && hl.highlights && Highlight) {
+        const name = s.role === 'target' ? 'eco-word' : 'eco-spot';
+        hl.highlights.set(name, new Highlight(s.l.range));
+        names.push(name);
+      }
+    }
+    return () => {
+      for (const e of marked) { e.removeAttribute('data-eco'); e.style.removeProperty('--eco-a'); }
+      for (const n of names) hl.highlights.delete(n);
+    };
+  }, [shown]);
+  const labeled = useMemo(() => shown.filter((s) => s.role !== 'spot'), [shown]);
+  const tags = useRef([]);
+  const frame = useRef(null);
+  useEffect(() => {
+    let raf = 0;
+    const vw = () => DOC.documentElement.clientWidth, vh = () => DOC.documentElement.clientHeight;
+    const rectOf = (l) => (l.kind === 'page' ? { left: 0, top: 0, width: vw(), height: vh() } : l.kind === 'word' ? l.range.getBoundingClientRect() : l.el.getBoundingClientRect());
+    const owner = (l) => (l.kind === 'word' ? l.range.startContainer.parentElement : l.el);
+    const tick = () => {
+      if (frame.current) frame.current.style.display = labeled.some((s) => s.l.kind === 'page') ? '' : 'none';
+      const placed = [];  // labels already put this frame: one on the same line moves right instead of covering another
+      labeled.forEach((s, i) => {
+        const tag = tags.current[i];
+        if (!tag) return;
+        const r = rectOf(s.l);
+        let x = Math.max(0, r.left), y = s.l.kind === 'word' ? r.top - 16 : Math.max(0, r.top);
+        let show = r.width >= 1 && r.height >= 1 && r.bottom > 0 && r.top < vh() && r.right > 0 && r.left < vw();
+        if (show && s.l.kind !== 'page') {  // the label's corner must be a visible part of its element (nothing on top of it)
+          const px = Math.min(vw() - 1, Math.max(0, r.left + 3)), py = Math.min(vh() - 1, Math.max(0, r.top + 3));
+          const hit = DOC.elementFromPoint(px, py), own = owner(s.l);
+          show = !!(hit && own && (hit === own || own.contains(hit)));
+        }
+        tag.style.display = show ? '' : 'none';
+        if (!show) return;
+        const w = tag.offsetWidth;
+        for (let moved = true; moved;) {
+          moved = false;
+          for (const p of placed) if (Math.abs(p.y - y) < 15 && x < p.x + p.w && x + w > p.x) { x = p.x + p.w + 2; moved = true; }
+        }
+        placed.push({ x, y, w });
+        tag.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [labeled]);
+  if (!shown.length) return null;
+  tags.current.length = labeled.length;
+  return createPortal(
+    <div className="eco" aria-hidden="true">
+      <div className="eco-page" ref={frame} style={{ display: 'none' }} />
+      {labeled.map((s, i) => (
+        <span key={s.role + i} ref={(t) => { tags.current[i] = t; }} className={'eco-tag eco-tag-' + s.role}
+          style={s.role === 'up' ? { '--eco-a': String(Math.max(0.3, 0.9 - s.n * 0.1)) } : null}>
+          {s.l.kind === 'el' ? outlineName(s.l.el) : scopeLabel(s.l)}
+        </span>
+      ))}
+    </div>,
+    pageHost(),
+  );
 }
 // the element and its ancestors as CSS-ish names with heights, so Claude can write a selector without seeing the page
 function domPath(el) {
@@ -1398,6 +1572,17 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
   const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
+  const levels = menu.ctx.levels;
+  const [lvl, setLvlState] = useState(menu.ctx.def);  // the scope: 0 = the word / the clicked element … last = the whole page (the slider shows it mirrored: page on the left)
+  const setLvl = (v) => setLvlState((cur) => Math.max(0, Math.min(levels.length - 1, typeof v === 'function' ? v(cur) : v)));
+  const scopeRef = useRef(null);
+  useEffect(() => {  // the wheel over the slider row moves the slider, not the page (React's onWheel is passive: no preventDefault)
+    const el = scopeRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => { if (!e.deltaY) return; e.preventDefault(); setLvl((v) => v + (e.deltaY < 0 ? 1 : -1)); };  // up = wider, down = narrower
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [micOn, setMicOn] = useState(false);
   const [auto, setAuto] = useState(() => { try { return localStorage.getItem(AUTO) === '1'; } catch (_) { return false; } });
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
@@ -1438,7 +1623,7 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     setStatus('… отправка');
     inflight.current = true; setSending(true);
     try {
-      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + menu.ctx.full, at.items.filter((i) => i.state === 'ok').map((i) => i.file));
+      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + ctxFull(menu.ctx, levels[lvl]), at.items.filter((i) => i.state === 'ok').map((i) => i.file));
       at.take();
       micOffFn();
       CTX_DRAFT = '';
@@ -1460,7 +1645,7 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
         if (e.key === 'Escape') onClose(menu.id);
         else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendIt(); }
       }}>
-      <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ ещё раз · Shift+ПКМ</span></button>
+      <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ рядом · Shift+ПКМ</span></button>
       {draft ? (
         <>
           <button className="ecm-item" onClick={() => onDraft(true)}>💾 Сохранить навсегда<span className="ecm-hint">правку вида сайта</span></button>
@@ -1468,7 +1653,16 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
         </>
       ) : null}
       <div className="ecm-sep" />
-      <div className="ecm-ctx" title={menu.ctx.full}>{menu.ctx.short}</div>
+      {menu.ctx.short ? <div className="ecm-ctx" title={menu.ctx.parts.join('\n')}>{menu.ctx.short}</div> : null}
+      {levels.length > 1 ? (
+        <div className="ecm-scope" ref={scopeRef} title="О чём сообщение: колесо мыши или стрелки ← → на ползунке">
+          <span className="ecm-scope-end">страница</span>
+          <input type="range" className="ecm-range" min={0} max={levels.length - 1} step={1} value={levels.length - 1 - lvl}
+            onChange={(e) => setLvl(levels.length - 1 - Number(e.target.value))} aria-label="Область: вся страница, родители, элемент, слово" />
+          <span className="ecm-scope-end">{levels[0].kind === 'word' ? 'слово' : 'элемент'}</span>
+          <div className="ecm-scope-l">{scopeLabel(levels[lvl])}</div>
+        </div>
+      ) : null}
       <Thumbs at={at} />
       <textarea className="ecm-input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
         placeholder="Что сделать с этим? Enter — отправить Claude" />
@@ -1495,6 +1689,7 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     )}
     {drawing ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDrawing(false)} onDone={drawDone} /> : null}
   </>);
+    {levels.length && !drawing ? <ElementHighlight levels={levels} sel={lvl} /> : null}
 }
 
 function ContextMenuHost({ s, store }) {
@@ -1521,10 +1716,14 @@ function ContextMenuHost({ s, store }) {
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
       if (!store.getState().connected) return;  // not connected to a Claude session: the page's own right-click menu stays
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
-      if (cur.current) { close(); return; }          // right-click again / Shift+right-click: the browser's menu opens and ours goes away (the typed text stays as a draft)
-      if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
+      if (cur.current) {
+        // right-click again within 100 px of the last one (or Shift+right-click): the browser's menu opens and ours goes away
+        // (the typed text stays as a draft); farther away: ours reopens at the new spot
+        const far = !inside(e.target) && Math.hypot(e.clientX - cur.current.x, e.clientY - cur.current.y) > 100;
+        if (!far || e.shiftKey) { close(); return; }
+      } else if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
       e.preventDefault();
-      cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target) };
+      cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target, e.clientX, e.clientY) };
       setMenu(cur.current);
     };
     const onDown = (e) => { if (cur.current && !inside(e.target) && !(e.target.closest && e.target.closest('[data-ec-draw]')) && e.button === 0) close(); };
