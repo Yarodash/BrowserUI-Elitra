@@ -87,6 +87,10 @@ const isOpen = () => localStorage.getItem(OPEN_KEY) === '1' && !windowMode() && 
 const typingNow = () => Date.now() - (window.__elitraTyping || 0) < 3000 ||
   !!(float && isOpen() && float.win.contains(document.activeElement));
 
+const watchingNow = () => !!document.fullscreenElement || document.documentElement.hasAttribute('data-elitra-no-reload') ||
+  [...document.querySelectorAll('video')].some((v) => !v.paused) ||
+  [...document.querySelectorAll('iframe')].some((f) => { const r = f.getBoundingClientRect(); return r.width >= 400 && r.height >= 220; });
+
 function onPoll(d) {
   lastPoll = Date.now();
   paintDot();
@@ -94,6 +98,9 @@ function onPoll(d) {
   if (sessionStorage.getItem(RELOADED_KEY) === d.build) return;  // reloaded once already: the bridge lags, no loop
   reloadTimer = setTimeout(function tryReload() {
     if (typingNow()) { reloadTimer = setTimeout(tryReload, 1000); return; }
+    // not in the middle of a film: a playing video, fullscreen, a page scene that asked (data-elitra-no-reload) or an
+    // embedded player (a big iframe, e.g. a film site) — the new build then comes with the next page load
+    if (watchingNow()) { reloadTimer = setTimeout(tryReload, 5000); return; }
     sessionStorage.setItem(RELOADED_KEY, d.build);
     location.reload();
   }, 1500);  // let the userscript pull the new script from the bridge first
