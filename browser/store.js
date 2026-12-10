@@ -243,6 +243,12 @@ export function createStore(ctx) {
     return r;
   }
 
+  // screenshot of this tab for the drawing overlay (server: bridge screenshot op) -> {ok, data: base64 PNG, width, height} | {ok: false, error}
+  async function drawShot() {
+    const tab = (ctx.doc || document).documentElement.getAttribute('data-cb-tab') || '';
+    return api.post('/api/draw/shot', P(tab ? { tab } : {}));
+  }
+
   function ownPost(text, status, color, images) {
     const l = { key: 'l' + ++lid, kind: 'user', mine: true, lid, i: 1000000 + lid, ts: new Date().toISOString(), text, status, color, images };
     set({ local: [...state.local, l], sendSeq: state.sendSeq + 1 });
@@ -635,7 +641,7 @@ export function createStore(ctx) {
   }
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
-    send, upload, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
+    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
     setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, infraErr, shareTab, routePrompt, cronList, cronAdd, cronUpdate, cronRemove, cronRun, infraRequests, infraRequest, infraAgent, infraAgentRestart, openAdmin, pickFolder, addProject, removeProject,
     draftKey: DRAFT_KEY,
   };

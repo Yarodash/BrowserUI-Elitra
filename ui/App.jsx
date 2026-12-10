@@ -5,6 +5,7 @@
 // a constructable stylesheet. Nothing here may reference CSS, so esbuild drops it from the bundle.
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { DrawOverlay } from './Draw.jsx';
 
 let DOC = document;  // the document the console lives in: the page, or the Picture-in-Picture window
 
@@ -752,7 +753,7 @@ function Thumbs({ at }) {
   );
 }
 
-function Composer({ store, text, setText, onSend, placeholder, pickRef }) {
+function Composer({ store, text, setText, onSend, placeholder, pickRef, onDraw }) {
   const at = useAttach(store);
   useEffect(() => { if (pickRef) pickRef.current = at.pick; });
   const send = () => {
@@ -776,6 +777,7 @@ function Composer({ store, text, setText, onSend, placeholder, pickRef }) {
       />
       <div className="ec-btns-col">
         <button className="ec-link-btn" onClick={at.pick}>Фото</button>
+        {onDraw ? <button className="ec-link-btn" onClick={onDraw} title="Рисовать ручкой поверх страницы и отправить Claude">Рисовать</button> : null}
         <button className="ec-primary" onClick={send} disabled={at.busy}>Отправить</button>
       </div>
       <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
@@ -1168,7 +1170,7 @@ function InfraMenu({ s, store, open, focusN }) {
   );
 }
 
-function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
+function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw }) {
   const [open, setOpen] = useState(false);
   const [projOpen, setProjOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -1304,6 +1306,11 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
       <div ref={panelRef} id="ec-dotsmenu" className="ec-dotsmenu" role="dialog" aria-label="Claude и скрипты сайта" tabIndex={-1} hidden={!open}
         onKeyDown={(e) => e.stopPropagation()}>
         {body}
+        {onDraw ? (
+          <section className="ec-dsec">
+            <div className="ec-dlist"><button onClick={() => { setOpen(false); onDraw(); }}>Рисовать</button></div>
+          </section>
+        ) : null}
         <section className="ec-dsec ec-dsec-scripts">
           <div className="ec-dsec-title">Вкладка и скрипты</div>
           <div className="ec-dock" data-cb-badge-dock="" data-cb-scripts-dock="" />
@@ -1622,6 +1629,7 @@ export default function App({ store }) {
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage off */ } return null; };
   const rootRef = useRef(null);
   const [full, setFullState] = useState(() => ls('elitra-full:' + host) === '1');
+  const [draw, setDraw] = useState(false);  // the pen-drawing overlay (ui/Draw.jsx)
   const [peek, setPeek] = useState(false);  // XS «Claude» button without ctx.expand: the console opens over the whole window
   const isFull = full || peek;
   const sized = !!(store.onCollapse || store.sized);  // the parent gives the console a fixed box
@@ -1730,7 +1738,7 @@ export default function App({ store }) {
           <div className="ec-pane">
             <Feed entries={consoleEntries} session={s.session} seq={s.sendSeq + '/' + qn + '/' + s.bump} height={height} limit={compact ? 6 : 0} store={store} onQuoteNo={quote}
               tail={<Questions s={s} store={store} />} />
-            <Composer store={store} text={text} setText={setText} onSend={store.send}
+            <Composer store={store} text={text} setText={setText} onSend={store.send} onDraw={() => setDraw(true)}
               placeholder={s.listening === false ? 'Claude не слушает: подождёт в очереди' : 'Написать Claude…'} />
           </div>
         )}
@@ -1742,7 +1750,8 @@ export default function App({ store }) {
         <span className="ec-mini-label">Claude</span>
         {live.length ? <span className="ec-bar ec-mini-bar"><i style={{ width: avg + '%' }} /></span> : null}
       </button>
-      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull}
+      {draw ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDraw(false)} /> : null}
+      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull} onDraw={() => setDraw(true)}
         onChat={(t) => setChat(t.key || t.id)} dotState={dotState} sub={sub} />
       <Toasts s={s} store={store} />
       <Pills s={s} store={store} onOpen={(k) => { setChat(k); if (store.setShown) store.setShown(true); }} />

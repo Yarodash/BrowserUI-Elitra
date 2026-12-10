@@ -511,6 +511,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"id": inbox_add(p, text, page, str(data.get("title") or "")[:120] if page else "")["id"]})
         key = str(data.get("key") or "")
         info = agent_info(key)
+        if path == "/api/draw/shot":  # the drawing overlay (ui/Draw.jsx): PNG of this tab via the in-process bridge screenshot op, as base64
+            return self.send_json(draw_shot(str(data.get("tab") or "")))
         if not info or info["project"] != p.id:
             return self.send_json({"error": "нет такого агента"}, 400)
         agent_log(key, {"ts": time.time(), "from": "user", "text": text})
@@ -1408,6 +1410,25 @@ class Server(ThreadingHTTPServer):
         if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
             return  # a page reloaded or closed mid-request: nothing to report
         super().handle_error(request, client_address)
+
+
+def draw_shot(tab):
+    """Screenshot of the shared tab `tab` (default: the one used last) for the drawing overlay -> {ok, data: base64 PNG, width, height} | {ok: False, error}."""
+    bb = sys.modules.get("elitra_bridge")
+    if bb is None:
+        return {"ok": False, "error": "мост не запущен в этом процессе"}
+    body = {"op": "screenshot"}
+    if re.fullmatch(r"[0-9A-Za-z_-]{1,40}", tab):
+        body["tab"] = tab
+    try:
+        _, res = bb.run_command(body)
+        info = res.get("data") if isinstance(res.get("data"), dict) else res
+        path = Path(str(info.get("path") or "")).resolve()
+        if not res.get("ok") or not path.is_file() or bb.SHOTS.resolve() not in path.parents:
+            return {"ok": False, "error": str(res.get("error") or "скриншот не получился (нужно расширение Chrome и расшаренная вкладка)")[:200]}
+        return {"ok": True, "data": base64.b64encode(path.read_bytes()).decode(), "width": info.get("width"), "height": info.get("height")}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)[:200]}
 
 
 if __name__ == "__main__":
