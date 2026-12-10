@@ -9,7 +9,8 @@ const dev = readFileSync(new URL('../bridge/dev/browser-elitra.user.js', import.
 const a = src.indexOf('// agent-cursor:pure:begin'), b = src.indexOf('// agent-cursor:pure:end');
 assert.ok(a > 0 && b > a, 'pure block markers not found');
 const names = ['AC', 'acHue', 'acPickHue', 'acEase', 'acDist', 'acFlightMs', 'acControl', 'acPoint', 'acTrail', 'acPhase', 'acCanFly',
-  'acCenter', 'acArea', 'acClip', 'acUnion', 'acOverlap', 'acNear', 'acCluster', 'acEcho', 'acRest', 'acShown'];
+  'acCenter', 'acArea', 'acClip', 'acUnion', 'acOverlap', 'acNear', 'acCluster', 'acEcho', 'acRest', 'acShown',
+  'acHoldMs', 'acAim', 'acHoverChains'];
 const H = new Function(src.slice(a, b) + `\nreturn { ${names.join(', ')} };`)();  // eslint-disable-line no-new-func
 const { AC } = H;
 
@@ -165,6 +166,42 @@ test('shown rect: off-screen marker with direction, visible part, tiny grows', (
   assert.deepEqual(H.acShown({ l: -50, t: 100, w: 2000, h: 50 }, vw, vh), { l: 3, t: 100, w: vw - 6, h: 50, out: '' });
   const tiny = H.acShown({ l: 100, t: 100, w: 2, h: 2 }, vw, vh);
   assert.ok(tiny.w >= 8 && tiny.h >= 8);
+});
+
+test('hover hold: the frame stays `hold` s, then the particle; a new op ends it', () => {
+  const t = 1_000_000;
+  assert.equal(H.acHoldMs(undefined), AC.HOLD * 1000);
+  assert.equal(H.acHoldMs(''), AC.HOLD * 1000);
+  assert.equal(H.acHoldMs('abc'), AC.HOLD * 1000);
+  assert.equal(H.acHoldMs(2.5), 2500);
+  assert.equal(H.acHoldMs('10'), 10000);
+  assert.equal(H.acHoldMs(0), 0);
+  assert.equal(H.acHoldMs(-5), 0);
+  assert.equal(H.acHoldMs(999), AC.HOLD_MAX * 1000);
+  const s = { endAt: t, holdUntil: t + H.acHoldMs(8) };
+  assert.equal(H.acPhase(t + AC.IDLE_MS + 100, s), 'active');  // the usual 1.5 s would already be idle
+  assert.equal(H.acPhase(t + 7999, s), 'active');
+  assert.equal(H.acPhase(t + 8000, s), 'idle');
+  assert.equal(H.acPhase(t + AC.IDLE_MS + 100, { endAt: t, holdUntil: 0 }), 'idle');
+});
+
+test('hover aim: the centre of the visible part of the element', () => {
+  assert.deepEqual(H.acAim({ l: 100, t: 100, w: 50, h: 20 }, 1000, 800), { x: 125, y: 110 });
+  assert.deepEqual(H.acAim({ l: -100, t: 700, w: 300, h: 200 }, 1000, 800), { x: 100, y: 750 });  // partly off screen
+  assert.deepEqual(H.acAim({ l: 10, t: 2000, w: 40, h: 20 }, 1000, 800), { x: 30, y: 2010 });  // off screen: its centre
+});
+
+test('hover chains: leave / enter only where the pointer really leaves / enters, in browser order', () => {
+  // body > nav > li1 > a1, li1 > ul > li2 > a2; paths: the element first, up to (not including) body
+  const nav = 'nav', li1 = 'li1', a1 = 'a1', ul = 'ul', li2 = 'li2', a2 = 'a2', main = 'main', btn = 'btn';
+  const pA1 = [a1, li1, nav], pA2 = [a2, li2, ul, li1, nav], pBtn = [btn, main];
+  assert.deepEqual(H.acHoverChains([], pA1), { leave: [], enter: [nav, li1, a1] });  // from nowhere: outer first
+  assert.deepEqual(H.acHoverChains(pA1, []), { leave: [a1, li1, nav], enter: [] });
+  assert.deepEqual(H.acHoverChains(pA1, pA2), { leave: [a1], enter: [ul, li2, a2] });  // into the submenu: li1 stays entered
+  assert.deepEqual(H.acHoverChains(pA2, pBtn), { leave: [a2, li2, ul, li1, nav], enter: [main, btn] });
+  assert.deepEqual(H.acHoverChains(pA1, pA1), { leave: [], enter: [] });
+  assert.deepEqual(H.acHoverChains([a2, li2, ul, li1], [li1]), { leave: [a2, li2, ul], enter: [] });  // child → parent
+  assert.deepEqual(H.acHoverChains(undefined, undefined), { leave: [], enter: [] });
 });
 
 console.log(`${n} tests passed`);

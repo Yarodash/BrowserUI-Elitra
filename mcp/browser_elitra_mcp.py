@@ -38,6 +38,7 @@ tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --or
 the exact line).
 `screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
 Your page ops show in the tab as your own coloured cursor with your folder name (automatic: nothing to do for it).
+`hover` to show Yarik an element on the page (with `note`) or open hover menus, without clicking.
 `bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude opens there with --continue).
 Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
 badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
@@ -65,7 +66,7 @@ mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
 
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
-PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "select", "check", "radio", "upload", "scroll", "navigate",
+PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
             "open", "eval", "css", "screenshot", "script", "wait"}
 
 
@@ -144,6 +145,20 @@ async def fill(selector: str, value: str, tab: str = "", frame: str = "", timeou
 async def click(selector_or_text: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
     """Click an element by CSS selector or by its visible text. Refused for send / submit buttons (Yarik presses those)."""
     return await run({"op": "click", "selector": selector_or_text, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def hover(selector: str, note: str = "", events: bool = True, hold: float = 4, tab: str = "", frame: str = "",
+                timeout: float = 20) -> str:
+    """Point at an element without clicking it: your cursor flies there and frames it with `note` (a short caption for
+    Yarik, e.g. «вот эта кнопка»; default «наведение») for `hold` seconds (0..30), scrolling only if it is off screen.
+    selector: like click ([data-cb-ref=r12] from snapshot, CSS, or the visible text of a button / link).
+    events=True also moves a virtual mouse onto it (pointerover, pointerenter, mouseover, mouseenter, pointermove,
+    mousemove) so JS hover menus / tooltips open; it stays there until your next op on another element, which sends the
+    leave events. CSS :hover and native title tooltips cannot be triggered from JS. Never clicks, focuses or types.
+    Returns hovered {tag, text, rect, title?}, `changed` (the page changed within ~1 s) and `appeared` (new visible text)."""
+    return await run({"op": "hover", "selector": selector, "note": note, "events": events, "hold": hold,
+                      **target(tab, frame, timeout)})
 
 
 @mcp.tool()

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.18
+// @version      3.19
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -509,6 +509,20 @@
     return !!submit && !/(next|continue|далі|далее|dalej|продовжити|продолжить|dalej)/.test(t);
   }
 
+  // click / hover: a CSS selector (a snapshot ref [data-cb-ref=r12]) or the visible text of a button / link / tab
+  function findTarget(selector, text) {
+    let el = null;
+    try { el = selector ? document.querySelector(selector) : null; } catch (e) { el = null; }  // text, not a selector
+    if (!el && (text || selector)) {
+      const t = String(text || selector).toLowerCase();
+      const cands = [...document.querySelectorAll('button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary')].filter(visible);
+      const txt = (e) => squash(e.innerText || e.value || e.getAttribute('aria-label')).toLowerCase();
+      el = cands.find((e) => txt(e) === t) || cands.find((e) => txt(e).includes(t));
+    }
+    if (!el) throw new Error('not found: ' + (selector || text));
+    return el;
+  }
+
   function snapshot() {
     const items = [];
     for (const el of document.querySelectorAll('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
@@ -592,6 +606,8 @@
   // elitra_link.agent_info), execute() tells the cursor whose op runs (acBegin / acEnd), run() calls
   // actionGlow(target, label). States, all from the ops:
   //   frame    a rounded frame + caption («имя · клик») around the element acted on; it follows the element;
+  //   hover    op hover (pointing at an element without clicking): the frame with the op's note, a pointer arrow at
+  //            the point the mouse events aim at and a soft pulse; it stays `hold` s (AC.HOLD) before the particle;
   //   flight   the next op is elsewhere: the frame collapses into a glowing dot that flies there along a short curve
   //            (350-600 ms, ease-in-out) leaving a fading comet trail, then opens into the new frame;
   //   dot      an op without an element (eval, script, upload, navigate): the dot with a ripple and the caption;
@@ -616,6 +632,7 @@
     SCAN_MS: 950, TRAIL: 9, TRAIL_LEN: 0.32,  // the read sweep; the comet trail: points, length (share of the path)
     MIN_AREA: 64, NEAR: 24, BIG: 0.6,         // changes: smaller ignored, closer merged, bigger share of the screen = sweep
     HUE: 214,                                 // no agent id: the old blue
+    HOLD: 4, HOLD_MAX: 30, HOVER_WAIT: 1000,  // hover: the frame stays `hold` s (default / max); changes watched 1 s
   };
   function acHue(id) {  // a stable hue per agent id (FNV-1a)
     if (!id) return AC.HUE;
@@ -643,8 +660,8 @@
     for (let i = 0; i < AC.TRAIL; i++) out.push(acPoint(a, c, b, Math.max(0, p - AC.TRAIL_LEN * i / (AC.TRAIL - 1))));
     return out;
   }
-  function acPhase(now, s) {  // s: {busy, endAt, changeAt} → 'active' | 'idle' (particle) | 'gone'
-    if (s.busy) return 'active';
+  function acPhase(now, s) {  // s: {busy, endAt, changeAt, holdUntil} → 'active' | 'idle' (particle) | 'gone'
+    if (s.busy || now < (s.holdUntil || 0)) return 'active';  // holdUntil: a hover keeps its frame that long
     const quiet = now - Math.max(s.endAt || 0, s.changeAt || 0);
     return quiet < AC.IDLE_MS ? 'active' : quiet < AC.FADE_MS ? 'idle' : 'gone';
   }
@@ -699,6 +716,20 @@
     const l = Math.max(r.l, 3), t = Math.max(r.t, 3);
     return { l, t, w: Math.max(8, Math.min(r.l + r.w, vw - 3) - l), h: Math.max(8, Math.min(r.t + r.h, vh - 3) - t), out: '' };
   }
+  function acHoldMs(hold) {  // hover's `hold` (seconds; missing / bad: AC.HOLD) → ms, 0..AC.HOLD_MAX s
+    const s = hold === undefined || hold === null || hold === '' ? NaN : Number(hold);
+    return Math.round(1000 * (Number.isFinite(s) ? Math.min(AC.HOLD_MAX, Math.max(0, s)) : AC.HOLD));
+  }
+  function acAim(r, vw, vh) {  // where the virtual mouse points: the centre of the element's visible part
+    return acCenter(acClip(r, vw, vh) || r);
+  }
+  // the pointer moves from a to b; aPath / bPath: the element and its ancestors, the element first ([] = from / to
+  // nothing). leave: the elements that get pointerleave / mouseleave (a's side, inner first); enter: those that get
+  // pointerenter / mouseenter (b's side, outer first) — what a browser does when a real mouse moves
+  function acHoverChains(aPath, bPath) {
+    const a = aPath || [], b = bPath || [], inA = new Set(a), inB = new Set(b);
+    return { leave: a.filter((e) => !inB.has(e)), enter: b.filter((e) => !inA.has(e)).reverse() };
+  }
   // agent-cursor:pure:end
   const AC_FONT = 'system-ui,-apple-system,Segoe UI,sans-serif';
   const AC_CSS = [
@@ -725,8 +756,13 @@
     'border-bottom:2px solid hsl(var(--h) 92% 60% / .75);box-shadow:0 6px 16px -6px var(--g)}',
     '.sc.rm{left:3px;top:3px;width:calc(100vw - 6px);height:calc(100vh - 6px);box-sizing:border-box;background:none;',
     'border:2px solid hsl(var(--h) 92% 60% / .6);border-radius:8px;box-shadow:none}',
+    '.fr.hv{border-radius:9px}',
+    '.fr.hv::before{content:"";position:absolute;inset:-2px;border-radius:9px;animation:acpu 1.8s ease-out infinite}',
+    '.ar{position:absolute;left:50%;top:50%;width:16px;height:22px;display:none;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}',
+    '.fr.hv .ar{display:block}.ar path{fill:var(--c);stroke:#fff;stroke-width:1.4;stroke-linejoin:round}',
+    '@keyframes acpu{0%{box-shadow:0 0 0 0 hsl(var(--h) 92% 58% / .55)}100%{box-shadow:0 0 0 12px hsl(var(--h) 92% 58% / 0)}}',
     '@keyframes acf{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(0,-5px) scale(1.22)}}',
-    '@media (prefers-reduced-motion:reduce){.hd.idle .pt{animation:none}.hd,.nm{transition:none}}',
+    '@media (prefers-reduced-motion:reduce){.hd.idle .pt{animation:none}.hd,.nm{transition:none}.fr.hv::before{animation:none}}',
   ].join('');
   const AC_KEY = 'cbCursor';                                    // sessionStorage: the particles across a reload
   const AC_SKIP = '[data-cb-glow],[data-cb-badge],[data-cb-scripts]';  // our own hosts: never «изменилось»
@@ -775,9 +811,14 @@
     }
     root.appendChild(tr);
     const fr = mk('fr', root), lb = mk('lb', fr), hd = mk('hd', root), rp = mk('rp', hd), pt = mk('pt', hd), nm = mk('nm', hd);
+    const ar = document.createElementNS(SVGNS, 'svg'), ap = document.createElementNS(SVGNS, 'path');  // hover: a mouse pointer
+    ar.setAttribute('class', 'ar'); ar.setAttribute('viewBox', '0 0 16 22');
+    ap.setAttribute('d', 'M1 1V17.5L5.2 13.6L8.1 20.4L11 19.2L8.2 12.6H14Z');  // its tip (1,1) is the aim point
+    ar.style.margin = '-1px 0 0 -1px';
+    ar.appendChild(ap); fr.appendChild(ar);
     acRoot.appendChild(root);
     return { id, name, hue, root, tr, lines, fr, lb, hd, rp, pt, nm, state: 'off', target: null, rect: null, shown: null, acts: [],
-      label: '', pos: null, busy: false, endAt: 0, changeAt: 0, lastFlyAt: 0, fl: null, slot: 0, lbKey: '' };
+      label: '', pos: null, busy: false, endAt: 0, changeAt: 0, holdUntil: 0, lastFlyAt: 0, fl: null, slot: 0, lbKey: '' };
   }
   function acSlots() {  // several agents: name tags and captions offset by the agent's slot
     let i = 0;
@@ -885,14 +926,20 @@
     });
     if (raw >= 1) { c.fl = null; acTrailOff(c); acLand(c); }
   }
-  function acGo(c, target, label) {  // show `target` (an element or a list): blink, fly there, or just appear
+  // show `target` (an element or a list): blink, fly there, or just appear; mode 'hover': the pointing look (.fr.hv)
+  function acGo(c, target, label, mode) {
     const r = acRectOf(target);
     if (!r) return acPing(c, label);
     const prev = c.state, same = prev === 'frame' && acSame(c.target, target);
     const from = prev === 'frame' && c.shown ? acCenter(c.shown) : prev !== 'off' ? c.pos : null;
     c.target = target; c.rect = r; c.label = String(label || ''); c.lastFlyAt = Date.now(); c.lbKey = '';
-    if (same) { acPlace(c); c.fr.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220 }); return; }  // the same place again
-    if (prev === 'frame') acCollapse(c, from);
+    if (same) {  // the same place again
+      c.fr.classList.toggle('hv', mode === 'hover');
+      acPlace(c); c.fr.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220 });
+      return;
+    }
+    if (prev === 'frame') acCollapse(c, from);  // the old frame (its own look) collapses as a copy
+    c.fr.classList.toggle('hv', mode === 'hover');
     c.fl = null;  // a flight in progress: the new one starts where the dot is now
     c.shown = acShown(r, acVw(), acVh());
     if (!from || acReduced() || acDist(from, acCenter(c.shown)) < 6) { acTrailOff(c); acLand(c); return; }
@@ -977,14 +1024,15 @@
     acRaf = 0;
   }
   // ---- page changes after an op
+  const AC_MUT = { subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden', 'aria-selected', 'aria-busy', 'disabled'] };
   function acWatch(c) {
     if (!document.body || typeof MutationObserver !== 'function') return;
     acUnwatch(false);
     const w = acW = { c, els: new Set(), flushT: 0, stopT: 0, dead: false };
     w.stopT = setTimeout(() => acUnwatch(true), AC.WATCH_MS);
     acObs = acObs || new MutationObserver(acOnMut);
-    acObs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden', 'aria-selected', 'aria-busy', 'disabled'] });
+    acObs.observe(document.body, AC_MUT);
   }
   function acUnwatch(flush) {  // flush: the watch time is up (show what is left); else a new op starts (drop it)
     const w = acW;
@@ -998,9 +1046,7 @@
   function acKeep(w, el) {
     if (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement && !AC_TAGS.test(el.tagName) && !el.closest(AC_SKIP)) w.els.add(el);
   }
-  function acOnMut(recs) {
-    const w = acW;
-    if (!w) return;
+  function acCollect(w, recs) {  // mutation records → the changed elements in w.els (also used by the hover op)
     for (const m of recs) {
       if (w.els.size > 400) break;
       if (m.type === 'childList') {
@@ -1008,6 +1054,11 @@
         if (m.removedNodes.length) acKeep(w, m.target);
       } else acKeep(w, m.type === 'characterData' ? m.target.parentElement : m.target);
     }
+  }
+  function acOnMut(recs) {
+    const w = acW;
+    if (!w) return;
+    acCollect(w, recs);
     if (w.els.size && !w.flushT) w.flushT = setTimeout(() => { w.flushT = 0; acFlush(w); }, 250);  // a burst = one look
   }
   function acFlush(w) {
@@ -1035,7 +1086,7 @@
       acCur = cmd && cmd.agent && typeof cmd.agent === 'object' ? cmd.agent : null;
       acUnwatch(false);  // changes from now on belong to this op
       const c = acCursors.get(String((acCur && acCur.id) || ''));
-      if (c) c.busy = true;
+      if (c) { c.busy = true; c.holdUntil = 0; }  // a new op ends a hover's hold
       if (cmd && cmd.op === 'navigate') actionGlow(null, 'переход');
     } catch (e) { /* the cursor never breaks an op */ }
   }
@@ -1045,19 +1096,20 @@
       if (!c) return;
       c.busy = false;
       c.endAt = Date.now();
+      c.holdUntil = ok && cmd && cmd.op === 'hover' && c.state !== 'dot' ? c.endAt + acHoldMs(cmd.hold) : 0;
       if (ok && cmd && AC_CHANGE_OPS.test(cmd.op) && glowOn()) {
         c.acts = c.state !== 'dot' && c.rect ? [c.rect] : [];
         acWatch(c);
       }
     } catch (e) { /* ignore */ }
   }
-  // target: the element the op acts on, or null (the page)
-  function actionGlow(target, label) {
+  // target: the element the op acts on, or null (the page); mode 'hover': the pointing look (op hover)
+  function actionGlow(target, label, mode) {
     try {
       if (!glowOn() || document.visibilityState === 'hidden' || !acEnsureHost()) return;
       const c = acFor(acCur);
       c.busy = true;
-      if (target) acGo(c, target, label);
+      if (target) acGo(c, target, label, mode);
       else if (label === 'читаю страницу') acScan(c, label);
       else acPing(c, label);
     } catch (e) { /* a highlight must never break an action */ }
@@ -1090,6 +1142,115 @@
     }
   }, 300);
 
+  // ------------------------------------------------------------------------------------------ hover
+  // op hover: Claude points at an element without clicking (the cursor's hover look, see above) and, with events,
+  // moves a virtual mouse onto it: pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove (flags of
+  // the UI Events / Pointer Events specs: over / move / out bubble, are cancelable and composed; enter / leave do none
+  // of that and go to each ancestor the pointer newly enters / leaves, body and html excluded). JS hover menus and
+  // tooltips open; CSS :hover and native title tooltips cannot be triggered from JS (only a real pointer does that).
+  // The hover stays (like a real mouse) until an op on another element (click, fill, select, check, radio, hover)
+  // moves the virtual mouse away: then pointerout, pointerleave, mouseout, mouseleave. Never clicks, focuses or types.
+  let hvCur = null;  // {el, x, y}: where the virtual mouse of this page / frame is
+  function hvPath(el) {  // the element and its ancestors up to (not including) body / html
+    const p = [];
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) p.push(e);
+    return p;
+  }
+  function hvFire(el, type, x, y, related) {
+    const quiet = /enter|leave/.test(type);
+    const init = { bubbles: !quiet, cancelable: !quiet, composed: !quiet, view: window, clientX: x, clientY: y,
+      button: 0, buttons: 0, relatedTarget: related || null };
+    const ev = type.startsWith('pointer') && typeof PointerEvent === 'function'
+      ? new PointerEvent(type, Object.assign(init, { pointerId: 1, pointerType: 'mouse', isPrimary: true, width: 1, height: 1, pressure: 0 }))
+      : new MouseEvent(type, init);
+    el.dispatchEvent(ev);
+  }
+  function hvLeave(next) {  // the virtual mouse leaves its element for `next` (null: for nothing)
+    const h = hvCur;
+    hvCur = null;
+    if (!h || !h.el.isConnected) return;
+    const { leave } = acHoverChains(hvPath(h.el), next ? hvPath(next) : []), rel = next || null;
+    hvFire(h.el, 'pointerout', h.x, h.y, rel);
+    for (const e of leave) hvFire(e, 'pointerleave', h.x, h.y, rel);
+    hvFire(h.el, 'mouseout', h.x, h.y, rel);
+    for (const e of leave) hvFire(e, 'mouseleave', h.x, h.y, rel);
+  }
+  function hvEnter(el, x, y) {  // the virtual mouse moves onto el at (x, y) (viewport px)
+    const prev = hvCur && hvCur.el.isConnected ? hvCur.el : null;
+    if (prev !== el) {
+      hvLeave(el);
+      const { enter } = acHoverChains(prev ? hvPath(prev) : [], hvPath(el));
+      hvFire(el, 'pointerover', x, y, prev);
+      for (const e of enter) hvFire(e, 'pointerenter', x, y, prev);
+      hvFire(el, 'mouseover', x, y, prev);
+      for (const e of enter) hvFire(e, 'mouseenter', x, y, prev);
+    }
+    hvFire(el, 'pointermove', x, y, null);
+    hvFire(el, 'mousemove', x, y, null);
+    hvCur = { el, x, y };
+  }
+  function hvAway(el) {  // an element op elsewhere: the virtual mouse leaves (an op on the hovered element / inside it keeps it)
+    try { if (hvCur && !(el && (el === hvCur.el || hvCur.el.contains(el)))) hvLeave(el || null); } catch (e) { /* never breaks the op */ }
+  }
+  async function hvIntoView(el) {  // scroll only when the aim point is off screen (smooth, nearest); wait until it settles
+    const r = el.getBoundingClientRect(), p = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    if (p.x >= 0 && p.y >= 0 && p.x <= acVw() && p.y <= acVh()) return false;
+    el.scrollIntoView({ behavior: acReduced() ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+    let last = '', still = 0;
+    for (let i = 0; i < 25 && still < 2; i++) {
+      await sleep(60);
+      const b = el.getBoundingClientRect(), k = Math.round(b.left) + ',' + Math.round(b.top);
+      still = k === last ? still + 1 : 0; last = k;
+    }
+    return true;
+  }
+  function hvDescribe(el) {  // tag, text (never a field's value: passwords stay unseen), rect, title
+    const b = el.getBoundingClientRect(), tag = el.tagName.toLowerCase();
+    const field = /^(input|textarea|select)$/.test(tag);
+    const text = field ? labelOf(el) || el.getAttribute('placeholder') || ''
+      : el.innerText || el.getAttribute('aria-label') || el.getAttribute('alt') || '';
+    const d = { tag, text: clip(squash(text), 100), rect: { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) } };
+    if (field && el.type) d.type = el.type;
+    if (el.getAttribute('title')) d.title = clip(squash(el.getAttribute('title')), 100);  // a native tooltip: not shown by JS
+    return d;
+  }
+  function hvWatch(target) {  // the page while the hover settles → {changed, appeared: new visible text lines}
+    const w = { els: new Set() }, lines = (s) => new Set(String(s || '').split('\n').map(squash).filter(Boolean));
+    const before = document.body ? lines(document.body.innerText) : new Set();
+    let obs = null;
+    if (document.body && typeof MutationObserver === 'function') {
+      obs = new MutationObserver((recs) => acCollect(w, recs));
+      obs.observe(document.body, AC_MUT);
+    }
+    return () => {
+      if (obs) { acCollect(w, obs.takeRecords()); obs.disconnect(); }
+      const fresh = document.body ? [...lines(document.body.innerText)].filter((l) => !before.has(l)) : [];
+      const els = [...w.els].filter((e) => e !== target && e.isConnected);
+      const tr = acRectOf(target), vw = acVw(), vh = acVh();
+      const g = acCluster(els.map((e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; }), vw, vh);
+      const out = { changed: !!fresh.length || !!(g && !(tr && acEcho(g.rect, [tr]))) };
+      if (fresh.length) out.appeared = clip(fresh.join(' | '), 400);
+      return out;
+    };
+  }
+  async function hoverOp(cmd) {
+    const el = findTarget(cmd.selector, cmd.text);
+    if (!visible(el)) throw new Error('not visible: ' + (cmd.selector || cmd.text) + ' (a hidden element cannot be hovered)');
+    const scrolled = await hvIntoView(el);
+    actionGlow(el, clip(squash(cmd.note), 60) || 'наведение', 'hover');
+    const events = cmd.events === undefined || cmd.events === null || cmd.events === '' || as_bool(cmd.events);
+    const stop = hvWatch(el);
+    let at = null;
+    if (events) {
+      const b = el.getBoundingClientRect();
+      at = acAim({ l: b.left, t: b.top, w: b.width, h: b.height }, acVw(), acVh());
+      at = { x: Math.round(at.x), y: Math.round(at.y) };
+      hvEnter(el, at.x, at.y);
+    }
+    await sleep(AC.HOVER_WAIT);
+    return Object.assign({ hovered: hvDescribe(el), events, scrolled }, at ? { at } : {}, stop());
+  }
+
   async function run(cmd) {
     switch (cmd.op) {
       case 'snapshot': actionGlow(null, 'читаю страницу'); return snapshot();
@@ -1106,6 +1267,7 @@
       case 'fill': case 'type': {
         const el = find(cmd.selector);
         actionGlow(el, 'ввод');
+        hvAway(el);
         if (el.isContentEditable) return { value: clip(setEditable(el, cmd.value ?? ''), 80) };
         setValue(el, cmd.value ?? '');
         return { value: clip(el.value, 80) };
@@ -1117,22 +1279,16 @@
         const r = opts.find((e) => lab(e) === cmd.text) || opts.find((e) => lab(e).startsWith(cmd.text));
         if (!r) throw new Error('option not found: ' + cmd.text);
         actionGlow(r.labels?.[0] || r, 'выбор');
+        hvAway(r.labels?.[0] || r);
         if (!r.checked) { (r.labels?.[0] || r).click(); if (!r.checked) r.click(); }
         return { checked: r.checked };
       }
       case 'click': {
-        let el = null;
-        try { el = cmd.selector ? document.querySelector(cmd.selector) : null; } catch (e) { el = null; }  // text, not a selector
-        if (!el && (cmd.text || cmd.selector)) {
-          const t = String(cmd.text || cmd.selector).toLowerCase();
-          const cands = [...document.querySelectorAll('button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary')].filter(visible);
-          const txt = (e) => squash(e.innerText || e.value || e.getAttribute('aria-label')).toLowerCase();
-          el = cands.find((e) => txt(e) === t) || cands.find((e) => txt(e).includes(t));
-        }
-        if (!el) throw new Error('not found: ' + (cmd.selector || cmd.text));
+        const el = findTarget(cmd.selector, cmd.text);
         if (looksLikeSend(el)) throw new Error('refused: "' + clip(squash(el.innerText || el.value), 40) + '" looks like a send / submit button; Yarik presses it himself');
         el.scrollIntoView({ block: 'center' });
         actionGlow(el, 'клик');
+        hvAway(el);  // the virtual mouse of an earlier hover leaves
         armChild(false);  // if this opens a tab, the tab shares itself
         el.click();
         return { clicked: clip(squash(el.innerText || el.value || el.tagName), 80) };
@@ -1140,6 +1296,7 @@
       case 'select': {
         const el = find(cmd.selector);
         actionGlow(el, 'выбор');
+        hvAway(el);
         if (el.tagName !== 'SELECT') return pickCombo(el, String(cmd.text ?? ''), as_bool(cmd.free));
         const want = String(cmd.text ?? '').toLowerCase();
         const opt = [...el.options].find((o) => (cmd.value != null && o.value === cmd.value) || (want && o.text.trim().toLowerCase() === want))
@@ -1151,10 +1308,12 @@
       case 'check': {
         const el = find(cmd.selector);
         actionGlow(el, 'выбор');
+        hvAway(el);
         const want = cmd.checked === undefined ? true : !!cmd.checked && cmd.checked !== 'false';
         if (el.checked !== want) { const l = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`); (l || el).click(); if (el.checked !== want) el.click(); }
         return { checked: el.checked };
       }
+      case 'hover': return hoverOp(cmd);  // point at an element without clicking, see «hover»
       case 'upload': actionGlow(null, 'загружаю файл'); return upload(cmd.selector, cmd.path);
       case 'screenshot':  // the bridge answers with the saved file {path, width, height}; see extAsk
         if (!IS_TOP) throw new Error('screenshot: top page only');

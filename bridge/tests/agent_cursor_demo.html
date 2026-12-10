@@ -23,6 +23,10 @@
   .dialog { position: fixed; right: 40px; bottom: 40px; width: 300px; background: #fff; border: 1px solid #d0d7de; border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .18); padding: 16px; }
   .spacer { height: 1400px; }
+  .menu { position: relative; display: inline-block; margin-top: 12px; }
+  .menu ul { position: absolute; left: 0; top: 100%; margin: 4px 0 0; padding: 6px 12px; list-style: none; background: #fff;
+    border: 1px solid #d0d7de; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .14); white-space: nowrap; z-index: 5; }
+  #hoverlog { color: #57606a; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -34,6 +38,7 @@
   <button data-step="add">click «Добавить»</button>
   <button data-step="dialog">click «Открыть»</button>
   <button data-step="eval">eval</button>
+  <button data-step="hover">hover «Доставка ▾»</button>
   <button data-step="other">2nd agent</button>
 </header>
 <main>
@@ -51,6 +56,10 @@
     <h3>Корзина</h3>
     <ul id="list"><li>Кофе — 1 шт.</li><li>Чай — 2 шт.</li></ul>
     <p id="total">Итого: 3 позиции</p>
+    <!-- a JS hover menu: opens on mouseenter, closes on mouseleave (CSS :hover would not react to the op) -->
+    <div class="menu" id="menu"><button class="btn grey" id="ship">Доставка ▾</button>
+      <ul id="shipmenu" hidden><li>Курьер — 15 zł</li><li>Пачкомат — 9 zł</li></ul></div>
+    <p id="hoverlog"></p>
   </section>
 </main>
 <div class="dialog" id="dlg" hidden><b>Подтверждение</b><p>Отправить заказ? (Отправляет человек.)</p></div>
@@ -61,18 +70,27 @@
   const a = src.indexOf('  // ------------------------------------------------------------------------------------------ agent cursor');
   const b = src.indexOf('  async function run(cmd) {');
   const store = { cbGlow: true };
-  const C = new Function('GM_getValue', 'GM_addElement', src.slice(a, b) + '\nreturn { actionGlow, acBegin, acEnd, glowHide, acCursors };')(  // eslint-disable-line no-new-func
+  const C = new Function('GM_getValue', 'GM_addElement', src.slice(a, b) + '\nreturn { actionGlow, acBegin, acEnd, glowHide, acCursors, hvEnter, hvAway };')(  // eslint-disable-line no-new-func
     (k, d) => (k in store ? store[k] : d), undefined);
   const A = { id: '0c39462d-3162-4b31-932c-2fe0014d940b', name: 'BrowserUI-Elitra' };
   const B = { id: '7f046415-1111-4222-8333-944455556666', name: 'job-search' };
   const $ = (s) => document.querySelector(s);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  function op(agent, name, target, label, effect) {  // what execute() + run() do around one op
-    C.acBegin({ op: name, agent });
-    if (target !== undefined) C.actionGlow(target, label);
+  function op(agent, name, target, label, effect, extra) {  // what execute() + run() do around one op
+    const cmd = Object.assign({ op: name, agent }, extra);
+    C.acBegin(cmd);
+    if (target !== undefined) C.actionGlow(target, label, name === 'hover' ? 'hover' : undefined);
+    if (target && name !== 'hover') C.hvAway(target);  // an op elsewhere: the virtual mouse leaves the hovered element
     if (effect) effect();
-    C.acEnd({ op: name, agent }, true);
+    C.acEnd(cmd, true);
   }
+  // the hover menu: real JS listeners, so the op's synthetic events open / close it
+  const log = [];
+  for (const t of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove', 'pointerout', 'pointerleave', 'mouseout', 'mouseleave']) {
+    $('#ship').addEventListener(t, (e) => { log.push(e.type); $('#hoverlog').textContent = log.slice(-10).join(' → '); });
+  }
+  $('#menu').addEventListener('mouseenter', () => { $('#shipmenu').hidden = false; });
+  $('#menu').addEventListener('mouseleave', () => { $('#shipmenu').hidden = true; });
   const steps = {
     read: (ag = A) => op(ag, 'snapshot', null, 'читаю страницу'),
     fill: (ag = A) => op(ag, 'fill', $('#name'), 'ввод', () => { $('#name').value = 'Ярослав'; }),
@@ -83,6 +101,9 @@
     }, 300)),
     dialog: (ag = A) => op(ag, 'click', $('#open'), 'клик', () => setTimeout(() => { $('#dlg').hidden = false; }, 250)),
     eval: (ag = A) => op(ag, 'eval', null, 'скрипт'),
+    hover: (ag = A) => op(ag, 'hover', $('#ship'), 'вот способы доставки', () => {
+      const b = $('#ship').getBoundingClientRect(); C.hvEnter($('#ship'), b.left + b.width / 2, b.top + b.height / 2);
+    }, { hold: 4 }),
     other: () => op(B, 'fill', $('#email'), 'ввод', () => { $('#email').value = 'yarik@example.com'; }),
   };
   window.demo = { C, steps, A, B, op };
@@ -96,6 +117,7 @@
     steps.add(); await sleep(2400);
     steps.other(); await sleep(900);
     steps.dialog(); await sleep(4200);
+    steps.hover(); await sleep(5200);
     steps.eval(); await sleep(5000);
     $('#dlg').hidden = true; $('#name').value = ''; $('#email').value = '';
   }

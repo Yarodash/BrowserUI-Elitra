@@ -133,7 +133,7 @@ registered handlers or slots counts as running even without a stop function. Exa
 
 ## MCP server
 
-`mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`,
+`mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`, `hover`,
 `select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `eval_js`, `css`, `screenshot`, `command`, `status`,
 `launchers`, `bind_folder`, `unbind_folder`, `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`,
 `script_run`); every tool starts the Browser Elitra server if it is down. It runs from the project's
@@ -177,6 +177,7 @@ Without `--tab`, a command goes to the shared tab Yarik used last. Results are J
 | `check <selector>`, `radio <name> <text>` | choices |
 | `upload [selector] <cv/...pdf>` | attaches a file from `data/cv/` to a file input (without a selector: the CV-looking one) |
 | `click <selector or text>` | refused for send / submit buttons; buttons that add an item to the form («Add skill», «Додати») are allowed |
+| `hover <selector or text> [note] [--events false] [--hold S]` | (v3.19) point at an element without clicking: the cursor frames it with the note, JS hover menus / tooltips open; see «Hover» |
 | `scroll [selector]`, `wait <ms>`, `eval <js>` | misc |
 | `navigate <url>` | answers first, then leaves; the next command reaches the new page |
 | `open <url>` | new tab, shared automatically (if it opens on the same host) |
@@ -279,6 +280,30 @@ transform / opacity animations (Web Animations API), the flight and trail on req
 dock switch «подсветка» (GM value `cbGlow`). Pure helpers (curve, timing, change clustering) are tested by
 `node tests/test_agent_cursor.mjs`; `bridge/tests/agent_cursor_demo.html` plays it without Tampermonkey (serve the
 repo over http and open that page).
+
+### Hover (v3.19): pointing at an element without clicking
+
+Op `hover {selector | text, note, events = true, hold = 4}` (MCP `hover`, CLI `hover <selector> [note]`), for «вот эта
+кнопка» moments and for menus / tooltips that open on mouse-over. `selector` follows click's rules (snapshot ref, CSS or
+the visible text of a button / link); a hidden element is refused (`not visible`). The page scrolls only when the
+element's centre is off screen (smooth, `block: 'nearest'`). The cursor flies there and frames it in its **hover**
+look: the `note` as the caption (default «наведение»), a pointer arrow at the point the events aim at (the centre of
+the element's visible part) and a soft pulse, no click ripple; it stays `hold` s (0..30) instead of the usual 1.5 s
+before turning into the idle particle (the next op of that session ends the hold at once).
+
+`events: true` moves a virtual mouse onto the element: `pointerover`, `pointerenter`, `mouseover`, `mouseenter`,
+`pointermove`, `mousemove` at that point (`pointerType: 'mouse'`, no buttons; over / move / out bubble, are cancelable
+and composed; enter / leave do none of that and go to every ancestor the pointer newly enters, outer first — body and
+html excluded; `relatedTarget` = the previously hovered element). The hover stays like a real mouse until an op on
+another element (click, fill, select, check, radio, hover) moves it away: then `pointerout`, `pointerleave`,
+`mouseout`, `mouseleave` (an op on the hovered element or inside it keeps it). One hovered element per page / frame.
+It never clicks, focuses, presses keys or sends pointerdown / mousedown. **CSS `:hover` and native `title` tooltips
+cannot be triggered from JavaScript** (only a real pointer does that): menus that open purely by CSS stay closed;
+the result then shows `changed: false`, and the element's `title` is returned instead.
+
+Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value is never returned), `events`,
+`scrolled`, `at {x, y}`, `changed` (visible DOM changes outside the element itself within that second) and `appeared`
+(lines of visible text that were not on the page before, ≤400 chars): a menu or tooltip that opened.
 
 ## Tests
 

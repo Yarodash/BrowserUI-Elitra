@@ -166,6 +166,56 @@ class BridgeTest(unittest.TestCase):
         self.assertNotIn("agent", t.got[-1])
         t.stop = True
 
+    def test_hover_op_reaches_tab(self):
+        """hover (point at an element without clicking): the op and its args (selector, note, events, hold, agent) reach
+        the tab unchanged; like click it is looked for in the frames when the top page has no such element."""
+        share("tH")
+        top = FakeTab("tH", handler=self._not_found).start()
+        fr = FakeTab("tH", frame="f1", url="https://boards.example.com/embed",
+                     handler=lambda c: {"hovered": {"tag": "button", "text": "Menu"}, "changed": True, "appeared": "Item 1"}).start()
+        time.sleep(0.3)
+        agent = {"id": "0c39462d-bbbb", "name": "BrowserUI-Elitra"}
+        res = bb.send({"op": "hover", "selector": "[data-cb-ref=r7]", "note": "вот эта кнопка", "events": False, "hold": 6,
+                       "agent": agent, "timeout": 5})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["frame"], "f1")
+        self.assertEqual(res["data"]["appeared"], "Item 1")
+        got = fr.got[-1]
+        self.assertEqual((got["op"], got["selector"], got["note"], got["events"], got["hold"], got["agent"]),
+                         ("hover", "[data-cb-ref=r7]", "вот эта кнопка", False, 6, agent))
+        self.assertEqual(top.got[-1]["op"], "hover")  # tried in the top page first
+        top.stop = fr.stop = True
+
+    @staticmethod
+    def _not_found(cmd):
+        raise LookupError("not found: " + cmd.get("selector", ""))
+
+    def test_userscript_hover(self):
+        """The userscript's hover op: the cursor's hover look, the mouse-over sequence with spec flags, the leave
+        sequence on the next op elsewhere, never a click / focus / key; the CLI and the MCP server know the op."""
+        src = (pathlib.Path(bb.__file__).parent / "browser-elitra.user.js").read_text(encoding="utf-8")
+        run = src[src.index("  async function run(cmd) {"):]
+        self.assertIn("case 'hover': return hoverOp(cmd);", run)
+        hv = src[src.index(" hover\n  // op hover:"):src.index("  async function run(cmd) {")]
+        self.assertIn("actionGlow(el, clip(squash(cmd.note), 60) || 'наведение', 'hover')", hv)
+        enter = hv[hv.index("function hvEnter("):hv.index("function hvAway(")]
+        order = [enter.index(f"'{t}'") for t in ("pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove")]
+        self.assertEqual(order, sorted(order), "enter sequence out of order")
+        leave = hv[hv.index("function hvLeave("):hv.index("function hvEnter(")]
+        order = [leave.index(f"'{t}'") for t in ("pointerout", "pointerleave", "mouseout", "mouseleave")]
+        self.assertEqual(order, sorted(order), "leave sequence out of order")
+        self.assertIn("bubbles: !quiet, cancelable: !quiet, composed: !quiet", hv)  # enter / leave: no bubbling
+        for bad in (".click(", ".focus(", "KeyboardEvent", "pointerdown", "mousedown"):
+            self.assertNotIn(bad, hv)
+        for op in ("click", "fill", "select", "check", "radio"):
+            seg = run[run.index(f"case '{op}'"):][:900]
+            self.assertIn("hvAway(", seg, f"op {op} does not move the virtual mouse away")
+        self.assertEqual(bb.ARGS["hover"], ["selector", "note"])
+        self.assertIn("hover", bb.SEARCH_OPS)
+        mcp_src = (pathlib.Path(bb.__file__).parent.parent / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
+        self.assertIn("async def hover(selector: str, note: str = \"\", events: bool = True, hold: float = 4", mcp_src)
+        self.assertIn("`hover` to show Yarik an element", mcp_src)
+
     def test_mcp_agent_info(self):
         """elitra_link.agent_info: the session id (the registered one once hello ran) and the project folder's name."""
         import importlib
@@ -191,7 +241,7 @@ class BridgeTest(unittest.TestCase):
                 os.environ["ELITRA_SESSION_ID"] = old_env
         mcp_src = (pathlib.Path(link.__file__).parent / "browser_elitra_mcp.py").read_text(encoding="utf-8")
         self.assertIn('cmd["agent"] = elitra.agent_info()', mcp_src)
-        for op in ("snapshot", "text", "fill", "click", "select", "scroll", "eval", "navigate", "script"):
+        for op in ("snapshot", "text", "fill", "click", "hover", "select", "scroll", "eval", "navigate", "script"):
             self.assertIn(f'"{op}"', mcp_src[mcp_src.index("PAGE_OPS = {"):mcp_src.index("def _call(")])
 
     def test_timeout_not_executed_and_not_delivered_later(self):

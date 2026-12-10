@@ -15,7 +15,8 @@ ONE server process; `start` below starts that server.py. The CLI/`watch` side is
   --timeout <s> (default 20), --value-file <path> (value read from a UTF-8 file).
 
 Ops (run in the page): snapshot, text {selector}, navigate {url}, open {url}, fill/type {selector, value},
-radio {name, text}, click {selector | text}, select {selector, value | text}, check {selector, checked},
+radio {name, text}, click {selector | text}, hover {selector | text, note, events, hold} (points without clicking),
+select {selector, value | text}, check {selector, checked},
 upload {selector, path under cv/}, scroll {selector}, wait {ms}, eval {js}.
 screenshot {fullPage?, clip?} and ext_reload need the Chrome extension (extension/): the userscript hands them to it,
 the extension asks the bridge (POST /ext/check) whether the bridge really sent that command, captures the tab (also a
@@ -78,7 +79,7 @@ MAX_HELD = 4                  # Chrome allows 6 connections per host: never hold
 DEFAULT_TIMEOUT = 20
 KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection"}
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
-SEARCH_OPS = {"fill", "type", "click", "select", "check", "radio", "upload", "text", "scroll"}
+SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll"}
 EXT_OPS = {"screenshot", "ext_reload"}   # ops the userscript passes on to the Chrome extension (extension/)
 EXT_TIMEOUT = 45                         # a full-page capture of a big page takes a while
 SHOTS = ROOT / "uploads" / "shots"       # screenshots: <tab>-<YYYYmmdd-HHMMSS>.png
@@ -1183,7 +1184,7 @@ def watch(level="all", since=None, tab=None):
 
 
 ARGS = {"navigate": ["url"], "open": ["url"], "text": ["selector"], "fill": ["selector", "value"],
-        "type": ["selector", "value"], "click": ["selector"], "select": ["selector", "text"],
+        "type": ["selector", "value"], "click": ["selector"], "hover": ["selector", "note"], "select": ["selector", "text"],
         "check": ["selector"], "upload": ["selector", "path"], "scroll": ["selector"], "wait": ["ms"],
         "eval": ["js"], "radio": ["name", "text"], "autofill-plan": ["url"], "bind": ["folder", "label"],
         "unbind": ["id"], "launch": ["id"], "script_save": ["name", "match"], "script_get": ["id"],
