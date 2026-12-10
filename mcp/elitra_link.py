@@ -179,7 +179,11 @@ def set_chat(on):
     sid = STATE["session"]
     rules = ("Console rules: the user now reads ONLY the browser console, so everything you write as plain text appears "
              "there. Reply to each message as one short plain post (1-4 lines) in Russian. Images arrive as "
-             "'[фото: path]' lines: read them with Read. Buttons or UI you propose need readable text labels.")
+             "'[фото: path]' lines: read them with Read. Buttons or UI you propose need readable text labels. "
+             "Do not post just to acknowledge: `#tab` lines (clicks, page loads, typing in shared tabs) and other "
+             "background events are not messages, so end the turn with no text at all (no «Жду», «Слежу») unless "
+             "the event shows a real problem you must act on. While a task the user gave you runs on its own, post "
+             "no progress notes: write only the result, a question that blocks you, or an error.")
     if channel_active():
         return ("Done: this session is connected to the browser console. Messages typed there arrive as "
                 "<channel source=\"browser-elitra\"> events. " + rules + " Tell the user (one short line) that the connection works.")
