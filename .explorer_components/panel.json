@@ -127,7 +127,19 @@
       ]
     },
     "tests-channel": {
-      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_one_channel.py\""
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_one_channel.py && .venv\\Scripts\\python.exe -I tests\\test_user_events.py\""
+    },
+    "user-events-on": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py events on",
+      "needs": [
+        "console"
+      ]
+    },
+    "user-events-off": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py events off",
+      "needs": [
+        "console"
+      ]
     },
     "theme-claude": {
       "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set claude",
@@ -230,6 +242,10 @@
     "tabs": {
       "run": ".venv\\Scripts\\python.exe -I bridge\\elitra_bridge.py summary",
       "every": 10
+    },
+    "user_events": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py events summary",
+      "every": 10
     }
   },
   "widgets": [
@@ -255,6 +271,12 @@
       "icon": "app-window",
       "text": "{tabs}",
       "tooltip": "Вкладки, которыми поделились с Claude"
+    },
+    {
+      "type": "text",
+      "icon": "bell",
+      "text": "{user_events}",
+      "tooltip": "События в консоль ({user_events}): ваши действия в общих вкладках уходят сессиям Claude строками #tab. Переключить: меню Консоль"
     },
     {
       "type": "separator"
@@ -325,7 +347,7 @@
     {
       "type": "menu",
       "icon": "workflow",
-      "tooltip": "Консоль: проекты, фоновые задачи, закреплённые ссылки, тема",
+      "tooltip": "Консоль: проекты, фоновые задачи, закреплённые ссылки, события юзера, тема",
       "items": [
         {
           "label": "Здоровье сервера (/health)",
@@ -374,6 +396,14 @@
         {
           "label": "Переименовать вкладку (текст из буфера: id=имя)",
           "do": "tab-rename-clip"
+        },
+        {
+          "label": "События юзера: вкл",
+          "do": "user-events-on"
+        },
+        {
+          "label": "События юзера: выкл",
+          "do": "user-events-off"
         },
         {
           "label": "Тема: Claude",

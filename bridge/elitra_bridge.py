@@ -91,6 +91,41 @@ MAX_SHOT = 80_000_000                    # /ext/shot: base64 PNG of a full page 
 #   file. GET /autofill?url= returns the plan; Claude runs its steps as ordinary commands.
 AUTOFILL = DATA / "autofill.json"
 
+# «События в консоль» (the console ⋮ menu, MCP user_events, tools/elitra_api.py events, docs/PARITY.md): ONE global switch, kept in
+# data/user_events.json {"on": false} (no file = on), set through server.py (GET / POST /api/user_events). Off: /events hands the
+# live followers (mcp/tab_events.py in elitra_link and inbox_watch.py, `watch`) no events, so no `#tab …` line reaches any Claude
+# session or the console; the events are still recorded (deque + log) and /events?all=1 (the `events` MCP tool / CLI: an explicit
+# request) returns them. The followers' `since` moves on meanwhile: switched on again, they get only what happens from then on.
+USER_EVENTS = DATA / "user_events.json"
+_user_events = {"key": None, "on": True, "lock": threading.Lock()}
+
+
+def user_events_on():
+    """Are the user's tab events pushed to the sessions? The file is re-read only when it changes (every /events asks)."""
+    try:
+        st = USER_EVENTS.stat()
+    except OSError:
+        return True
+    key = (str(USER_EVENTS), st.st_mtime_ns, st.st_size)
+    if key != _user_events["key"]:
+        try:
+            on = json.loads(USER_EVENTS.read_text(encoding="utf-8")).get("on") is not False
+        except (OSError, ValueError, AttributeError):
+            on = True
+        _user_events.update(key=key, on=on)
+    return _user_events["on"]
+
+
+def set_user_events(on):
+    """Switch it (persisted); -> the state now."""
+    with _user_events["lock"]:
+        USER_EVENTS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = USER_EVENTS.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"on": bool(on)}), encoding="utf-8")
+        os.replace(tmp, USER_EVENTS)
+        _user_events["key"] = None
+    return user_events_on()
+
 
 def find_plan(url):
     try:
@@ -988,7 +1023,10 @@ class Handler(BaseHTTPRequestHandler):
                     cv.wait(end - time.time())
                 evs = [e for e in events if e["seq"] > since]
                 last = seq
-            return self._json(200, {"boot": BOOT, "last": last, "events": evs[-500:]})
+            on = user_events_on()
+            if not on and q.get("all") != "1":
+                evs = []  # «События в консоль» off: live followers get nothing (their `since` still moves on); all=1 = asked for the log
+            return self._json(200, {"boot": BOOT, "last": last, "events": evs[-500:], "user_events": on})
         if u.path == "/scripts":  # page scripts with their code: the userscript keeps a copy in GM storage
             return self._json(200, {"rev": scripts_rev(), "scripts": load_scripts(with_code=True)})
         if u.path == "/autofill":
@@ -1225,7 +1263,7 @@ def cli(argv):
         print("мост выключен" if r.get("down") else f"вкладок: {len(r.get('tabs') or {})}")
         return
     elif op == "events":
-        out = request("GET", f"/events?since={int(opts.get('since', 0))}&wait={float(opts.get('wait', 0))}", timeout=40)
+        out = request("GET", f"/events?since={int(opts.get('since', 0))}&wait={float(opts.get('wait', 0))}&all=1", timeout=40)
         if opts.get("level") == "key" and "events" in out:
             out["events"] = [e for e in out["events"] if e["type"] in KEY_TYPES]
     else:

@@ -161,6 +161,15 @@ carries `proto: 2` and the real `channel_active` (is the claude process started 
 link's hello (no proto, `channel: true` always) is «unknown» and is delivered both ways (channel queue and inbox file). It is stdlib-only, best effort and silent while Elitra is down;
 the browser tools keep working without it. Session id: `CLAUDE_CODE_SESSION_ID`, corrected by `~/.claude/sessions/<claude pid>.json`.
 
+**«События в консоль» (global on / off).** The console ⋮ menu tile, MCP `user_events(on)`, `tools/elitra_api.py events
+on|off|status` and the panel menu «Консоль» → «События юзера: вкл / выкл» switch ONE setting kept by the server
+(`data/user_events.json`, `GET / POST /api/user_events`). Off: the bridge's `/events` returns no events to the live
+followers (`elitra_link` channel pushes, `inbox_watch.py`, `watch`), so no `#tab …` line reaches any session or the console;
+the bridge still records every event (memory + `data/logs/bridge-events.jsonl`) and `/events?all=1` — the `events` MCP tool and
+the CLI `events` — still returns them on an explicit request. Page ops by Claude are not affected. `/events` answers carry
+`user_events: true|false`. The followers' `since` moves on while it is off: switched on again, only new events are pushed
+(nothing from the muted time is replayed). It applies to running sessions at once (the filter is in the server, not in the link).
+
 ## CLI for Claude
 
 All commands: `python -I bridge/elitra_bridge.py <command> [args] [--tab ID] [--frame top|ID|url-part] [--timeout S]`.

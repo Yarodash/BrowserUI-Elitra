@@ -357,6 +357,17 @@ export function createStore(ctx) {
     await loadStyle();
     return r;
   }
+  async function userEvents() {  // -> {on}: «События в консоль» (the ⋮ menu), one global switch on the server
+    return api.get('/api/user_events');
+  }
+  async function setUserEvents(on) {  // -> the new state; failures flash and keep the old one
+    try {
+      const r = await api.post('/api/user_events', { on: !!on });
+      if (!r || typeof r.on !== 'boolean') throw new Error((r && r.error) || 'нет ответа (перезапусти сервер)');
+      flash('События в консоль: ' + (r.on ? 'вкл' : 'выкл'));
+      return r.on;
+    } catch (e) { flash('не переключилось: ' + errText(e)); throw e; }
+  }
   async function siteDraft(keep) {
     try {
       await api.post(keep ? '/api/site/save' : '/api/site/discard', { host });
@@ -679,7 +690,7 @@ export function createStore(ctx) {
   }
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
-    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, sendContext, startMic,
+    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, userEvents, setUserEvents, sendContext, startMic,
     setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, refreshOrigins, pickFolder, addProject, removeProject, renameTab,
     draftKey: DRAFT_KEY,
   };

@@ -1077,6 +1077,27 @@ function Tile({ ico, state, pressed, className, children, ...rest }) {
     </button>
   );
 }
+// the ⋮ menu «События в консоль»: ONE global switch on the server (GET / POST /api/user_events): off = the user's actions in shared
+// tabs are not pushed to Claude sessions / the console as `#tab …` lines (the bridge still logs them for the `events` tool)
+function UserEventsTile({ store }) {
+  const [on, setOn] = useState(null);  // null: not known yet, undefined: no answer (an old server: restart it)
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    store.userEvents().then((r) => { if (live) setOn(r && typeof r.on === 'boolean' ? r.on : undefined); }, () => { if (live) setOn(undefined); });  // undefined: the server did not answer
+    return () => { live = false; };
+  }, [store]);
+  const flip = () => {
+    if (on == null || busy) return;
+    setBusy(true);
+    store.setUserEvents(!on).then((v) => { setBusy(false); setOn(v); }, () => setBusy(false));
+  };
+  return (
+    <Tile ico={on === false ? '🔕' : '🔔'} className="ec-switch" pressed={!!on} disabled={on == null || busy} state={on === null ? '…' : on === undefined ? 'нет связи' : on ? 'вкл' : 'выкл'} onClick={flip}
+      title={'Ваши действия в общих вкладках (страницы, клики, выделения, диалоги…) уходят сессиям Claude и в консоль строками «#tab …».\n'
+        + 'Выкл: не уходят никуда — для всех вкладок и сессий (Claude может сам запросить лог событий).'}>События в консоль</Tile>
+  );
+}
 function ThemePicker({ store }) {
   const [info, setInfo] = useState(null);
   const [msg, setMsg] = useState('');
@@ -1260,12 +1281,13 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
       <div ref={panelRef} id="ec-dotsmenu" className="ec-dotsmenu" role="dialog" aria-label="Claude и скрипты сайта" tabIndex={-1} hidden={!open}
         onPointerEnter={hoverIn} onPointerLeave={hoverOut} onKeyDown={(e) => e.stopPropagation()}>
         {body}
-        {onDraw || (open && s.connected) ? (
+        {onDraw || open ? (
           <section className="ec-dsec">
             <div className="ec-dlist">
               {onDraw ? <Tile ico="✏️" title="Рисовать ручкой поверх страницы и отправить Claude" onClick={() => { setOpen(false); onDraw(); }}>Рисовать</Tile> : null}
               {open && s.connected ? <Tile ico="🎙️" className="ec-switch" pressed={!!s.rec} state={s.rec ? 'вкл' : 'выкл'} onClick={() => store.setAutoRec(!s.rec)}
                 title="Пока вкладка открыта и в фокусе, всё сказанное уходит Claude кусками «[голос] …»">Автозапись голоса</Tile> : null}
+              {open ? <UserEventsTile store={store} /> : null}
             </div>
           </section>
         ) : null}

@@ -21,6 +21,9 @@ GET /api/style?host= -> {"hash", "css", "draft"}: the base CSS (the `const CSS =
   (looks: applied live, no reload).
 GET /api/theme -> {"theme", "themes": [names of ui/themes/*.css]}; POST /api/theme {theme} ("" = the base Claude look)
   -> {ok, theme, themes, hash}: writes "theme" into ui.json (other keys kept); open pages swap the CSS by the hash.
+GET /api/user_events -> {on}; POST /api/user_events {on: true|false} -> {ok, on}: «События в консоль», one global switch
+  (data/user_events.json, applied by the bridge's /events): off = no `#tab …` line of the user's shared tabs reaches any session
+  or the console; the bridge still records them and /events?all=1 (the `events` MCP tool) returns them.
 UI state (ui.json, made from shelf.json on first start): {"title", "pinned": [{href, label}], "task": {"title",
 "links": [...]}, "questions": [{id, text, options}], "thread": {"topic", "people": [{name, about}]}}; /api/console
 reports it as "ui" (items also carry "ts"); POST /api/pin {href, label} and /api/unpin {href} change "pinned" and
@@ -242,6 +245,15 @@ def theme_set(name):
             d.pop("theme", None)
         f.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
     return dict(theme_info(), ok=True, hash=style()[0])
+
+
+def user_events(on=None):
+    """«События в консоль» (one global switch, docs/PARITY.md): get it, or set it and get it. The bridge module owns the file
+    (data/user_events.json) and applies it in /events; imported here also when this process does not host the bridge."""
+    if str(ROOT / "bridge") not in sys.path:
+        sys.path.insert(0, str(ROOT / "bridge"))
+    import elitra_bridge as bb
+    return bb.user_events_on() if on is None else bb.set_user_events(on)
 
 
 def site_save(host, keep):
@@ -492,6 +504,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/tabs/rename":
             res, code = tab_rename(data)
             return self.send_json(res, code)
+        if path == "/api/user_events":
+            if not isinstance(data.get("on"), bool):
+                return self.send_json({"ok": False, "error": "on: true | false"}, 400)
+            return self.send_json({"ok": True, "on": user_events(data["on"])})
         qs = parse_qs(urlparse(self.path).query)
         p = resolve_proj(str(data.get("project") or qs.get("project", ["elitra"])[0]), str(data.get("origin") or (qs.get("origin") or [""])[0]))
         if p is None:
@@ -709,6 +725,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (ROOT / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/theme":
             return self.send_json(theme_info())
+        if url.path == "/api/user_events":
+            return self.send_json({"on": user_events()})
         if url.path == "/api/style":
             h, css, draft = style((parse_qs(url.query).get("host") or [""])[0])
             return self.send_json({"hash": h, "css": css, "draft": draft})

@@ -114,12 +114,13 @@ async def tabs() -> str:
 @mcp.tool()
 async def events(since: int = 0, level: str = "key", wait: float = 0) -> str:
     """Events from shared tabs after `since` (seq). level: key (pages, shares, submits, dialogs, files, launches) or
-    all (also clicks, typing, changes, new chat messages). wait: long-poll up to 25 s for new events."""
+    all (also clicks, typing, changes, new chat messages). wait: long-poll up to 25 s for new events.
+    Returns them also while Yarik switched «События в консоль» off (see user_events): then they are just not pushed live."""
     def go():
-        r = bb.request("GET", f"/events?since={int(since)}&wait={min(float(wait), 25)}", timeout=40)
+        r = bb.request("GET", f"/events?since={int(since)}&wait={min(float(wait), 25)}&all=1", timeout=40)
         if r.get("down"):
             bb.start()
-            r = bb.request("GET", f"/events?since={int(since)}&wait=0", timeout=10)
+            r = bb.request("GET", f"/events?since={int(since)}&wait=0&all=1", timeout=10)
         if level == "key" and "events" in r:
             r["events"] = [e for e in r["events"] if e.get("type") in bb.KEY_TYPES]
         return r
@@ -469,6 +470,18 @@ async def theme_set(theme: str) -> str:
     """Switch the console's look: a name from theme_list, or "" / "claude" for the base Claude look. Open pages restyle live."""
     name = "" if theme.strip().lower() in ("", "claude", "none") else theme.strip()
     return await api("POST", "/api/theme", {"theme": name})
+
+
+# ---- «События в консоль»: same as the ⋮ menu tile and the panel menu «Консоль» → «События юзера: вкл / выкл» (docs/PARITY.md)
+
+@mcp.tool()
+async def user_events(on: bool | None = None) -> str:
+    """Get (on omitted) or set the global switch «События в консоль»: whether Yarik's actions in shared tabs (pages, clicks,
+    selections, dialogs, submits…) are pushed live to Claude sessions and the console as `#tab …` lines. Off: nothing is pushed
+    to any session; the `events` tool still returns the log on request. Same for all tabs and sessions, kept by the server."""
+    if on is None:
+        return await api("GET", "/api/user_events")
+    return await api("POST", "/api/user_events", {"on": bool(on)})
 
 
 # ---- session tab names: same as a double click / F2 on a console tab and the panel item «Переименовать вкладку» (docs/PARITY.md)

@@ -78,6 +78,7 @@ class BridgeTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         bb.LOG_DIR = pathlib.Path(cls.tmp.name)
         bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
+        bb.USER_EVENTS = bb.LOG_DIR / "user_events.json"  # «События в консоль»: never the live data/ setting
         cls.srv = bb.make_server(free_port())
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
@@ -333,6 +334,21 @@ class BridgeTest(unittest.TestCase):
         r = http("GET", f"/events?since={last}&wait=10")[1]
         self.assertLess(time.time() - t0, 3)
         self.assertEqual(r["events"][0]["type"], "share")
+
+    def test_user_events_off_mutes_followers_not_the_log(self):
+        """«События в консоль» off: /events gives the live followers nothing (seq moves on), all=1 still returns them."""
+        last = http("GET", "/events?since=999999999")[1]["last"]
+        self.assertFalse(bb.set_user_events(False))
+        try:
+            share("tU")
+            r = http("GET", f"/events?since={last}")[1]
+            self.assertEqual((r["events"], r["user_events"]), ([], False))
+            self.assertGreater(r["last"], last)
+            self.assertEqual([e["type"] for e in http("GET", f"/events?since={last}&all=1")[1]["events"]], ["share"])
+        finally:
+            self.assertTrue(bb.set_user_events(True))
+        r = http("GET", f"/events?since={last}")[1]
+        self.assertEqual(([e["type"] for e in r["events"]], r["user_events"]), (["share"], True))
 
     def test_command_logged(self):
         share("tL")

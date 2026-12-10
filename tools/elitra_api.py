@@ -7,6 +7,8 @@ and the MCP tools (docs/PARITY.md). stdlib only.
   theme [list] | theme set <name>            (console look: claude = the base one, winxp, autumn98, ... = ui/themes/<name>.css)
   tab list | tab rename <id|folder> [name...]  (the console's session tabs; no name = back to the folder name; --clipboard:
                                                «id=name» or «folder=name»)
+  events on | off | status | summary          («События в консоль»: the user's actions in shared tabs pushed to the Claude
+                                               sessions / the console as `#tab …` lines, global; summary = one short line)
 Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `project remove` and
 `task stop|restart` the clipboard holds «<id>»). Env: ELITRA_PORT."""
 import json
@@ -130,6 +132,16 @@ def main(argv):
             target = target.strip().strip('"')
             return out(api("POST", "/api/tabs/rename", {"target": target, "label": label.strip()}, timeout=30) if target
                        else {"ok": False, "error": "need session id / project id / folder"})
+    if cmd == "events":
+        sub = a.pop(0) if a else "status"
+        if sub in ("on", "off"):
+            return out(api("POST", "/api/user_events", {"on": sub == "on"}, timeout=30))
+        if sub == "status":
+            return out(api("GET", "/api/user_events", timeout=30))
+        if sub == "summary":  # Explorer Panels value
+            r = api("GET", "/api/user_events", timeout=10)
+            print("события: " + ("вкл" if r["on"] else "выкл") if isinstance(r.get("on"), bool) else "события: ?")
+            return 0
     print(__doc__)
     return 2
 
