@@ -36,6 +36,13 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 (1.1.0+): видимую вкладку через `captureVisibleTab`, фоновую через `chrome.debugger` + крошечный screencast. Свёрнутое
 окно — не гарантированно. Подробно: docs/BRIDGE.md, «Screenshots».
 
+## Локальные файлы (.html, .pdf)
+Бейдж и консоль работают и на `file://`: нужны `@match file:///*` (userscript 3.10+) и переключатель «Разрешить доступ к URL файлов»
+у Tampermonkey и у BrowserUI Elitra (`chrome://extensions` → Подробнее). Для .pdf встроенный просмотрщик Chrome недоступен скриптам,
+поэтому расширение (1.2.0+) перенаправляет `file:///….pdf` на вьюер pdf.js нашего сервера: `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…`
+(ставится один раз: `.venv\Scripts\python.exe -I tools/install_pdfjs.py` → `vendor/pdfjs`, в git не лежит). `/pdf/file` отдаёт только `.pdf` по абсолютному пути.
+Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
+
 ## Тесты
 `.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `node bridge/tests/test_extension_shot.js` (расширение); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
 

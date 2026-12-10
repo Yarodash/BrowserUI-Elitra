@@ -1,4 +1,4 @@
-// Service worker: tab list, tab activation, push of "tabs-changed" to all content scripts; screenshots of a tab for
+// Service worker: local PDFs -> Elitra's pdf.js viewer, tab list, tab activation, push of "tabs-changed" to all content scripts; screenshots of a tab for
 // the Browser Elitra bridge (also of a background tab) and reloading itself.
 // MV3: the worker is killed when idle, so all listeners are registered at the top level and the state (tabs that
 // have the console) lives in chrome.storage.session, not in variables.
@@ -177,6 +177,40 @@ chrome.runtime.onInstalled.addListener(async () => {
     chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] }).catch(() => {});
   }
 });
+
+// ------------------------------------------------------------------------------------------------ local PDFs
+// Chrome's built-in PDF viewer is an extension page: no userscript / content script (so no badge, console, drawing)
+// runs in it. A top-level navigation to a file:// *.pdf is therefore sent to the pdf.js viewer that the Elitra server
+// hosts (http://127.0.0.1:8790/pdf/web/viewer.html), an ordinary page. Documented API only: webNavigation.onBeforeNavigate
+// + tabs.update (declarativeNetRequest redirects apply to network requests, not to file: loads). file:// events reach
+// an extension only when «Allow access to file URLs» is on for it. If the server (or its pdf.js) is not there, nothing
+// happens and Chrome shows the PDF itself. Set chrome.storage.local {pdfViewer: false} to turn the redirect off.
+const ELITRA_PORT = 8790;
+function filePdfPath(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return null; }
+  if (u.protocol !== 'file:' || u.host) return null;  // not a local drive path (UNC file://server/share is refused too)
+  let p;
+  try { p = decodeURIComponent(u.pathname); } catch (e) { return null; }
+  if (!/\.pdf$/i.test(p)) return null;
+  p = p.replace(/^\/([A-Za-z]:)/, '$1');  // /C:/x/y.pdf -> C:/x/y.pdf
+  return { path: p, hash: u.hash };
+}
+function pdfViewerUrl(info) {
+  return `http://127.0.0.1:${ELITRA_PORT}/pdf/web/viewer.html?file=` + encodeURIComponent('/pdf/file?path=' + encodeURIComponent(info.path)) + info.hash;
+}
+chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
+  if (d.frameId !== 0) return;
+  const info = filePdfPath(d.url);
+  if (!info) return;
+  const o = await chrome.storage.local.get('pdfViewer').catch(() => ({}));
+  if (o.pdfViewer === false) return;
+  try {
+    const r = await withTimeout(fetch(`http://127.0.0.1:${ELITRA_PORT}/pdf/ready`), 1500, 'сервер Elitra не отвечает');
+    if (!r.ok) return;  // pdf.js not installed: keep Chrome's viewer
+  } catch (e) { return; }
+  chrome.tabs.update(d.tabId, { url: pdfViewerUrl(info) }).catch(() => {});
+}, { url: [{ schemes: ['file'] }] });
 
 let pushTimer = null;
 function push() {  // debounced: tab events come in bursts (loading, title and favicon changes)

@@ -284,7 +284,7 @@ def route(data):
         return {"error": "empty or too long prompt"}, 400
     tab, url, title = (str(data.get(k) or "")[:400] for k in ("tab", "url", "title"))
     text = prompt + (f" (вкладка {tab}: {url})" if tab else "")
-    page = url if url.startswith(("http://", "https://")) else ""
+    page = url if url.startswith(("http://", "https://", "file://")) else ""
     cands = candidates()
     fallback = None
     try:

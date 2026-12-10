@@ -102,7 +102,7 @@ class Server(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = Path(WORK) / "srv"
         cls.dir.mkdir()
-        for f in ("server.py", "infra.py", "infra_agent.py"):
+        for f in ("server.py", "infra.py", "infra_agent.py", "pdf_viewer.py"):
             shutil.copy(ROOT / f, cls.dir / f)
         home = Path(WORK) / "home"
         tdir = home / ".claude" / "projects" / "D--BrowserUI-Elitra"

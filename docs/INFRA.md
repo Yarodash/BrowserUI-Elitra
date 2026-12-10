@@ -136,6 +136,7 @@ shown in a terminal window). `—` = intentionally absent.
 | Рисование: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Рисование + голос (подписи объектов) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
 | Рисование из ПКМ-окна: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |
+| Локальные файлы: Elitra на `file://` .html и .pdf | automatic: userscript `@match file:///*` (match `file` of a page script), the extension sends `file:///….pdf` to the pdf.js viewer `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…` | — (open_tab / navigate with a `file:///` URL; `screenshot` works there) | — (no action; pdf.js is installed by `tools/install_pdfjs.py`) |
 | Install userscript | — | — | «userscript» button |
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |

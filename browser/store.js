@@ -42,7 +42,20 @@ export function createStore(ctx) {
   const originLabel = () => { try { return sessionStorage.getItem(OLABEL) || originId; } catch (_) { return originId; } };
   const P = (o) => (originId ? { ...o, origin: originId } : { ...o, project: projectId });
   // the page the user writes from goes with each message (Claude must know which site a request is about)
-  const PAGE = () => (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? {} : { page: location.href.slice(0, 400), title: document.title.slice(0, 120) });
+  // the page the user is on, for «где я»: a local PDF opened in the Elitra pdf.js viewer (127.0.0.1:<port>/pdf/web/viewer.html?file=/pdf/file?path=X)
+  // is reported as the file itself (file:///X); the console's own pages on 127.0.0.1 report nothing
+  const pageUrl = () => {
+    if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) {
+      if (!location.pathname.startsWith('/pdf/web/')) return '';
+      try {
+        const f = new URL(new URLSearchParams(location.search).get('file') || '', location.origin);
+        const path = f.pathname === '/pdf/file' ? f.searchParams.get('path') : '';
+        return path ? 'file:///' + path.replace(/\\/g, '/').replace(/^\//, '') : '';
+      } catch (_) { return ''; }
+    }
+    return location.href.slice(0, 400);
+  };
+  const PAGE = () => { const page = pageUrl(); return page ? { page, title: document.title.slice(0, 120) } : {}; };
   const pq = () => (originId ? '&origin=' + encodeURIComponent(originId) : '&project=' + encodeURIComponent(projectId));
   const host = location.hostname;
   let state = {
@@ -573,7 +586,7 @@ export function createStore(ctx) {
   }
   async function routePrompt(prompt) {  // «Открыть Claude…»: the server's router picks the session / folder
     const tab = await shareTab();
-    const body = { prompt, url: location.href.slice(0, 400), title: (doc.title || '').slice(0, 120) };
+    const body = { prompt, url: pageUrl() || location.href.slice(0, 400), title: (doc.title || '').slice(0, 120) };
     if (tab) body.tab = tab;
     return api.post('/api/route', body);
   }

@@ -72,7 +72,7 @@ class Agent(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = Path(WORK) / "srv"
         (cls.dir / "infra").mkdir(parents=True)
-        for f in ("server.py", "infra.py", "infra_agent.py"):
+        for f in ("server.py", "infra.py", "infra_agent.py", "pdf_viewer.py"):
             shutil.copy(ROOT / f, cls.dir / f)
         shutil.copy(ROOT / "infra" / "BASE_PROMPT.md", cls.dir / "infra" / "BASE_PROMPT.md")
         (cls.dir / "web").mkdir()

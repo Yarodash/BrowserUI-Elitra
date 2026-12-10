@@ -77,9 +77,10 @@ import time
 from datetime import datetime, timezone
 import infra
 import infra_agent
+import pdf_viewer
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = int(os.environ.get("ELITRA_PORT", "8790"))
 ROOT = Path(__file__).resolve().parent
@@ -394,6 +395,37 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_file(self, path, ctype, extra=()):
+        """Streams a file (a PDF can be big): Content-Length, no whole-file read into memory."""
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        with path.open("rb") as f:
+            shutil.copyfileobj(f, self.wfile, 256 * 1024)
+
+    def do_pdf(self, url):
+        """Local PDFs: /pdf/file?path=<abs .pdf> and the pdf.js viewer files /pdf/web/..., /pdf/build/... (see pdf_viewer.py)."""
+        if url.path == "/pdf/ready":  # the extension asks before it redirects a file:// PDF here
+            return self.send(200 if pdf_viewer.installed() else 503, "ok" if pdf_viewer.installed()
+                             else "pdf.js не установлен: python -I tools/install_pdfjs.py", "text/plain; charset=utf-8")
+        if url.path == "/pdf/file":
+            if not pdf_viewer.fetch_site_ok(self.headers.get("Sec-Fetch-Site")):
+                return self.send(403, "forbidden", "text/plain")
+            f, err = pdf_viewer.pdf_file((parse_qs(url.query).get("path") or [""])[0])
+            if err:
+                return self.send(err[0], err[1], "text/plain; charset=utf-8")
+            return self.send_file(f, "application/pdf", (("Content-Disposition", "inline"),))
+        hit = pdf_viewer.static_file(unquote(url.path[len("/pdf/"):]))
+        if not hit:
+            return self.send(404, "not found" if pdf_viewer.installed() else "pdf.js не установлен: python -I tools/install_pdfjs.py", "text/plain; charset=utf-8")
+        return self.send_file(hit[0], hit[1])
+
     def host_ok(self):
         return (self.headers.get("Host") or "").lower() in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
@@ -524,7 +556,7 @@ class Handler(BaseHTTPRequestHandler):
         text = "\n".join([text] + [f"[фото: {UPLOADS / f}]" for f in files])
         if path == "/api/send":
             page = str(data.get("page") or "")[:400]
-            page = page if page.startswith(("http://", "https://")) else ""
+            page = page if page.startswith(("http://", "https://", "file://")) else ""
             return self.send_json({"id": inbox_add(p, text, page, str(data.get("title") or "")[:120] if page else "")["id"]})
         key = str(data.get("key") or "")
         info = agent_info(key)
@@ -606,6 +638,8 @@ class Handler(BaseHTTPRequestHandler):
             res = infra_agent.handle_get(url.path, parse_qs(url.query))
         if res is not None:
             return self.send_json(*res)
+        if url.path.startswith("/pdf/"):
+            return self.do_pdf(url)
         if url.path == "/admin":
             return self.send(200, (ROOT / "web" / "admin.html").read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/origins":
