@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.22
+// @version      3.23
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -907,6 +907,8 @@
       const moved = () => { acDirty = true; acLoop(); };
       window.addEventListener('scroll', moved, { capture: true, passive: true });  // capture: inner scrollers too
       window.addEventListener('resize', moved, { passive: true });
+      document.addEventListener('toggle', () => acTop(), { capture: true, passive: true });  // a popover opened
+      document.addEventListener('fullscreenchange', () => acTop(), { passive: true });
       document.addEventListener('pointermove', acOnPtr, { capture: true, passive: true });  // the card (acHit); never blocks
       document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) { acPtr = null; acTipFor(null); } }, { capture: true, passive: true });
     }
@@ -1409,6 +1411,7 @@
     }
   }
   function acOnMut(recs) {
+    if (recs.some((r) => r.attributeName === 'open')) acTop();  // a <dialog> opened: back on top before it paints
     const w = acW;
     if (w) {
       acCollect(w, recs);
