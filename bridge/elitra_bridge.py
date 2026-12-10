@@ -85,7 +85,7 @@ DEBUG = bool(os.environ.get("CLAUDE_BRIDGE_DEBUG"))
 HOLD_S = 10                   # long poll: a command reaches the tab at once, also in throttled background tabs
 MAX_HELD = 4                  # Chrome allows 6 connections per host: never hold more than 4 polls
 DEFAULT_TIMEOUT = 20
-KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection"}
+KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection", "bind"}
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
 SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll"}
 EXT_OPS = {"screenshot", "ext_reload"}   # ops the userscript passes on to the Chrome extension (extension/)
@@ -924,9 +924,22 @@ def new_client():
 def touch_tab(tab, now):
     t = tabs.get(tab)
     if t is None:
-        t = tabs[tab] = {"url": "", "title": "", "shared_at": now, "active_at": 0, "seen": now}
+        t = tabs[tab] = {"url": "", "title": "", "shared_at": now, "active_at": 0, "seen": now,
+                         "owner": "", "owner_label": "", "bound_at": 0, "used_at": 0}
     t["seen"] = now
     return t
+
+
+def set_owner(t, sid, label, now):
+    """The tab's binding as its userscript reports it (3.26+: /next?bind=…&bindl=…, the `bind` event): the Claude session
+    (its id) responsible for the tab; '' = none, or the main one bound by a console that did not know its id (= unbound).
+    Only that session may work with a bound tab (run_command); caller holds cv."""
+    sid = str(sid or "").strip()
+    if not SESSION_ID_RE.match(sid):
+        sid = ""
+    if sid != t.get("owner", ""):
+        t["owner"], t["bound_at"] = sid, now if sid else 0
+    t["owner_label"] = clip(str(label or ""), 60) if sid else ""
 
 
 def emit(ev):
@@ -945,17 +958,47 @@ def alive_tabs(now=None):
     return {t: v for t, v in tabs.items() if now - v["seen"] < LIVE_S}
 
 
-def pick_tab(requested):
+def pick_tab(requested, agent=""):
+    """The tab a command goes to (None: no such shared tab). `requested`: that one. Without it, for a Claude session
+    (`agent` = its id): the tab bound to it that was bound or used last, else the tab Yarik used last among those not
+    bound to another session; without a session id (CLI, Explorer panel, the console): the tab Yarik used last."""
     with cv:
         alive = alive_tabs()
         if requested:
             return requested if requested in alive else None
+        if agent:
+            mine = {t: v for t, v in alive.items() if v.get("owner") == agent}
+            if mine:
+                return max(mine, key=lambda t: (max(mine[t]["bound_at"], mine[t]["used_at"], mine[t]["active_at"]),
+                                                mine[t]["shared_at"]))
+            alive = {t: v for t, v in alive.items() if not v.get("owner")}
         if not alive:
             return None
         return max(alive, key=lambda t: (alive[t]["active_at"], alive[t]["shared_at"]))
 
 
-def tab_list():
+def owner_name(t):
+    """«label» (id…) of the session a tab record is bound to."""
+    return f"«{t.get('owner_label') or t['owner'][:8]}» ({t['owner'][:8]}…)"
+
+
+ASK_BIND = ("Only the session a tab is bound to works with it (Browser Elitra: a two-way binding). Ask Yarik to bind the "
+            "tab to you: the 🔗 button of the Elitra console in that tab, then your session in its list (or to share "
+            "another tab and leave it unbound / bind it to you)")
+
+
+def foreign_owner(tab, agent):
+    """{session, label} when `tab` is bound to a session other than `agent` (a session id), else None."""
+    if not agent:
+        return None
+    with cv:
+        t = tabs.get(tab)
+        if t and t.get("owner") and t["owner"] != agent:
+            return {"session": t["owner"], "label": t.get("owner_label", ""), "name": owner_name(t)}
+    return None
+
+
+def tab_list(agent=""):
     with cv:
         now = time.time()
         out = {}
@@ -963,6 +1006,10 @@ def tab_list():
             frames = [{"frame": f, "url": c["url"]} for (tt, f), c in clients.items()
                       if tt == t and f != "top" and now - c["seen"] < FRAME_LIVE_S]
             out[t] = {"url": v["url"], "title": v["title"], "seen_s": round(now - v["seen"]), "frames": frames}
+            if v.get("owner"):  # bound: only that session works with the tab
+                out[t]["bound"] = {"session": v["owner"], "label": v.get("owner_label", "")}
+                if agent:
+                    out[t]["bound"]["yours"] = v["owner"] == agent
         return out
 
 
@@ -1058,6 +1105,8 @@ def handle_events(body):
                     t["url"], t["title"] = str(ev.get("url", "")), str(ev.get("title", ""))
                 if typ in ("share", "active", "page", "click", "input", "selection"):
                     t["active_at"] = now  # commands without --tab go to the tab Yarik used last
+                if typ == "bind" and frame == "top":  # the tab was bound to a session / unbound (userscript 3.26+)
+                    set_owner(t, ev.get("session"), ev.get("label"), now)
             out = {"type": typ, "tab": tab, "frame": frame}
             if frame != "top":
                 out["frame_url"] = clip(str(body.get("url", "")), 300)
@@ -1101,6 +1150,8 @@ def poll(q, sock):
         c.update(url=q.get("url", ""), title=q.get("title", ""), seen=now, page=page)
         if frame == "top" and q.get("url"):
             t["url"], t["title"] = q["url"], q.get("title", "")
+        if frame == "top" and "bind" in q:  # the tab's binding (3.26+; also restores it after a bridge restart)
+            set_owner(t, q["bind"], q.get("bindl", ""), now)
         c["gen"] += 1
         gen = c["gen"]
         cv.notify_all()  # an older held poll of this client (or of its previous page) returns now
@@ -1257,8 +1308,10 @@ def ext_shot(body):
 
 def run_command(body):
     op = body.get("op")
+    agent = body.get("agent")  # {id, name, hue?} of the Claude session (the MCP server stamps it): the tab binding
+    aid = str(agent.get("id") or "") if isinstance(agent, dict) else ""
     if op in ("tabs", "status"):
-        return 200, {"ok": True, "boot": BOOT, "version": VERSION, "tabs": tab_list(), "default": pick_tab(None)}
+        return 200, {"ok": True, "boot": BOOT, "version": VERSION, "tabs": tab_list(aid), "default": pick_tab(None, aid)}
     if op == "autofill-plan":
         return 200, {"ok": True, "plan": find_plan(body.get("url", ""))}
     if op == "launchers":
@@ -1281,10 +1334,23 @@ def run_command(body):
         return 200, set_script_auto(str(body.get("id", "")), body.get("auto", True))
     if op == "script_remove":
         return 200, remove_script(str(body.get("id", "")))
-    tab = pick_tab(body.pop("tab", None))
+    requested = body.pop("tab", None)
+    tab = pick_tab(requested, aid)
     if not tab:
-        return 409, {"ok": False, "tabs": tab_list(),
+        with cv:
+            taken = {} if requested or not aid else {t: dict(v) for t, v in alive_tabs().items() if v.get("owner")}
+        if taken:  # every shared tab is bound to another session
+            return 409, {"ok": False, "tabs": tab_list(aid),
+                         "error": "every shared tab is bound to another Claude session ("
+                                  + ", ".join(f"{t} → {owner_name(v)}" for t, v in taken.items()) + "). " + ASK_BIND}
+        return 409, {"ok": False, "tabs": tab_list(aid),
                      "error": "no shared tab: Yarik presses «Раздать доступ к вкладке» in the badge (bottom left)"}
+    other = foreign_owner(tab, aid)
+    if other:  # bound to another session: only that one works with the tab
+        jsonl({"ts": now_iso(), "type": "command", "tab": tab, "cmd": {"op": op, "agent": agent}, "ok": False,
+               "error": "refused: bound to " + other["session"]})
+        return 409, {"ok": False, "tab": tab, "bound": {"session": other["session"], "label": other["label"]},
+                     "error": f"tab {tab} is bound to another Claude session {other['name']}: refused. " + ASK_BIND}
     frame = body.pop("frame", None)
     op = body.get("op")
     timeout = float(body.pop("timeout", EXT_TIMEOUT if op in EXT_OPS else DEFAULT_TIMEOUT))
@@ -1294,6 +1360,11 @@ def run_command(body):
     t0 = time.time()
     res = dispatch(tab, frame, body, timeout)
     res["tab"] = tab
+    if aid:
+        with cv:
+            t = tabs.get(tab)
+            if t and t.get("owner") == aid:
+                t["used_at"] = time.time()  # its own tabs: a command without `tab` goes to the one bound / used last
     jsonl({"ts": now_iso(), "type": "command", "tab": tab, "frame": res.get("frame"),
            "cmd": {k: clip(v, 2000) if isinstance(v, str) else v for k, v in body.items()},
            "ok": res.get("ok"), "error": res.get("error"), "ms": round((time.time() - t0) * 1000)})

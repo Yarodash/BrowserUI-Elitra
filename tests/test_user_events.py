@@ -206,6 +206,23 @@ class Faces(unittest.TestCase):
         everything.add_from_text("отпусти вкладку tzz999 (вкладку отвязали)")
         self.assertIsNone(everything.listed())
 
+    def test_bind_event_selects_tabs(self):
+        # the bridge's `bind` events (userscript 3.26+): a tab bound to this session is watched (also one it opened itself
+        # with `open` from its bound tab), one bound to another session is dropped, unbinding keeps the selection
+        me, other = "aaaa1111-0000-4000-8000-00000000000a", "bbbb2222-0000-4000-8000-00000000000b"
+        w = tab_events.Watch({"tkeep1"})
+        w.bound({"type": "bind", "tab": "tnew01", "session": me}, me)
+        w.bound({"type": "bind", "tab": "tkeep1", "session": ""}, me)
+        self.assertEqual(w.listed(), ["tkeep1", "tnew01"])
+        self.assertIsNone(w.feed({"type": "bind", "tab": "tnew01", "session": me}))  # no `#tab` line for it
+        w.bound({"type": "bind", "tab": "tkeep1", "session": other}, me)
+        w.bound({"type": "click", "tab": "tzz000", "session": me}, me)  # only bind events count
+        w.bound({"type": "bind", "tab": "tzz001", "session": me}, None)  # no session id yet: nothing
+        self.assertEqual(w.listed(), ["tnew01"])
+        everything = tab_events.Watch(None)
+        everything.bound({"type": "bind", "tab": "tnew01", "session": other}, me)
+        self.assertIsNone(everything.listed())
+
     def test_mcp_tool_and_explicit_events(self):
         src = (ROOT / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
         self.assertIn("async def user_events(on: bool | None = None, tab: str | None = None)", src)

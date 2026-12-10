@@ -1945,9 +1945,10 @@ function TabBind({ s, store }) {
   const ev = s.tabEv;
   const evKnown = !!ev && typeof ev.tabOn === 'boolean';
   const evOn = evKnown && ev.tabOn && ev.on && s.shared;  // green = this tab's events really go out (bell / crossed bell = its own switch)
-  // the binding is only about this tab's events (to the session and its work back on the tab); the chat is with any session, from any tab
-  const bindTip = (b ? 'События вкладки идут сессии «' + b.name + '», она работает с этой вкладкой'
-    : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана' : 'Вкладка ни к какой сессии не привязана: её события никуда не идут')
+  // the binding is about this tab both ways: its events go to that session and only that session works with the tab (the bridge
+  // refuses the others, userscript 3.26+); the chat is with any session, from any tab
+  const bindTip = (b ? 'События вкладки идут сессии «' + b.name + '», и работать с вкладкой может только она (другим сессиям мост откажет)'
+    : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана: работать с ней может любая сессия' : 'Вкладка ни к какой сессии не привязана: её события никуда не идут')
     + '\nПисать можно любой сессии — вкладками сессий сверху' + '\nКлик: выбрать сессию' + (b || s.shared ? ' или отвязать' : '');
   const evTip = !ev ? 'События этой вкладки: …'
     : !evKnown ? 'События этой вкладки: сервер консоли старый, перезапусти его'
@@ -1976,7 +1977,7 @@ function TabBind({ s, store }) {
             return (
               <button key={o.id} role="menuitemradio" aria-checked={on} className={'ec-bindrow' + (on ? ' on' : '') + (o.live || o.chat || o.default ? '' : ' dead')}
                 style={{ '--ah': String(Number.isInteger(o.hue) ? o.hue : agentHue(o.id)) }}
-                title={(o.title || o.name || o.id) + (o.cwd ? '\n' + o.cwd : '') + (on ? '\nэта вкладка привязана к ней' : '\nклик: её событиями будет заниматься эта сессия (получит «чекни вкладку …»)')}
+                title={(o.title || o.name || o.id) + (o.cwd ? '\n' + o.cwd : '') + (on ? '\nэта вкладка привязана к ней' : '\nклик: её событиями будет заниматься эта сессия, и только она сможет работать с вкладкой (получит «чекни вкладку …»)')}
                 onClick={() => { setOpen(false); if (!on) store.watchTab(o.default ? '' : o.id); }}>
                 <i /><span className="ec-bindrow-t">{originName(o)}</span>{on ? <span aria-hidden="true">✓</span> : null}
               </button>

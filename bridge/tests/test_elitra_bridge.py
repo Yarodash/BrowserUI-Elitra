@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -41,14 +42,18 @@ class FakeTab:
     """What the userscript does: poll /next, run the command, post /result."""
     all = []  # every fake tab: setUp stops the earlier ones, or their polls re-register tabs in the next test
 
-    def __init__(self, tab, frame="top", page="p1", url="https://example.com/a", handler=None):
+    def __init__(self, tab, frame="top", page="p1", url="https://example.com/a", handler=None, bind=None):
         self.tab, self.frame, self.page, self.url = tab, frame, page, url
+        self.bind = bind  # (session id, label) the tab is bound to, '' = unbound (3.26+); None = an older userscript
         self.handler = handler or (lambda cmd: {"echo": cmd["op"]})
         self.got, self.stop = [], False
         FakeTab.all.append(self)
 
     def poll_once(self, wait=5):
         q = f"/next?wait={wait}&tab={self.tab}&frame={self.frame}&page={self.page}&url={self.url}&title=T"
+        if self.bind is not None:
+            sid, label = self.bind or ("", "")
+            q += "&" + urllib.parse.urlencode({"bind": sid, "bindl": label})
         return http("GET", q)[1]
 
     def run(self):
@@ -166,6 +171,112 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(bb.send({"op": "text", "timeout": 5})["ok"])
         self.assertNotIn("agent", t.got[-1])
         t.stop = True
+
+    # ---------------------------------------------------------------- the tab binding, both ways (userscript 3.26+)
+    SA, SB, SC = "aaaa1111-0000-4000-8000-00000000000a", "bbbb2222-0000-4000-8000-00000000000b", "cccc3333-0000-4000-8000-00000000000c"
+
+    def bound_to(self, tab, sid, t=5):  # the tab's first poll (with its binding) has reached the bridge
+        end = time.time() + t
+        while time.time() < end:
+            with bb.cv:
+                if (bb.tabs.get(tab) or {}).get("owner") == sid:
+                    return True
+            time.sleep(0.05)
+        return False
+
+    def op(self, sid=None, tab=None, op="text"):
+        return bb.send({"op": op, "timeout": 5, **({"tab": tab} if tab else {}),
+                        **({"agent": {"id": sid, "name": "proj"}} if sid else {})})
+
+    def test_binding_routes_and_refuses(self):
+        """A tab bound to a session (its userscript sends the binding with every poll): that session's commands without
+        `tab` go there, another session's commands on it are refused naming the owner; an unbound tab and commands
+        without a session id (CLI, Explorer panel, the console) work as before."""
+        share("tA")
+        a = FakeTab("tA", bind=(self.SA, "proj-a")).start()
+        time.sleep(0.2)
+        share("tB", "https://example.com/b")
+        b = FakeTab("tB", url="https://example.com/b", bind=(self.SB, "proj-b")).start()
+        time.sleep(0.2)
+        share("tC", "https://example.com/c")  # shared last: the tab Yarik used last
+        c = FakeTab("tC", url="https://example.com/c", bind=("", "")).start()
+        self.assertTrue(self.bound_to("tA", self.SA) and self.bound_to("tB", self.SB))
+        time.sleep(0.2)
+        # bound: each session's commands without `tab` go to its own tab, not to the one used last
+        self.assertEqual(self.op(self.SA)["tab"], "tA")
+        self.assertEqual(self.op(self.SB)["tab"], "tB")
+        self.assertEqual(a.got[-1]["agent"]["id"], self.SA)
+        # refused: another session's tab, by id; the error names the owner and says how to re-bind (🔗)
+        n = len(b.got)
+        code, res = http("POST", "/cmd", {"op": "click", "selector": "#x", "tab": "tB", "timeout": 5,
+                                         "agent": {"id": self.SA, "name": "proj-a"}})
+        self.assertEqual(code, 409, res)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["bound"], {"session": self.SB, "label": "proj-b"})
+        self.assertIn("«proj-b»", res["error"])
+        self.assertIn("🔗", res["error"])
+        time.sleep(0.3)
+        self.assertEqual(len(b.got), n, "a refused command never reaches the tab")
+        # unbound: open to every session; a session with no tab of its own gets the unbound tab used last
+        self.assertTrue(self.op(self.SA, "tC")["ok"])
+        self.assertEqual(self.op(self.SC)["tab"], "tC")
+        # no session id: as before (the tab used last, any tab by id)
+        self.assertEqual(self.op()["tab"], "tC")
+        self.assertTrue(self.op(None, "tB")["ok"])
+        # tabs: `default` and `bound.yours` are the asking session's
+        tl = bb.send({"op": "tabs", "agent": {"id": self.SA, "name": "proj-a"}})
+        self.assertEqual(tl["default"], "tA")
+        self.assertEqual(tl["tabs"]["tA"]["bound"], {"session": self.SA, "label": "proj-a", "yours": True})
+        self.assertFalse(tl["tabs"]["tB"]["bound"]["yours"])
+        self.assertNotIn("bound", tl["tabs"]["tC"])
+        self.assertEqual(bb.send({"op": "tabs"})["default"], "tC")
+        a.stop = b.stop = c.stop = True
+
+    def test_bind_event_rebinds_at_once(self):
+        """The `bind` event (sent when Yarik binds / unbinds in the console) takes effect at once, without waiting for
+        the next poll; a re-bind moves the tab to the other session, '' unbinds it; an older userscript (no `bind` in
+        its polls) leaves the tab unbound."""
+        share("tE")
+        e = FakeTab("tE").start()  # an older userscript: no binding reported
+        time.sleep(0.2)
+        self.assertTrue(self.op(self.SB, "tE")["ok"])
+        bind = lambda sid, label: http("POST", "/event", {"tab": "tE", "frame": "top",
+                                                          "events": [{"type": "bind", "session": sid, "label": label}]})
+        bind(self.SA, "proj-a")
+        self.assertEqual(http("POST", "/cmd", {"op": "text", "tab": "tE", "timeout": 5, "agent": {"id": self.SB}})[0], 409)
+        self.assertTrue(self.op(self.SA, "tE")["ok"])
+        bind(self.SB, "proj-b")  # re-bound to B: A is refused now
+        self.assertTrue(self.op(self.SB)["ok"])
+        code, res = http("POST", "/cmd", {"op": "text", "tab": "tE", "timeout": 5, "agent": {"id": self.SA}})
+        self.assertEqual((code, res["bound"]["session"]), (409, self.SB))
+        bind("", "")  # unbound
+        self.assertTrue(self.op(self.SA, "tE")["ok"])
+        bind("main", "главная")  # not a session id (a console that did not know the main one's id): unbound too
+        self.assertTrue(self.op(self.SA, "tE")["ok"])
+        binds = [ev for ev in http("GET", "/events?since=0&all=1")[1]["events"] if ev["type"] == "bind" and ev["tab"] == "tE"]
+        self.assertEqual([ev["session"] for ev in binds], [self.SA, self.SB, "", "main"])  # in the log, not forwarded
+        self.assertIn("bind", bb.KEY_TYPES)
+        e.stop = True
+
+    def test_several_own_tabs_and_all_taken(self):
+        """A session with several bound tabs: without `tab` its commands go to the one bound or used last. A session
+        whose shared tabs are all bound to others is refused (none of them is its); without a session id it still works."""
+        share("tF")
+        f = FakeTab("tF", bind=(self.SA, "proj-a")).start()
+        self.assertTrue(self.bound_to("tF", self.SA))
+        code, res = http("POST", "/cmd", {"op": "text", "timeout": 5, "agent": {"id": self.SB, "name": "proj-b"}})
+        self.assertEqual(code, 409, res)
+        self.assertIn("every shared tab is bound to another", res["error"])
+        self.assertIn("tF → «proj-a»", res["error"])
+        self.assertEqual(self.op()["tab"], "tF")
+        share("tG")
+        g = FakeTab("tG", bind=(self.SA, "proj-a")).start()  # bound later: the default for A now
+        self.assertTrue(self.bound_to("tG", self.SA))
+        self.assertEqual(self.op(self.SA)["tab"], "tG")
+        time.sleep(0.05)
+        self.assertEqual(self.op(self.SA, "tF")["tab"], "tF")  # used last: the default again
+        self.assertEqual(self.op(self.SA)["tab"], "tF")
+        f.stop = g.stop = True
 
     def test_hover_op_reaches_tab(self):
         """hover (point at an element without clicking): the op and its args (selector, note, events, hold, agent) reach

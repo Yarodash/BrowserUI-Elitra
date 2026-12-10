@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.25
+// @version      3.26
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1844,7 +1844,8 @@
       }
       case 'navigate': return { navigating: cmd.url };  // done after the result is sent, see execute()
       case 'open':
-        GM_setValue('cbOpenShare', { at: Date.now(), host: new URL(cmd.url, location.href).host });  // the new tab shares itself
+        // the new tab shares itself; opened from a bound tab (only its session may do that) it is bound to that session too
+        GM_setValue('cbOpenShare', Object.assign({ at: Date.now(), host: new URL(cmd.url, location.href).host }, IS_TOP && S.bind && S.bind.id ? { bind: S.bind } : {}));
         GM_openInTab(cmd.url, { active: true, setParent: true });
         return { opened: cmd.url };
       case 'fill': case 'type': {
@@ -2681,6 +2682,7 @@ ${defs}
     while (S.shared && gen === S.gen) {
       if (S.leaving) { await sleep(500); continue; }
       const qs = new URLSearchParams({ wait: '10', tab: S.tab, frame: S.frame, page: S.page, url: location.href, title: document.title.slice(0, 150), visible: document.visibilityState === 'visible' ? '1' : '0' });
+      if (IS_TOP) { qs.set('bind', S.bind ? S.bind.id : ''); qs.set('bindl', S.bind ? S.bind.label : ''); }  // the tab's binding: the bridge lets only that session work here
       S.req = api('GET', '/next?' + qs, null, 25000);
       const r = await S.req;
       S.req = null;
@@ -2761,8 +2763,11 @@ ${defs}
     await flush();
     flash('открываю Claude…');
     const r = await cmdApi({ op: 'launch', id: item.id, tab: S.tab });
-    if (r.ok) { GM_setValue('cbLauncher', { id: item.id, label: item.label }); flash('Claude открыт: ' + item.label + (r.continue ? ' (--continue)' : '')); }
-    else { flash('не вышло: ' + clip(r.error, 80)); if (/no launcher/.test(r.error || '')) { GM_setValue('cbLauncher', null); openMenu(); } }
+    if (r.ok) {
+      GM_setValue('cbLauncher', { id: item.id, label: item.label }); flash('Claude открыт: ' + item.label + (r.continue ? ' (--continue)' : ''));
+      // the new Claude works with this tab: a session it was bound to (the only one allowed here) lets it go
+      if (S.bind) { const prev = S.bind; await saveBind(null); releaseTab(prev, 'её отдали новому Claude: ▸ Claude'); }
+    } else { flash('не вышло: ' + clip(r.error, 80)); if (/no launcher/.test(r.error || '')) { GM_setValue('cbLauncher', null); openMenu(); } }
   }
   function quickLaunch(e) {
     if (e && e.isTrusted === false) return;
@@ -2789,12 +2794,16 @@ ${defs}
   // «Консоль ▾» (connectOrigin) set it. Bound = the tab is shared and that session got «чекни вкладку tXXXX» (its elitra_link
   // then watches the tab: watch_tab). A session that loses the tab (another one bound, «Отвязать», «Забрать») gets
   // «отпусти вкладку tXXXX» (mcp/tab_events.py: it stops watching it, = unwatch_tab).
+  // Two-way (3.26+): the bridge gets the binding with every poll (/next?bind=…) and at once as a `bind` event, and lets only
+  // that session work with the tab (its ops without `tab` come here; another session's are refused). A tab the bound session
+  // opens with the `open` op is bound to it too (cbOpenShare); «▸ Claude» unbinds the tab (the new Claude works with it).
   async function saveBind(b) {
     S.bind = b && typeof b === 'object' ? { id: String(b.id || ''), label: String(b.label || '') } : null;
     const t = await getTab();
     if (S.bind) t.bind = S.bind; else delete t.bind;
     GM_saveTab(t);
     publishState();
+    if (IS_TOP && S.shared) { emit({ type: 'bind', session: S.bind ? S.bind.id : '', label: S.bind ? S.bind.label : '', url: location.href }); await flush(); }
   }
   function releaseTab(prev, why) {  // the session that had this tab lets it go
     if (!prev || !prev.id || !S.tab) return Promise.resolve(null);
@@ -3522,11 +3531,12 @@ ${defs}
       S.tab = t.id;
       if (t.bind && !t.shared) { delete t.bind; GM_saveTab(t); }  // taken back in a way that left the binding behind
       S.bind = t.bind && typeof t.bind === 'object' ? { id: String(t.bind.id || ''), label: String(t.bind.label || '') } : null;
-      let reason = 'load', from = '';
+      let reason = 'load', from = '', inherited = false;
       if (!t.shared) {  // a tab Claude opened with the "open" op shares itself
         const p = GM_getValue('cbOpenShare', null);
         if (p && Date.now() - p.at < 30000 && p.host === location.host) {
           GM_setValue('cbOpenShare', null);
+          if (p.bind && typeof p.bind === 'object' && p.bind.id) { S.bind = t.bind = { id: String(p.bind.id), label: String(p.bind.label || '') }; inherited = true; }
           t.shared = true; GM_saveTab(t); reason = 'share';
         }
       }
@@ -3540,6 +3550,7 @@ ${defs}
         }
       }
       if (t.shared) startShared(reason, from); else render();  // render also sets data-cb-shared / data-cb-tab on <html>
+      if (inherited) emit({ type: 'bind', session: S.bind.id, label: S.bind.label, url: location.href });  // its session watches it (tab_events)
       try { publishState(); } catch (e) { /* ignore */ }  // before any «авто» script (the console) starts
       // «авто» scripts run at once from the stored copy (no waiting for the bridge); the sync that follows applies
       // what changed on the server in place (reconcile)

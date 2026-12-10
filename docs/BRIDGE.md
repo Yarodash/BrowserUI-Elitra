@@ -130,6 +130,10 @@ registered handlers or slots counts as running even without a stop function. Exa
 - v3.25: **one Elitra console for all tabs, a binding per tab** (see «One console, a binding per tab» below): the userscript keeps
   the console's shared settings in GM storage (`cbConsole`, published as `<html data-cb-console>`) and each tab's binding with the
   tab (`GM_saveTab`, published as `<html data-cb-bind>`); `cb-unbind` / `cb-unbind-result`; «Забрать» also unbinds.
+- v3.26: **the binding works both ways** (see «Two-way: only the bound session works with the tab» below): the top page sends
+  the tab's binding with every `/next` poll (`bind=<session id>&bindl=<label>`, empty = unbound) and at once as a `bind` event
+  (`{type: "bind", session, label}`, a key event, never forwarded as a `#tab` line); a tab the bound session opens with the `open`
+  op is bound to it too (`cbOpenShare.bind`); «▸ Claude» unbinds the tab (the session bound before gets «отпусти вкладку»).
 - v3.2: `@run-at document-start`. A page script may have a static `css` (stored as `data/page-scripts/<id>.css`; `script_save` op / CLI `--css-file` / MCP `css`, `""` removes it; returned by `/scripts` and `script_get`). As the very first thing the userscript injects the `css` of every «авто» (or running) script matching the host from its GM storage copy (GM_addStyle), before the body exists, so a navigation never shows the page's default look. The rest of the boot waits for DOMContentLoaded. «авто» scripts run at once from the stored copy; the background sync then applies changes in place, never by a reload: css updates the early style; changed code of a running script goes to the runner as a second injection (`window.__cbRunner.update`) and the script is stopped and started again (a page that ignores a second injection, e.g. GitHub, gets a note to reload); a newly «авто» script starts. The early style goes when the script is stopped and not «авто». The prerender guard (`whenShown`) stays for everything but the early CSS. Test: `scenario.py --early`.
 - The userscript keeps a copy in Tampermonkey storage, so the buttons and auto-run work in unshared tabs and with
   the bridge down. A shared tab picks up changes at once (the bridge's `srev` in every `/next` answer); elsewhere
@@ -202,14 +206,31 @@ attribute = not bound). Two icon buttons at the right end of the console's sessi
   released and the tab is taken back (= «Забрать», which also clears the binding). The badge menu «Консоль ▾» binds the same way.
   Binding does not change what the console shows; a click on a session tab only views that session (in all tabs).
 - 🔔 this tab's «События в консоль» (above); the switch for all tabs stays the ⋮ tile.
-The binding is only about the tab's events, both ways (the tab's user events to the session, the session's work back on the
-tab); writing is not: from any tab the console (also its right-click menu) writes to whichever session it shows. A hidden tab
+The binding is about the tab, both ways (the tab's user events go to the session; only that session works with the tab, see
+below); writing is not: from any tab the console (also its right-click menu) writes to whichever session it shows. A hidden tab
 polls the console every 5 s (at once when shown again).
+
+#### Two-way: only the bound session works with the tab (userscript 3.26+)
+The bridge knows each tab's binding (the userscript reports it, see v3.26: `tabs[tab].owner`, `owner_label`, `bound_at`; a bridge
+restart learns it again from the next poll) and checks it in `run_command` against the command's `agent.id` (the MCP server
+stamps every page op and `tabs` with `agent` = `{id, name, hue?}` of its session):
+- **bound to this session**: its commands without `tab` go to its own tab, the one bound or used last (its last command there, or
+  Yarik's last activity in it), not to the tab Yarik used last;
+- **bound to another session**: refused, HTTP 409 `{ok: false, tab, bound: {session, label}, error}`; the error names the owner
+  («label» (id…)) and says that Yarik re-binds the tab with 🔗 in the Elitra console of that tab; the page never sees the op;
+- **unbound** (also bound to the main one by a console that did not know its id, `id ''`): every session works with it as before;
+  a session with no tab of its own gets the unbound tab Yarik used last; when every shared tab is bound to other sessions its
+  commands without `tab` are refused the same way (409, listing the owners);
+- **no session id** (CLI, Explorer panel, the console's own commands, `tools/elitra_api.py`): unchanged, any tab, without `tab`
+  the one Yarik used last.
+`tabs` lists `bound: {session, label, yours}` per bound tab and `default` = where this session's commands without `tab` go. An
+older userscript (no `bind` in its polls) leaves its tabs unbound in the bridge, an older bridge ignores the binding.
 
 ## CLI for Claude
 
 All commands: `python -I bridge/elitra_bridge.py <command> [args] [--tab ID] [--frame top|ID|url-part] [--timeout S]`.
-Without `--tab`, a command goes to the shared tab Yarik used last. Results are JSON.
+Without `--tab`, a command goes to the shared tab Yarik used last (the CLI sends no session id, so the tab binding does not
+limit it; a Claude session's MCP ops do, see «Two-way» above). Results are JSON.
 
 | Command | What |
 |---|---|
@@ -393,8 +414,11 @@ Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value
 - Extension (fake chrome.* API, no browser): `node bridge/tests/test_extension_shot.js`.
 - Agent cursor helpers: `node tests/test_agent_cursor.mjs`; by eye: `bridge/tests/agent_cursor_demo.html`.
 - Scenes and concurrent page scripts in headless Chromium (Playwright): `python -I tests/test_scenes.py -v`.
+- The two-way binding in the bridge (bound / another session refused / unbound / no session id, several own tabs, the `bind`
+  event): `test_binding_*`, `test_bind_event_*`, `test_several_own_tabs_*` in `bridge/tests/test_elitra_bridge.py`.
 - One console for all tabs + a binding per tab, two tabs on two origins running the real userscript and console in headless
-  Chromium against a copy of the server: `python -I tests/test_console_shared.py` (`ELITRA_SHOTS=<dir>`: screenshots);
+  Chromium against a copy of the server (also the binding's effect on bridge commands and the `open` op's tab inheriting it):
+  `python -I tests/test_console_shared.py` (`ELITRA_SHOTS=<dir>`: screenshots);
   per-tab «События в консоль» and «чекни / отпусти вкладку»: `.venv\Scripts\python.exe -I tests/test_user_events.py`.
 - Browser: `bridge/tests/bridge_test/` has a test site (React inputs, contenteditable, file input, Send button, pushState,
   dialog, chat messages, cross-origin iframe) that runs the real userscript through a small GM_* shim. See

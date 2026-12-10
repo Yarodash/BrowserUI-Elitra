@@ -4,7 +4,9 @@ sessions started without the channel flag). Stdlib only.
 
 Selection: the main console (tabs=None) gets every tab; a session only its tabs: «чекни вкладку tXXXX» in its messages and tabs
 added by hand (watch_tab / --tab); «отпусти вкладку tXXXX» in its messages (the tab was bound to another session or unbound in
-the browser) drops the tab again, like unwatch_tab. A tab opened from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
+the browser) drops the tab again, like unwatch_tab. The bridge's `bind` events (userscript 3.26+) do the same: a tab bound to this
+session is watched (also one it opened itself with the `open` op from its bound tab), one bound to another session is dropped.
+A tab Yarik opens from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
 its `share` line still tells the session that it was opened. Typing is not reported (only that
 a form was submitted), nor anything inside Elitra's own console / panels, nor the notices a page shows while it loads."""
 import json
@@ -85,6 +87,16 @@ class Watch:
         with self.lock:
             return None if self.tabs is None else sorted(self.tabs)
 
+    def bound(self, e, me):
+        """A `bind` event: the tab bound to this session (`me`, its id) is watched from now on, a tab bound to another
+        session is dropped (only that one works with it); unbinding ('') leaves the selection as it is."""
+        if e.get("type") != "bind" or not me or not e.get("tab"):
+            return
+        if e.get("session") == me:
+            self.add(e["tab"])
+        elif e.get("session"):
+            self.remove(e["tab"])
+
     def feed(self, e):
         """-> (tab id, '#tab ...' line) for a bridge event this session should see, else None."""
         with self.lock:
@@ -125,6 +137,7 @@ def follow(bridge, watch, emit, stop=None, retry=5, who=None):
             continue
         boot = r.get("boot")
         for e in r.get("events", []):
+            watch.bound(e, sid)
             res = watch.feed(e)
             if res:
                 emit(*res)

@@ -26,7 +26,10 @@ import elitra_link as elitra  # noqa: E402  (link to the Elitra browser console:
 
 INSTRUCTIONS = """Browser Elitra: the Chrome tabs Yarik shares with you (badge bottom-left «Elitra: раздать доступ к вкладке») and his browser console.
 Typical flow: tabs → snapshot (elements with refs like [data-cb-ref=r12]) → fill / select / click by that selector → snapshot again.
-Without `tab`, a command goes to the shared tab Yarik used last. `frame`: top | frame id | part of the frame url (default: top, then each frame).
+Without `tab`, a command goes to your own tab: the one bound to you that was bound or used last, else the shared tab
+Yarik used last among those not bound to another session (`tabs`: `default`, `bound`). Yarik binds a tab to one
+session (🔗 in his console): only that session works with it, others get a refusal naming it (ask Yarik to re-bind
+🔗 to you, do not retry); unbound tabs are open to every session. `frame`: top | frame id | part of the frame url (default: top, then each frame).
 Yarik presses Send / Submit himself: click refuses send / submit buttons; never touch captchas. Passwords come as ***.
 `events` returns what Yarik did in shared tabs (pages, clicks, typing, dialogs, selected text); pass `since` = the last `seq` you saw.
 A `selection` event means Yarik highlighted that text: usually he wants you to look at it (explain, use or answer it).
@@ -73,12 +76,14 @@ mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
             "open", "eval", "css", "screenshot", "script", "wait"}
+# the bridge also routes by it: a tab bound to another session refuses them, without `tab` they go to this session's tab
+AGENT_OPS = PAGE_OPS | {"tabs"}  # tabs: `default` and `bound.yours` are this session's
 
 
 def _call(cmd):
     """Send one command; start the Elitra server (it hosts the bridge) once if it is down."""
     cmd = {k: v for k, v in cmd.items() if v is not None and v != ""}
-    if cmd.get("op") in PAGE_OPS and "agent" not in cmd:
+    if cmd.get("op") in AGENT_OPS and "agent" not in cmd:
         cmd["agent"] = elitra.agent_info()
     if "timeout" in cmd:
         cmd["timeout"] = float(cmd["timeout"])
@@ -108,7 +113,8 @@ async def status() -> str:
 
 @mcp.tool()
 async def tabs() -> str:
-    """Shared tabs: id, url, title, seconds since last seen, frames. `default` is the tab commands go to."""
+    """Shared tabs: id, url, title, seconds since last seen, frames, `bound` (the session Yarik bound the tab to: only it
+    works with the tab; yours = you). `default` is the tab your commands without `tab` go to."""
     return await run({"op": "tabs"})
 
 

@@ -12,6 +12,9 @@ Checks:
   - 🔗 binds one tab to a session (that session gets «чекни вкладку tX», the other tab stays unbound), binding it to another
     session releases the first one («отпусти вкладку tX»), «Отвязать» releases it and takes the tab back; the button and the
     console's top line wear the bound session's colour;
+  - the binding works both ways in the bridge (userscript 3.26+): the bound session's ops without `tab` reach that tab, the
+    other session's are refused (409, naming the owner), after a re-bind the other way round; ops without a session id
+    work on any tab;
   - 🔔 switches this tab's events off / on on the server (/api/user_events?tab=), the other tab's stay on.
 """
 import http.client
@@ -26,6 +29,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -84,11 +88,12 @@ SHIM = r"""
     return e;
   };
   window.GM_addStyle = (css) => window.GM_addElement('style', { textContent: css });
-  window.GM_openInTab = (url) => window.open(url, '_blank');
+  // a tab of its own (window.open's popup would get no init scripts here): the test opens the url (GM["opened"])
+  window.GM_openInTab = (url) => { sx('POST', '/gm/open', JSON.stringify({ url: new URL(url, location.href).href })); };
 })();
 """
 
-GM = {"rev": 0, "values": {}, "tabs": {}, "lock": threading.Lock()}
+GM = {"rev": 0, "values": {}, "tabs": {}, "opened": [], "lock": threading.Lock()}
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{name}</title></head>
 <body style="font:14px sans-serif;margin:40px"><h1>{name}</h1><p>Тестовая страница {name}.</p><button id="b">кнопка {name}</button></body></html>"""
 
@@ -176,6 +181,10 @@ class Site(BaseHTTPRequestHandler):
                     GM["tabs"][q.get("k", "")] = json.loads(self.body() or b"{}")
                     return self.send(200, "{}")
                 return self.send(200, json.dumps(GM["tabs"].get(q.get("k", ""), {})))
+        if path == "/gm/open" and method == "POST":  # GM_openInTab: the test opens it as a real tab (see open_tab)
+            with GM["lock"]:
+                GM["opened"].append(json.loads(self.body())["url"])
+            return self.send(200, "{}")
         if path.startswith("/p/"):
             return self.send(200, PAGE.format(name=path[3:]), "text/html; charset=utf-8")
         return self.send(404, "{}")
@@ -291,6 +300,20 @@ class SharedConsole(unittest.TestCase):
     def inbox(self, sid):
         return [m["text"] for m in self.api("GET", f"/api/origins/next?session={sid}&wait=0").get("items", [])]
 
+    def op(self, sid=None, **body):
+        """A bridge command as session `sid` would send it through the MCP server (`agent`), None = the CLI. -> (http code, json)"""
+        body = {"op": "text", "selector": "h1", "timeout": 15, **body, **({"agent": {"id": sid, "name": "t"}} if sid else {})}
+        req = urllib.request.Request(f"http://127.0.0.1:{self.bport}/cmd", method="POST", data=json.dumps(body).encode(),
+                                     headers={"X-Claude-Bridge": "1", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def owner(self, tab):
+        return (self.op(op="tabs")[1]["tabs"].get(tab) or {}).get("bound", {}).get("session")
+
     # ------------------------------------------------------------------------------------------ helpers
     def open_tab(self, key, url):
         page = self.ctx.new_page()
@@ -390,6 +413,15 @@ class SharedConsole(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(f"чекни вкладку {t1}" in x for x in self.inbox(A)), 10))
         self.assertIsNone(self.bind(p2))
         self.assertEqual(self.attr(p2, "data-cb-shared"), "0")
+        # both ways: only A works with the tab now (its ops without `tab` land there), B is refused, the CLI is not
+        self.assertEqual(self.owner(t1), A)
+        code, res = self.op(A)
+        self.assertEqual((code, res.get("ok"), res.get("tab")), (200, True, t1), res)
+        code, res = self.op(B, tab=t1)
+        self.assertEqual(code, 409, res)
+        self.assertIn("proj-a", res["error"])
+        self.assertEqual(self.op(B)[0], 409)  # B has no tab of its own and the only shared tab is A's
+        self.assertEqual(self.op(tab=t1)[1].get("ok"), True)
         hue_a = next(o["hue"] for o in self.api("GET", "/api/origins")["origins"] if o["id"] == A)
         bh = p1.evaluate("() => [document.querySelector('.ec-tabbind .ec-tb').style.getPropertyValue('--bh'), document.querySelector('.ec.ec-bound').style.getPropertyValue('--bh')]")
         self.assertEqual(bh, [str(hue_a), str(hue_a)])
@@ -408,6 +440,23 @@ class SharedConsole(unittest.TestCase):
         self.assertTrue(wait_for(lambda: (self.bind(p1) or {}).get("id") == B, 10), self.bind(p1))
         self.assertTrue(wait_for(lambda: any(f"чекни вкладку {t1}" in x for x in self.inbox(B)), 10))
         self.assertTrue(wait_for(lambda: any(f"отпусти вкладку {t1}" in x for x in self.inbox(A)), 10))
+        self.assertEqual(self.owner(t1), B)  # at once (the `bind` event), not after the next poll
+        self.assertEqual(self.op(A, tab=t1)[0], 409)
+        self.assertEqual(self.op(B)[1].get("tab"), t1)
+        # a tab B opens from its tab with the `open` op shares itself bound to B: B's ops without `tab` go there now
+        self.assertTrue(self.op(B, op="open", url="/p/three")[1].get("ok"))
+        self.assertEqual(GM["opened"], [f"http://127.0.0.1:{self.sport}/p/three"])
+        p3 = self.open_tab("tab-three", GM["opened"][0])
+        p3.wait_for_function("() => document.documentElement.getAttribute('data-cb-bind')", timeout=30000)
+        t3 = self.attr(p3, "data-cb-tab")
+        self.assertEqual((self.bind(p3)["id"], self.attr(p3, "data-cb-shared")), (B, "1"))
+        self.assertTrue(wait_for(lambda: self.owner(t3) == B, 10), self.owner(t3))
+        evs = lambda: self.http("GET", f"http://127.0.0.1:{self.bport}/events?since=0&all=1")["events"]
+        self.assertTrue(wait_for(lambda: any(e["type"] == "bind" and e["tab"] == t3 and e.get("session") == B for e in evs()), 10))  # B's follower watches it
+        self.assertEqual(self.op(B)[1].get("tab"), t3)
+        self.assertEqual(self.op(A, tab=t3)[0], 409)
+        p3.close()
+        p1.bring_to_front()
 
         # 🔔: this tab's events off on the server, the other tab's untouched; on again
         ev = p1.locator(".ec-tabbind .ec-tb >> nth=1")
@@ -426,6 +475,7 @@ class SharedConsole(unittest.TestCase):
         self.assertTrue(wait_for(lambda: (self.bind(p1) or {}).get("id") == B, 10), self.bind(p1))
         self.assertTrue(wait_for(lambda: self.win(p1) == w1, 10), (self.win(p1), w1))
         self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-b", 10), self.viewed(p1))
+        self.assertTrue(wait_for(lambda: self.owner(t1) == B, 10))
 
         # «Отвязать»: B is released, the tab is taken back, the console stays open with the chat
         p1.click(".ec-tabbind .ec-tb >> nth=0")
@@ -434,6 +484,7 @@ class SharedConsole(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(f"отпусти вкладку {t1}" in x for x in self.inbox(B)), 10))
         self.assertTrue(self.win(p1)["open"])
         self.assertEqual(p1.locator(".ec.ec-bound").count(), 0)
+        self.assertNotIn(t1, self.op(op="tabs")[1]["tabs"])  # taken back: no session works with it
 
         # closing in one tab closes it in the other
         p2.evaluate("() => document.querySelector('.elitra-win .ec-x').click()")
