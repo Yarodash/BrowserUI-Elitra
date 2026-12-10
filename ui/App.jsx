@@ -535,6 +535,10 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-stab.live i { background: var(--ok); }
 .ec .ec-stab.on i { box-shadow: 0 0 0 2px var(--accent-bg); }
 .ec-stab-t { white-space: nowrap; }
+/* renaming a tab (double click / F2): the label becomes a small field inside the tab */
+.ec .ec-stab.ec-stab-edit { font-weight: 500; }
+.ec .ec-stab-in { width: auto; min-width: 0; padding: 0 3px; margin: -1px 0; border: 1px solid var(--accent); border-radius: 3px; background: var(--bg);
+  color: var(--fg-strong); font: inherit; line-height: 16px; outline: none; box-shadow: none; }
 .ec .ec-stab .ec-stab-u { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4c7bd9; box-shadow: 0 0 0 2px #4c7bd966; }
 .ec .ec-stab-add { flex: none; min-width: 0; padding: 2px 9px; margin: 0 0 3px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 16px; }
 .ec .ec-stab-add:hover, .ec .ec-stab-add[aria-expanded="true"] { color: var(--fg-strong); background: #ffffff0d; }
@@ -1541,14 +1545,16 @@ function sessionTabs(s) {
   for (const o of s.origins) {
     const on = o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id;
     if (!(o.default || o.live || o.chat || on)) continue;  // sessions that ended stay out unless this console still shows one
-    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), label: o.folder || baseName(o.cwd) || o.id.slice(0, 8), act: o.last_activity || 0,
+    const base = o.folder || baseName(o.cwd) || o.id.slice(0, 8);
+    tabs.push({ key: 'o:' + o.id, kind: 'origin', id: o.id, def: !!o.default, on, live: !!(o.live || o.chat), base, own: o.label || '', label: o.label || base, act: o.last_activity || 0,
       tip: (o.default ? 'главная сессия: ' : '') + (o.title || o.name || o.id) + '\n' + (o.cwd || '') + (o.chat ? '\nготова к чату' : o.live ? '\nоткрыта сейчас' : '\nне запущена') });
   }
   for (const p of s.projects) {
     if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
     const on = !s.origin && s.proj === p.id;
     if (!on && liveCwd.has(normPath(p.path))) continue;  // its session is already a tab of its own
-    tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, label: baseName(p.path) || p.name, act: 0,
+    const base = baseName(p.path) || p.name;
+    tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, base, own: p.label || '', label: p.label || base, act: 0,
       tip: 'проект ' + p.name + '\n' + p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…') });
   }
   const seenLabel = {};  // two sessions in one folder: the folder stays whole, the second one gets « ·2»
@@ -1566,6 +1572,30 @@ function SessionTabs({ s, store }) {
   const rowRef = useRef(null);
   const tabs = sessionTabs(s);
   const cur = tabs.find((t) => t.on);
+  // renaming (double click / F2 on a tab): Enter or leaving the field saves, Esc cancels, empty or the folder name = the folder name again.
+  // The name lives on the server (data/tab_labels.json): every browser tab and the badge show it.
+  const [edit, setEdit] = useState(null);  // {key, base, value}
+  const editDone = useRef(false);
+  const refocus = useRef('');
+  const startEdit = (t) => { editDone.current = false; setEdit({ key: t.key, base: t.base, value: t.own || t.base }); };
+  const endEdit = (save, focusTab) => {
+    if (editDone.current || !edit) return;
+    editDone.current = true;
+    refocus.current = focusTab ? edit.key : '';
+    const t = tabs.find((x) => x.key === edit.key);
+    setEdit(null);
+    if (!save || !t) return;
+    const v = edit.value.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const label = v.toLowerCase() === edit.base.toLowerCase() ? '' : v;
+    if (label !== t.own) store.renameTab(t.kind, t.id, label);
+  };
+  useEffect(() => {
+    if (edit && !tabs.some((t) => t.key === edit.key)) setEdit(null);  // that tab went away meanwhile
+    if (edit || !refocus.current || !rowRef.current) return;
+    const b = [...rowRef.current.querySelectorAll('button.ec-stab')].find((x) => x.dataset.tab === refocus.current);
+    refocus.current = '';
+    if (b) b.focus({ preventScroll: true });
+  });
   useEffect(() => {  // remember what was seen: the active session now, every other one the first time it shows up
     const next = { ...seen };
     let changed = false;
@@ -1604,9 +1634,26 @@ function SessionTabs({ s, store }) {
       <div className="ec-stabs" ref={rowRef} role="tablist" aria-label="Сессии Claude" onWheel={wheel}>
         {tabs.map((t) => {
           const unread = t.kind === 'origin' && !t.on && seen[t.id] != null && t.act > seen[t.id] + 1;
+          if (edit && edit.key === t.key) {
+            return (
+              <div key={t.key} role="tab" aria-selected={t.on} className={'ec-stab ec-stab-edit' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')} title={t.tip}>
+                <i />
+                <input className="ec-stab-in" value={edit.value} maxLength={40} size={Math.max(4, edit.value.length + 1)} autoFocus spellCheck={false}
+                  placeholder={t.base} aria-label={'Имя вкладки (пусто — ' + t.base + ')'}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => { const value = e.target.value; setEdit((x) => (x ? { ...x, value } : x)); }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') { e.preventDefault(); endEdit(true, true); } else if (e.key === 'Escape') { e.preventDefault(); endEdit(false, true); }
+                  }}
+                  onBlur={() => endEdit(true, false)} />
+              </div>
+            );
+          }
           return (
-            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')}
-              title={t.tip + (unread ? '\nесть новое' : '')} onClick={() => pick(t)}>
+            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off')} data-tab={t.key}
+              title={t.tip + (unread ? '\nесть новое' : '') + '\nдвойной щелчок или F2 — переименовать'} onClick={() => pick(t)}
+              onDoubleClick={() => startEdit(t)} onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); startEdit(t); } }}>
               <i /><span className="ec-stab-t">{t.label}</span>
               {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
               {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
@@ -1692,7 +1739,7 @@ export default function App({ store }) {
   const setFull = useCallback((v) => { setFullState(v); setPeek(false); ls('elitra-full:' + host, v ? '1' : '0'); }, [host]);
   useEffect(() => {  // Escape leaves the full-window mode (unless a menu, the ⋮ panel or the picture viewer is open)
     if (!isFull) return undefined;
-    const k = (e) => { if (e.key === 'Escape' && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden])')) { setFull(false); setPeek(false); } };
+    const k = (e) => { if (e.key === 'Escape' && !DOC.querySelector('.ecm, .ecm-light, .ec-dotsmenu:not([hidden]), .ec-stab-in')) { setFull(false); setPeek(false); } };
     DOC.addEventListener('keydown', k, true);
     return () => DOC.removeEventListener('keydown', k, true);
   }, [isFull, setFull]);

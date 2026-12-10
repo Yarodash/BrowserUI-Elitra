@@ -56,6 +56,8 @@ Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): G
   GET /api/inbox for an origin with channel_mode yes returns {items: [], channel: true} (inbox_watch.py then exits);
   `origin=<session id>` (query or body) instead of `project` on /api/console, /api/send, /api/inbox, ... (404 if unknown);
   /api/console also returns "origin" and "origins". POST /api/origins/hello|bye, GET /api/origins/next?session=&wait=: the MCP side.
+Tab names (data/tab_labels.json, see tab_rename()): POST /api/tabs/rename {kind, id | target, label} -> {ok, kind, id, label,
+  origins, projects}; GET /api/tabs -> {tabs}; origin and project rows carry "label" ("" = the folder name).
 POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send it to 127.0.0.1 without a CORS
 preflight, which this server never answers, so no other site can post into the Claude session.
 
@@ -487,6 +489,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.projects_post(path, data)
         if path.startswith("/api/origins/"):
             return self.origins_post(path, data)
+        if path == "/api/tabs/rename":
+            res, code = tab_rename(data)
+            return self.send_json(res, code)
         qs = parse_qs(urlparse(self.path).query)
         p = resolve_proj(str(data.get("project") or qs.get("project", ["elitra"])[0]), str(data.get("origin") or (qs.get("origin") or [""])[0]))
         if p is None:
@@ -673,6 +678,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"items": origin_next((q.get("session") or [""])[0], wait)})
         if url.path == "/api/projects":
             return self.send_json({"projects": projects_info()})
+        if url.path == "/api/tabs":
+            return self.send_json({"tabs": tabs_info()})
         if url.path == "/api/inbox":
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
@@ -900,7 +907,7 @@ def reg_load():
 
 def projects_info():
     return [{"id": p.id, "name": p.name, "path": p.path, "has_session": bool(p.session),
-             "listening": time.time() - p.state["watcher_seen"] < 6} for p in PROJS.values()]
+             "listening": time.time() - p.state["watcher_seen"] < 6, "label": project_label(p.id, p.path)} for p in PROJS.values()]
 
 
 def encode_cwd(path):
@@ -1170,7 +1177,122 @@ def origins_info():
                 row.update(last_activity=act, last_activity_iso=datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         row.update(default=True, chat=True, live=listening or row.get("live", False))
     out.sort(key=lambda r: (not r["default"], not (r["chat"] and r["live"]), not r["live"], -(r["last_activity"] or 0)))
+    origin_labels(out)
     return out
+
+
+# ------------------------------------------------------------------ tab labels: names the user gave to the console's session tabs
+# data/tab_labels.json {key: label}, keys: "o:<session id>" (an origin), "p:<project id>", "f:<normcased folder path>". A rename
+# writes the tab's own key AND its folder's key: a session id changes when Claude restarts or /clear-s, so the folder key carries
+# the name to the next session in that folder (and to the project tab of that folder). An origin without a name of its own takes
+# its folder's name unless another LIVE session in that folder has its own name (two sessions side by side: the other one keeps
+# the folder name). "label" in /api/origins, /api/projects, /api/console rows ("" = none: the UI shows the folder name).
+# POST /api/tabs/rename {kind: origin|project, id, label} or {target: session id / prefix / o-xxxxxxxx / project id / folder
+# path / folder name / current label, label}; label "" resets. GET /api/tabs -> {tabs: [{kind, id, folder, path, title, label, live}]}.
+LABELS_FILE = ROOT / "data" / "tab_labels.json"
+LABELS_LOCK = threading.Lock()
+MAX_LABEL = 40
+MAX_LABELS = 500
+try:
+    LABELS = json.loads(LABELS_FILE.read_text(encoding="utf-8"))
+    LABELS = {str(k): str(v) for k, v in LABELS.items() if isinstance(v, str) and v} if isinstance(LABELS, dict) else {}
+except (OSError, ValueError, AttributeError):
+    LABELS = {}
+
+
+def folder_key(path):
+    return "f:" + norm_path(path) if str(path or "").strip() else ""
+
+
+def project_label(pid, path):
+    with LABELS_LOCK:
+        return LABELS.get("p:" + pid) or LABELS.get(folder_key(path)) or ""
+
+
+def origin_labels(rows):
+    with LABELS_LOCK:
+        named = {folder_key(r["cwd"]) for r in rows if r.get("live") and ("o:" + r["id"]) in LABELS}
+        for r in rows:
+            f = folder_key(r.get("cwd"))
+            r["label"] = LABELS.get("o:" + r["id"]) or (LABELS.get(f, "") if f and f not in named else "")
+
+
+def clean_label(label):
+    return " ".join("".join(c for c in str(label or "") if c.isprintable() or c.isspace()).split())[:MAX_LABEL].strip()
+
+
+def tab_set_label(kind, tid, path, label):
+    keys = [("o:" if kind == "origin" else "p:") + tid] + [k for k in [folder_key(path)] if k]
+    if not label and keys[1:]:  # a reset brings the whole folder back to its name, also the project tab of that folder
+        keys += ["p:" + p.id for p in list(PROJS.values()) if folder_key(p.path) == keys[-1]]
+    with LABELS_LOCK:
+        for k in keys:
+            LABELS.pop(k, None)
+            if label:
+                LABELS[k] = label  # (re)inserted last: the oldest names go first when the file is full
+        while len(LABELS) > MAX_LABELS:
+            del LABELS[next(iter(LABELS))]
+        LABELS_FILE.parent.mkdir(exist_ok=True)
+        tmp = LABELS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(LABELS, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, LABELS_FILE)
+
+
+def tabs_info():
+    rows = [{"kind": "origin", "id": o["id"], "folder": o["folder"], "path": o["cwd"], "title": o["title"], "label": o["label"],
+             "live": bool(o["live"]), "default": o["default"]} for o in origins_info()]
+    rows += [{"kind": "project", "id": p["id"], "folder": Path(p["path"]).name or p["path"], "path": p["path"], "title": p["name"],
+              "label": p["label"], "live": p["listening"], "default": False} for p in projects_info()]
+    return rows
+
+
+def tab_find(target):
+    """A tab by session id (or 8+ char prefix, or o-<8>), project id, folder path, folder name or current label.
+    -> (row, None) | (None, error). A folder with several live sessions is ambiguous: name one by its id."""
+    t = str(target or "").strip().strip('"').strip()
+    if not t:
+        return None, "нужен id или папка"
+    rows = tabs_info()
+    origins = [r for r in rows if r["kind"] == "origin"]
+    sid = t[2:] if t.startswith("o-") else t
+    if len(sid) >= 8 and SID.match(sid):
+        hit = [r for r in origins if r["id"].lower().startswith(sid.lower())]
+        if len(hit) == 1:
+            return hit[0], None
+        if hit:
+            return None, "несколько сессий с таким началом id: " + ", ".join(r["id"] for r in hit)
+    main = next((r for r in origins if r["default"]), None)
+    pick = lambda r: main if main and r["kind"] == "project" and r["id"] == DEFAULT_PROJECT else r  # the main project's tab IS the main session's
+    proj = next((r for r in rows if r["kind"] == "project" and r["id"] == t), None)
+    if proj:
+        return pick(proj), None
+    for test in (lambda r: os.path.isabs(t) and r["path"] and norm_path(r["path"]) == norm_path(t),
+                 lambda r: r["folder"].lower() == t.lower(),
+                 lambda r: r["label"] and r["label"].lower() == t.lower()):
+        live = [r for r in origins if test(r) and r["live"]]
+        if len(live) > 1:
+            return None, "в этой папке несколько сессий, укажите id: " + ", ".join(r["id"] for r in live)
+        hit = live or [r for r in rows if r["kind"] == "project" and test(r)] or [r for r in origins if test(r)]
+        if hit:
+            return pick(hit[0]), None
+    return None, "нет такой вкладки: " + t
+
+
+def tab_rename(data):
+    label = clean_label(data.get("label"))
+    if data.get("kind") in ("origin", "project"):
+        tid = str(data.get("id") or "")
+        row = next((r for r in tabs_info() if r["kind"] == data["kind"] and r["id"] == tid), None)
+        err = None if row else "нет такой вкладки"
+    else:
+        row, err = tab_find(data.get("target") or data.get("id"))
+    if not row:
+        return {"ok": False, "error": err}, 400
+    if label and label.lower() == (row["folder"] or "").lower():
+        label = ""  # the folder name itself: back to the default label
+    tab_set_label(row["kind"], row["id"], row["path"], label)
+    return {"ok": True, "kind": row["kind"], "id": row["id"], "folder": row["folder"], "path": row["path"], "label": label,
+            "origins": origins_info(), "projects": projects_info()}, 200
 
 
 # ------------------------------------------------------------------ background tasks of the session

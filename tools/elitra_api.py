@@ -5,6 +5,8 @@ and the MCP tools (docs/PARITY.md). stdlib only.
   task list [--project id] | task stop|restart <id> [--project id]                   (background tasks of a session)
   pin list | pin add "<url>" [label...] | pin remove "<url>"   (links in the ⋮ menu)
   theme [list] | theme set <name>            (console look: claude = the base one, winxp, autumn98, ... = ui/themes/<name>.css)
+  tab list | tab rename <id|folder> [name...]  (the console's session tabs; no name = back to the folder name; --clipboard:
+                                               «id=name» or «folder=name»)
 Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `project remove` and
 `task stop|restart` the clipboard holds «<id>»). Env: ELITRA_PORT."""
 import json
@@ -26,6 +28,12 @@ def api(method, path, body=None, timeout=90):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
+        try:  # the server's own {error} (400: bad input) says more than the code
+            body = json.loads(e.read().decode("utf-8"))
+            if isinstance(body, dict) and body.get("error"):
+                return {**body, "ok": False}
+        except (OSError, ValueError):
+            pass
         return {"ok": False, "error": f"HTTP {e.code} {path} (endpoint missing: restart the server?)" if e.code == 404 else f"HTTP {e.code} {path}"}
     except (OSError, ValueError) as e:
         return {"ok": False, "error": f"Elitra server not reachable ({BASE}): {e}"}
@@ -110,6 +118,18 @@ def main(argv):
             name = text_arg(a).split()[:1]
             name = "" if not name or name[0].lower() in ("claude", "none") else name[0]
             return out(api("POST", "/api/theme", {"theme": name}, timeout=30))
+    if cmd == "tab":
+        sub = a.pop(0) if a else "list"
+        if sub == "list":
+            return out(api("GET", "/api/tabs", timeout=30))
+        if sub == "rename":
+            if "--clipboard" in a:
+                target, _, label = text_arg(a).partition("=")
+            else:
+                target, label = (a[0] if a else ""), " ".join(a[1:])
+            target = target.strip().strip('"')
+            return out(api("POST", "/api/tabs/rename", {"target": target, "label": label.strip()}, timeout=30) if target
+                       else {"ok": False, "error": "need session id / project id / folder"})
     print(__doc__)
     return 2
 

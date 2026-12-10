@@ -56,7 +56,7 @@ message from the user and answer in plain text (the console shows the transcript
 '[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page.
 
 `project_*`, `task_*` and `pin_*` register projects, control a session's background tasks and the console's pinned links
-(same as the browser ⋮ menu and Explorer Panels, see docs/PARITY.md).
+(same as the browser ⋮ menu and Explorer Panels, see docs/PARITY.md); `tab_list` / `tab_rename` name the console's session tabs.
 Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
 http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and
 `-I tests/test_one_channel.py` in D:/BrowserUI-Elitra. Never kill processes by name or take ports 8790/8766."""
@@ -350,6 +350,12 @@ def _api(method, path, body=None, timeout=90):
     try:
         return elitra.http(method, path, body, timeout)
     except urllib.error.HTTPError as e:
+        try:  # the server's own {error} (400: bad input) says more than the code
+            body = json.loads(e.read().decode("utf-8"))
+            if isinstance(body, dict) and body.get("error"):
+                return {**body, "ok": False}
+        except (OSError, ValueError):
+            pass
         return {"ok": False, "error": f"HTTP {e.code} {path}" + (" (endpoint missing: server not restarted?)" if e.code == 404 else "")}
     except (OSError, ValueError) as e:
         return {"ok": False, "error": f"Elitra console not reachable ({elitra.BASE}): {e}"}
@@ -433,6 +439,23 @@ async def theme_set(theme: str) -> str:
     """Switch the console's look: a name from theme_list, or "" / "claude" for the base Claude look. Open pages restyle live."""
     name = "" if theme.strip().lower() in ("", "claude", "none") else theme.strip()
     return await api("POST", "/api/theme", {"theme": name})
+
+
+# ---- session tab names: same as a double click / F2 on a console tab and the panel item «Переименовать вкладку» (docs/PARITY.md)
+
+@mcp.tool()
+async def tab_list() -> str:
+    """The console's session tabs: origins (running sessions; default = the main one) and projects, with folder, path,
+    title and `label` (the name Yarik gave the tab; "" = the folder name is shown)."""
+    return await api("GET", "/api/tabs")
+
+
+@mcp.tool()
+async def tab_rename(id_or_folder: str, label: str = "") -> str:
+    """Rename a console session tab (max 40 chars; "" = back to the folder name). id_or_folder: a session id (or its
+    first 8+ chars, or o-xxxxxxxx), a project id, a folder path or folder name, or the tab's current name. The name is
+    kept by the server and also follows the next session in that folder (a restart or /clear changes the session id)."""
+    return await api("POST", "/api/tabs/rename", {"target": id_or_folder, "label": label})
 
 
 async def serve():

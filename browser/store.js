@@ -524,7 +524,7 @@ export function createStore(ctx) {
 
   // ---------------------------------------------------------------- projects
   const originOf = (id) => state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default)) || null;
-  const labelOf = (id, o) => (o ? (o.default ? 'главная' : (o.folder || o.name || id)) : id || 'главная');
+  const labelOf = (id, o) => (o ? (o.label || (o.default ? 'главная' : (o.folder || o.name || id))) : id || 'главная');
   function setWatcher(w) {
     watcher = w;
     try { sessionStorage.setItem(WKEY, JSON.stringify(w || null)); } catch (_) { /* storage off */ }
@@ -608,6 +608,16 @@ export function createStore(ctx) {
     switchProject(r.project.id);
     return r;
   }
+  // a session / project tab's own name (server: data/tab_labels.json, same for every browser tab and the badge); '' = the folder name
+  async function renameTab(kind, id, label) {
+    const key = kind === 'project' ? 'projects' : 'origins';
+    set({ [key]: state[key].map((x) => (x.id === id ? { ...x, label } : x)) });  // at once; the answer brings the server's view
+    try {
+      const r = await api.post('/api/tabs/rename', { kind, id, label });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'нет ответа');
+      set({ origins: r.origins || state.origins, projects: r.projects || state.projects });
+    } catch (e) { flash('не переименовалось: ' + errText(e)); refreshOrigins(); }
+  }
   async function removeProject(id) {
     await api.post('/api/projects/remove', { id });
     if (id === projectId) switchProject('elitra');
@@ -670,7 +680,7 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, refreshOrigins, pickFolder, addProject, removeProject,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, refreshOrigins, pickFolder, addProject, removeProject, renameTab,
     draftKey: DRAFT_KEY,
   };
 }

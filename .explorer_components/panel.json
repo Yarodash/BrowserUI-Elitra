@@ -114,6 +114,18 @@
         "console"
       ]
     },
+    "tab-list": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py tab list\"",
+      "needs": [
+        "console"
+      ]
+    },
+    "tab-rename-clip": {
+      "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tools\\elitra_api.py tab rename --clipboard\"",
+      "needs": [
+        "console"
+      ]
+    },
     "tests-channel": {
       "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_one_channel.py\""
     },
@@ -348,6 +360,14 @@
         {
           "label": "Ссылки: открепить (URL из буфера)",
           "do": "pin-remove-clip"
+        },
+        {
+          "label": "Вкладки сессий: список",
+          "do": "tab-list"
+        },
+        {
+          "label": "Переименовать вкладку (текст из буфера: id=имя)",
+          "do": "tab-rename-clip"
         },
         {
           "label": "Тема: Claude",
