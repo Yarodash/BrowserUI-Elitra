@@ -76,6 +76,7 @@ import threading
 import time
 from datetime import datetime, timezone
 import infra
+import infra_agent
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -257,6 +258,11 @@ def newest_transcript(p):
         return files[0] if files else None
     if p.id != "elitra":
         return None  # its Claude session has not been found yet
+    sid = infra_agent.session_id()
+    if sid:
+        files = list(PROJECTS.glob(f"*/{sid}.jsonl"))
+        if files:
+            return files[0]
     files = list(PROJECTS.glob("*/*.jsonl"))
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
@@ -394,6 +400,11 @@ class Handler(BaseHTTPRequestHandler):
     def trusted(self):
         return bool(self.headers.get("X-Claude-Page-Script"))
 
+    def origin_ok(self):
+        """The admin / infra-agent API: only same-origin pages (the /admin page) or non-browser clients (no Origin header)."""
+        o = self.headers.get("Origin")
+        return not o or o in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
+
     def send_json(self, obj, code=200):
         self.send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
@@ -401,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok() or not self.trusted():
             return self.send(403, "forbidden", "text/plain")
         path = urlparse(self.path).path
+        if infra_agent.protected(path) and not self.origin_ok():
+            return self.send(403, "forbidden origin", "text/plain")
         try:
             n = int(self.headers.get("Content-Length") or 0)
             limit = 15 * 1024 * 1024 if urlparse(self.path).path == "/api/upload" else 64 * 1024
@@ -412,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_json({"error": "bad json"}, 400)
         res = infra.handle_post(path, data)
+        if res is None:
+            res = infra_agent.handle_post(path, data)
         if res is not None:
             return self.send_json(*res)
         if path.startswith("/api/projects/"):
@@ -496,6 +511,8 @@ class Handler(BaseHTTPRequestHandler):
             file = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}.{ext}"
             (UPLOADS / file).write_bytes(raw)
             return self.send_json({"ok": True, "file": file, "path": str(UPLOADS / file)})
+        if path == "/api/draw/shot":  # the drawing overlay (ui/Draw.jsx): PNG of this tab via the in-process bridge screenshot op, as base64
+            return self.send_json(draw_shot(str(data.get("tab") or "")))
         if path not in ("/api/send", "/api/agent/send"):
             return self.send(404, "not found", "text/plain")
         text = str(data.get("text") or "").strip()
@@ -511,8 +528,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"id": inbox_add(p, text, page, str(data.get("title") or "")[:120] if page else "")["id"]})
         key = str(data.get("key") or "")
         info = agent_info(key)
-        if path == "/api/draw/shot":  # the drawing overlay (ui/Draw.jsx): PNG of this tab via the in-process bridge screenshot op, as base64
-            return self.send_json(draw_shot(str(data.get("tab") or "")))
         if not info or info["project"] != p.id:
             return self.send_json({"error": "нет такого агента"}, 400)
         agent_log(key, {"ts": time.time(), "from": "user", "text": text})
@@ -587,8 +602,12 @@ class Handler(BaseHTTPRequestHandler):
         if p is None and url.path in ("/api/inbox", "/api/agent", "/api/console"):
             return self.send_json({"error": "нет такого проекта или origin"}, 404)
         res = infra.handle_get(url.path, parse_qs(url.query))
+        if res is None:
+            res = infra_agent.handle_get(url.path, parse_qs(url.query))
         if res is not None:
             return self.send_json(*res)
+        if url.path == "/admin":
+            return self.send(200, (ROOT / "web" / "admin.html").read_bytes(), "text/html; charset=utf-8")
         if url.path == "/api/origins":
             return self.send_json({"origins": origins_info()})
         if url.path == "/api/origins/next":
@@ -676,7 +695,7 @@ class Handler(BaseHTTPRequestHandler):
                 inbox = [m for m in inbox if m.get("iso") and m["iso"] >= oldest] if oldest else inbox[-50:]
             inbox = [{"id": m["id"], "ts": m.get("iso"), "text": m["text"]} for m in inbox[-200:]]
             body = {"session": path.stem if path else None, "next": len(items) - 1,
-                    "listening": origin_live(p.d["origin"]) if p.d.get("origin") else time.time() - p.state["watcher_seen"] < 6,
+                    "listening": origin_live(p.d["origin"]) if p.d.get("origin") else (time.time() - p.state["watcher_seen"] < 6 or (p.id == DEFAULT_PROJECT and infra_agent.alive())),
                     "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins_info(),
                     "projects": projects_info(), "read": read_get(p, path.stem if path else None),
                     "build": build_id(), "build_error": BUILD["error"], "ui": read_ui(p), "inbox": inbox, "inbox_next": inbox_next, "style": style((q.get("host") or [""])[0])[0], "tasks": running_tasks(p),
@@ -903,6 +922,8 @@ def inbox_add(p, text, page="", title=""):  # page/title: the site the user wrot
             f.write(json.dumps(msg, ensure_ascii=False) + "\n")
     if p.d.get("origin"):
         origin_queue(p, msg)
+    elif p.id == DEFAULT_PROJECT and infra_agent.alive():  # the managed infra agent is the default session: its stdin
+        infra_agent.send(text + (f"\n(со страницы {page})" if page else ""))
     return msg
 
 
@@ -957,6 +978,9 @@ def origin_proj(sid):
 
 def default_session():
     """Session id of the main (default) project: --session / projects.json, else its newest transcript."""
+    sid = infra_agent.session_id()  # the managed infra agent, when it runs
+    if sid:
+        return sid
     p = PROJS.get(DEFAULT_PROJECT)
     f = newest_transcript(p) if p else None
     return f.stem if f else None
@@ -1059,7 +1083,7 @@ def origins_info():
         r["default"] = False
     dp, dsid = PROJS.get(DEFAULT_PROJECT), default_session()
     if dsid and dp:
-        listening = time.time() - dp.state["watcher_seen"] < 6
+        listening = time.time() - dp.state["watcher_seen"] < 6 or infra_agent.alive()
         row = next((r for r in out if r["id"] == dsid), None)
         if row is None:
             row = {"id": dsid, "cwd": dp.path, "folder": Path(dp.path).name, "name": "", "title": origin_title(dsid),
@@ -1070,6 +1094,8 @@ def origins_info():
                 act = files[0].stat().st_mtime
                 row.update(last_activity=act, last_activity_iso=datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         row.update(default=True, chat=True, live=listening or row.get("live", False))
+        if infra_agent.session_id() == dsid:
+            row.update(title="Инфра-агент", name="Инфра-агент", infra_agent=True, pid=infra_agent.A["pid"])
     out.sort(key=lambda r: (not r["default"], not (r["chat"] and r["live"]), not r["live"], -(r["last_activity"] or 0)))
     return out
 
@@ -1386,6 +1412,25 @@ def voice_watchdog():
             voice_stop("микрофон выключен: меню закрылось")
 
 
+def draw_shot(tab):
+    """Screenshot of the shared tab `tab` (default: the one used last) for the drawing overlay -> {ok, data: base64 PNG, width, height} | {ok: False, error}."""
+    bb = sys.modules.get("elitra_bridge")
+    if bb is None:
+        return {"ok": False, "error": "мост не запущен в этом процессе"}
+    body = {"op": "screenshot"}
+    if re.fullmatch(r"[0-9A-Za-z_-]{1,40}", tab):
+        body["tab"] = tab
+    try:
+        _, res = bb.run_command(body)
+        info = res.get("data") if isinstance(res.get("data"), dict) else res
+        path = Path(str(info.get("path") or "")).resolve()
+        if not res.get("ok") or not path.is_file() or bb.SHOTS.resolve() not in path.parents:
+            return {"ok": False, "error": str(res.get("error") or "скриншот не получился (нужно расширение Chrome и расшаренная вкладка)")[:200]}
+        return {"ok": True, "data": base64.b64encode(path.read_bytes()).decode(), "width": info.get("width"), "height": info.get("height")}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)[:200]}
+
+
 def start_bridge():
     """Browser bridge (tab sharing, page scripts, MCP commands) in a thread of THIS process: 127.0.0.1:8766
     (ELITRA_BRIDGE_PORT; ELITRA_NO_BRIDGE=1 skips it). Same code as `python bridge/elitra_bridge.py serve`."""
@@ -1412,25 +1457,6 @@ class Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-def draw_shot(tab):
-    """Screenshot of the shared tab `tab` (default: the one used last) for the drawing overlay -> {ok, data: base64 PNG, width, height} | {ok: False, error}."""
-    bb = sys.modules.get("elitra_bridge")
-    if bb is None:
-        return {"ok": False, "error": "мост не запущен в этом процессе"}
-    body = {"op": "screenshot"}
-    if re.fullmatch(r"[0-9A-Za-z_-]{1,40}", tab):
-        body["tab"] = tab
-    try:
-        _, res = bb.run_command(body)
-        info = res.get("data") if isinstance(res.get("data"), dict) else res
-        path = Path(str(info.get("path") or "")).resolve()
-        if not res.get("ok") or not path.is_file() or bb.SHOTS.resolve() not in path.parents:
-            return {"ok": False, "error": str(res.get("error") or "скриншот не получился (нужно расширение Chrome и расшаренная вкладка)")[:200]}
-        return {"ok": True, "data": base64.b64encode(path.read_bytes()).decode(), "width": info.get("width"), "height": info.get("height")}
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)[:200]}
-
-
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", help="session id (or its start) to show instead of the newest one")
@@ -1439,9 +1465,11 @@ if __name__ == "__main__":
     migrate_ui()
     reg_load()
     infra.init(sys.modules[__name__])
+    infra_agent.init(sys.modules[__name__])
     if not os.environ.get("ELITRA_NO_CRON"):
         infra.start_cron()
     start_bridge()
+    infra_agent.start_background()
     if not os.environ.get("ELITRA_NO_WATCH"):
         threading.Thread(target=watch_and_build, daemon=True).start()
     threading.Thread(target=voice_watchdog, daemon=True).start()

@@ -102,7 +102,7 @@ class Server(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = Path(WORK) / "srv"
         cls.dir.mkdir()
-        for f in ("server.py", "infra.py"):
+        for f in ("server.py", "infra.py", "infra_agent.py"):
             shutil.copy(ROOT / f, cls.dir / f)
         home = Path(WORK) / "home"
         tdir = home / ".claude" / "projects" / "D--BrowserUI-Elitra"
@@ -112,7 +112,7 @@ class Server(unittest.TestCase):
         os.makedirs(cls.folder)
         cls.port = free_port()
         env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_NO_BRIDGE="1", ELITRA_NO_WATCH="1", ELITRA_FAKE_LLM="1",
-                   ELITRA_FAKE_SPAWN="1", USERPROFILE=str(home), HOME=str(home))
+                   ELITRA_FAKE_SPAWN="1", ELITRA_NO_INFRA_AGENT="1", USERPROFILE=str(home), HOME=str(home))
         cls.proc = subprocess.Popen([sys.executable, "-u", str(cls.dir / "server.py")], cwd=cls.dir, env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):

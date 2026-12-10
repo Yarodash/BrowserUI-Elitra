@@ -25,6 +25,8 @@ from pathlib import Path
 
 from croniter import croniter
 
+import infra_agent  # noqa: E402  (circular on purpose: only attributes used at call time)
+
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 INFRA_ROOT = str(ROOT)
@@ -148,6 +150,8 @@ def infra_sid():
 def is_live(sid):
     if not sid:
         return False
+    if infra_agent.alive() and sid == infra_agent.session_id():  # the managed infra agent (stdin)
+        return True
     if S.origin_live(sid):
         return True
     dp = infra_proj()
@@ -205,6 +209,9 @@ def deliver(target, text, page="", title=""):
         return {"spawned_pid": spawn_claude(folder, text, False)["pid"]}
     if kind == "infra":
         sid = infra_sid()
+        if infra_agent.alive() and infra_proj():  # managed agent: inbox_add feeds its stdin
+            S.inbox_add(infra_proj(), text, page, title)
+            return {"delivered_to": sid or "infra-agent"}
         if sid and is_live(sid) and infra_proj():
             S.inbox_add(infra_proj(), text, page, title)
             return {"delivered_to": sid}
