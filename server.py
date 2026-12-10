@@ -53,7 +53,9 @@ Infra (infra.py, docs/INFRA.md): POST /api/route {prompt, tab?, url?, title?} ->
   /api/cron/run {id}. Data: data/route.jsonl, data/infra_requests.jsonl, data/cron.json. ELITRA_NO_CRON=1: no scheduler thread.
 The browser bridge (bridge/elitra_bridge.py: tab sharing, page scripts, commands for the MCP) runs in a thread of this process, see start_bridge().
 Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): GET /api/origins -> {origins: [{id, cwd, folder,
-  name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel, pid, version}]}, live first;
+  name, title, last_activity (unix s), last_activity_iso, live (heartbeat < 30 s), channel (true only when the hello of a new elitra_link said proto>=2 + channel_active), channel_mode
+  yes|no|unknown (unknown = old link: delivered both to the channel queue and the inbox file), pid, version}]}, live first;
+  GET /api/inbox for an origin with channel_mode yes returns {items: [], channel: true} (inbox_watch.py then exits);
   `origin=<session id>` (query or body) instead of `project` on /api/console, /api/send, /api/inbox, ... (404 if unknown);
   /api/console also returns "origin" and "origins". POST /api/origins/hello|bye, GET /api/origins/next?session=&wait=: the MCP side.
 POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send it to 127.0.0.1 without a CORS
@@ -659,6 +661,9 @@ class Handler(BaseHTTPRequestHandler):
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
             after = int((parse_qs(url.query).get("after") or ["0"])[0])
+            if p.d.get("origin") and origin_channel_mode(p.d["origin"]) == "yes":
+                # the session gets everything through its claude/channel: a Monitor on inbox_watch.py would only print duplicates
+                return self.send_json({"items": [], "channel": True})
             with INBOX_LOCK:
                 items = [m for m in p.inbox if m["id"] > after]
                 p.state["watcher_seen"] = time.time()
@@ -969,7 +974,7 @@ SID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
 ORIGIN_LIVE_S = 30
 ORIGIN_KEEP_S = 1800
 ORIGIN_COND = threading.Condition()
-ORIGINS = {}        # session id -> {"cwd", "pid", "claude_pid", "version", "channel", "name", "seen", "queue": [msg]}
+ORIGINS = {}        # session id -> {"cwd", "pid", "claude_pid", "version", "channel_mode", "name", "seen", "queue": [msg]}
 ORIGIN_PROJS = {}   # session id -> Proj
 ORIGIN_TITLES = {}  # session id -> first user message (cached once found)
 
@@ -979,11 +984,28 @@ def origin_live(sid):
     return bool(o) and time.time() - o["seen"] < ORIGIN_LIVE_S
 
 
+def channel_mode_of(d):
+    """Does the session's MCP link push to a claude/channel? "yes" / "no" only from a new elitra_link (hello has proto >= 2 and
+    channel_active); a hello without them (an old link always sent channel: true) is "unknown" - the old field is NOT trusted:
+    unknown is delivered both ways (channel queue and inbox file), a possible duplicate beats a lost message."""
+    try:
+        proto = int(d.get("proto") or 0)
+    except (TypeError, ValueError):
+        proto = 0
+    if proto >= 2 and isinstance(d.get("channel_active"), bool):
+        return "yes" if d["channel_active"] else "no"
+    return "unknown"
+
+
+def origin_channel_mode(sid):
+    return (ORIGINS.get(sid) or {}).get("channel_mode") or "unknown"
+
+
 def origin_hello(sid, d):
     with ORIGIN_COND:
         o = ORIGINS.setdefault(sid, {"queue": []})
         o.update(cwd=str(d.get("cwd") or ""), pid=d.get("pid"), claude_pid=d.get("claude_pid"),
-                 version=str(d.get("version") or ""), channel=bool(d.get("channel")), name=str(d.get("name") or "")[:200],
+                 version=str(d.get("version") or ""), channel_mode=channel_mode_of(d), name=str(d.get("name") or "")[:200],
                  seen=time.time(), gone=False)
 
 
@@ -1031,6 +1053,8 @@ def resolve_proj(project, origin):
 def origin_queue(p, msg):
     with ORIGIN_COND:
         o = ORIGINS.setdefault(p.d["origin"], {"queue": [], "seen": 0.0})
+        if o.get("channel_mode") == "no":
+            return  # no channel: the inbox file (inbox_watch.py) is the only path
         o["queue"].append({"id": msg["id"], "text": msg["text"], "ts": msg["iso"]})
         del o["queue"][:-100]
         ORIGIN_COND.notify_all()
@@ -1045,7 +1069,7 @@ def origin_next(sid, wait):
             o["seen"] = time.time()  # only on entry: a killed client must not stay "live" through its dangling poll
         while True:
             o = ORIGINS.get(sid)
-            if o and not o.get("gone"):
+            if o and not o.get("gone") and o.get("channel_mode") != "no":
                 fresh = [m for m in o["queue"] if time.time() - (parse_iso(m["ts"]) or 0) < 600]
                 o["queue"].clear()
                 if fresh:
@@ -1110,8 +1134,8 @@ def origins_info():
         out.append({"id": sid, "cwd": o["cwd"], "folder": Path(o["cwd"]).name or o["cwd"], "name": o.get("name") or "",
                     "title": origin_title(sid) or o.get("name") or "", "last_activity": act or None,
                     "last_activity_iso": datetime.fromtimestamp(act, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if act else None,
-                    "live": now - o["seen"] < ORIGIN_LIVE_S, "channel": bool(o.get("channel")),
-                    "pid": o.get("claude_pid"), "version": o.get("version")})
+                    "live": now - o["seen"] < ORIGIN_LIVE_S, "channel": o.get("channel_mode") == "yes",
+                    "channel_mode": o.get("channel_mode") or "unknown", "pid": o.get("claude_pid"), "version": o.get("version")})
     for r in out:
         r["chat"] = bool(ORIGINS.get(r["id"], {}).get("chat"))
         r["default"] = False
