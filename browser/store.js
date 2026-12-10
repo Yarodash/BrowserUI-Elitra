@@ -570,41 +570,6 @@ export function createStore(ctx) {
     set({ projects: state.projects.filter((p) => p.id !== id) });
   }
 
-  // ---------------------------------------------------------------- infra: prompt router, cron, requests to the infra session (docs/INFRA.md)
-  const infraErr = (e) => (/\b404\b/.test(errText(e)) ? 'сервер ещё не обновлён' : errText(e));
-  function shareTab() {  // share this tab with Claude (the userscript does it on cb-connect, main session = share only); resolves with the tab id or ''
-    const root = doc.documentElement;
-    const cur = () => (root.getAttribute('data-cb-shared') === '1' ? root.getAttribute('data-cb-tab') || '' : '');
-    if (cur()) return Promise.resolve(cur());
-    return new Promise((resolve) => {
-      const done = (t) => { clearTimeout(timer); recWin.removeEventListener('cb-connect-result', h); resolve(t || ''); };
-      const h = (e) => { try { const d = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail; done(d && d.ok ? (d.tab || cur()) : ''); } catch (_) { done(''); } };
-      const timer = setTimeout(() => done(cur()), 6000);
-      recWin.addEventListener('cb-connect-result', h);
-      try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: 'main', label: 'главная' }) })); } catch (_) { done(''); }
-    });
-  }
-  async function routePrompt(prompt) {  // «Открыть Claude…»: the server's router picks the session / folder
-    const tab = await shareTab();
-    const body = { prompt, url: pageUrl() || location.href.slice(0, 400), title: (doc.title || '').slice(0, 120) };
-    if (tab) body.tab = tab;
-    return api.post('/api/route', body);
-  }
-  const listOf = (r, k) => (Array.isArray(r) ? r : r && Array.isArray(r[k]) ? r[k] : r && Array.isArray(r.items) ? r.items : []);
-  const cronList = async () => listOf(await api.get('/api/cron'), 'jobs');
-  const cronAdd = (text) => api.post('/api/cron/add', { text });
-  const cronUpdate = (id, patch) => api.post('/api/cron/update', { id, ...patch });
-  const cronRemove = (id) => api.post('/api/cron/remove', { id });
-  const cronRun = (id) => api.post('/api/cron/run', { id });
-  const infraRequests = async () => listOf(await api.get('/api/infra/requests'), 'requests');
-  const infraAgent = () => api.get('/api/infra/agent');
-  const infraAgents = async () => listOf(await api.get('/api/infra/agents'), 'agents');
-  const infraAgentMessage = (key, text) => api.post('/api/infra/agents/message', { key, text });
-  const infraAgentStop = (key) => api.post('/api/infra/agents/stop', { key });
-  const infraAgentRestart = (mode) => api.post('/api/infra/agent/restart', { mode });
-  const openAdmin = () => { try { recWin.open('http://127.0.0.1:8790/admin', '_blank', 'noopener'); } catch (_) { /* popup blocked */ } };
-  const infraRequest = (task) => api.post('/api/infra/request', { from_folder: 'browser', task });
-
   // ---------------------------------------------------------------- toasts + read marker (shared across tabs by the server)
   const isOpen = () => (ctx.isShown ? ctx.isShown() !== false : true);
   const canSee = () => isOpen() && doc.visibilityState === 'visible' && (ctx.poppedOut || !doc.hasFocus || doc.hasFocus());  // the user is looking at the open console
@@ -659,7 +624,7 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, infraErr, shareTab, routePrompt, cronList, cronAdd, cronUpdate, cronRemove, cronRun, infraRequests, infraRequest, infraAgent, infraAgents, infraAgentMessage, infraAgentStop, infraAgentRestart, openAdmin, pickFolder, addProject, removeProject,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, pickFolder, addProject, removeProject,
     draftKey: DRAFT_KEY,
   };
 }
