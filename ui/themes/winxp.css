@@ -1,0 +1,329 @@
+/* Windows XP «Luna» (blue), pure CSS: no Microsoft images, no bundled fonts (Tahoma / Trebuchet MS from the system).
+   Colours and a few gradients follow XP.css by Adam Hammad and Jordan Scales (MIT, https://github.com/botoxparty/XP.css):
+     Copyright 2020 Adam Hammad, Jordan Scales. Permission is hereby granted, free of charge, to any person obtaining a copy
+     of this software and associated documentation files (the "Software"), to deal in the Software without restriction,
+     including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+     of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+     The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+     Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+   The caption buttons, scrollbar arrows, progress blocks, balloons and the Start-menu panel are drawn here with gradients. */
+.ec, .ecm, .ecm-toast, .ecm-light {
+  --bg: #ffffff; --panel: #ece9d8; --panel2: #e3dfcb; --line: #d0ccb8; --line2: #919b9c;
+  --fg: #000000; --fg-strong: #000000; --muted: #5a5a5a; --accent: #0b5ad6; --accent-bg: #dbe8fb;
+  --name: #0b3f9e; --gt: #2f7d1d; --ok: #2c9c2c; --warn: #e5a01a; --err: #d6331f;
+  --xp-face: linear-gradient(180deg, #ffffff 0%, #ecebe5 86%, #d8d0c4 100%);
+  --xp-face-down: linear-gradient(180deg, #cdcac3 0%, #e3e3db 8%, #e5e5de 94%, #f2f2f1 100%);
+  --xp-hover: inset -1px 1px #fff0cf, inset 1px 2px #fdd889, inset -2px 2px #fbc761, inset 2px -2px #e5a01a;
+  --xp-focus: inset -1px 1px #cee7ff, inset 1px 2px #98b8ea, inset -2px 2px #bcd4f6, inset 1px -1px #89ade4, inset 2px -2px #89ade4;
+  --xp-title: linear-gradient(180deg, #0997ff 0%, #0053ee 8%, #0050ee 40%, #0066ff 88%, #0066ff 93%, #005bff 95%, #003dd7 96%, #003dd7 100%);
+  --xp-start: linear-gradient(180deg, #6fc764 0%, #3a9e2f 10%, #389830 50%, #2f8a2a 86%, #237322 100%);
+  --ui: Tahoma, Verdana, "Segoe UI", sans-serif; --mono: "Lucida Console", Consolas, monospace;
+  font: 12px/1.4 var(--ui); color-scheme: light;
+}
+.ec, .ecm { color-scheme: light; }
+.ec ::selection, .ecm ::selection { background: #316ac5; color: #fff; }
+
+/* ---- window: blue frame, rounded top, #ECE9D8 body ---- */
+.ec { background: var(--panel); border: 0; border-radius: 8px 8px 0 0; padding: 0 3px 3px;
+  box-shadow: inset -1px -1px #00138c, inset 1px 1px #0831d9, inset -2px -2px #001ea0, inset 2px 2px #166aee, inset -3px -3px #003bda, inset 3px 3px #0855dd, 2px 3px 10px rgba(0,0,0,.35); }
+.ec.ec-full { border-radius: 0; }
+.ec[data-size="XS"] { padding: 0; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+
+/* ---- title bar: the top strip (.ec-grip) ---- */
+.ec .ec-grip { height: 30px; margin: 0 -3px; padding: 0 5px 0 3px; gap: 2px; align-items: center; background: var(--xp-title);
+  border: 0; border-top: 1px solid #0831d9; border-radius: 8px 8px 0 0; box-shadow: inset 1px 0 #0831d9, inset -1px 0 #001ea0; }
+.ec.ec-full .ec-grip { border-radius: 0; }
+.ec .ec-grip::before { content: "✳"; left: 7px; top: 6px; width: 17px; height: 17px; margin: 0; border-radius: 3px;
+  background: linear-gradient(180deg, #f2a07f, #d97757 55%, #b85a3c); box-shadow: inset 0 0 0 1px #ffffff55, 0 1px 0 #00138c;
+  color: #fff; font: 700 12px/17px var(--ui); text-align: center; text-shadow: 0 1px 0 #7a3018; }
+.ec .ec-grip::after { content: "Claude"; position: absolute; left: 30px; top: 0; bottom: 0; display: flex; align-items: center; pointer-events: none;
+  color: #fff; font: 700 13px/1 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px #0f1089; letter-spacing: .2px; }
+.ec .ec-grip-drag:hover { background: var(--xp-title); filter: brightness(1.06); }
+.ec .ec-grip-drag:hover::before { background: linear-gradient(180deg, #f2a07f, #d97757 55%, #b85a3c); }
+/* caption buttons: blue ⧉ ⛶, red ✕ (21px, white rim) */
+.ec .ec-grip button.ec-pop, .ec .ec-grip button.ec-fs, .ec .ec-grip button.ec-x {
+  position: static; align-self: center; width: 21px; height: 21px; margin: 0; padding: 0; opacity: 1; border: 1px solid #fff; border-radius: 3px;
+  color: #fff; font: 700 13px/1 var(--ui); text-shadow: none; transform: none;
+  background: radial-gradient(circle at 90% 90%, #0043cf 0%, #0054e3 45%, #3d8bf9 100%); box-shadow: inset 0 0 0 1px #2a6ff0, 0 0 0 1px #0839a8; }
+.ec .ec-grip button.ec-pop:hover:not(:disabled), .ec .ec-grip button.ec-fs:hover:not(:disabled) { color: #fff; border: 1px solid #fff;
+  background: radial-gradient(circle at 90% 90%, #0b52e8 0%, #2a74f8 45%, #74b0ff 100%); }
+.ec .ec-grip button.ec-pop:active:not(:disabled), .ec .ec-grip button.ec-fs:active:not(:disabled) { transform: none;
+  background: radial-gradient(circle at 10% 10%, #002f9e 0%, #0041c5 55%, #2c6be0 100%); }
+.ec .ec-grip button.ec-x { margin-left: 1px; background: radial-gradient(circle at 90% 90%, #c3381a 0%, #e04b2a 45%, #f29a7c 100%); box-shadow: inset 0 0 0 1px #e5684a, 0 0 0 1px #8f2510; }
+.ec .ec-grip button.ec-x:hover:not(:disabled) { color: #fff; border: 1px solid #fff; opacity: 1; background: radial-gradient(circle at 90% 90%, #d6431f 0%, #f05a36 45%, #ffb59b 100%); }
+.ec .ec-grip button.ec-x:active:not(:disabled) { transform: none; background: radial-gradient(circle at 10% 10%, #8f2510 0%, #b8361a 55%, #db5a3a 100%); }
+.ec .ec-grip svg { width: 12px; height: 12px; stroke-width: 2; }
+.ec .ec-grip button:focus-visible { outline: 1px dotted #fff; outline-offset: -4px; }
+
+/* ---- buttons: rounded, light gradient, orange hover glow, blue focus ---- */
+.ec button, .ecm button { font: 11px/1.2 var(--ui); color: #000; background: var(--xp-face); border: 1px solid #003c74; border-radius: 3px; padding: 4px 11px; box-shadow: none; }
+.ec button:hover:not(:disabled), .ecm button:hover:not(:disabled) { background: var(--xp-face); color: #000; border-color: #003c74; box-shadow: var(--xp-hover); }
+.ec button:active:not(:disabled), .ecm button:active:not(:disabled) { transform: none; background: var(--xp-face-down); border-color: #003c74; box-shadow: none; }
+.ec button:focus-visible, .ecm button:focus-visible { outline: 1px dotted #000; outline-offset: -4px; box-shadow: var(--xp-focus); }
+.ec button:disabled, .ecm button:disabled { opacity: 1; color: #aca899; border-color: #c9c7ba; background: #f4f3ee; box-shadow: none; }
+/* primary «Отправить»: the green Start button */
+.ec button.ec-primary, .ecm button.ecm-primary { background: var(--xp-start); border: 1px solid #1d5f19; border-radius: 4px 9px 9px 4px; color: #fff;
+  font: italic 700 12px/1.2 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px 1px #14460f; padding-right: 14px; box-shadow: inset 0 1px #a6e39a; }
+.ec button.ec-primary:hover:not(:disabled), .ecm button.ecm-primary:hover:not(:disabled) { color: #fff; border-color: #1d5f19; filter: brightness(1.1);
+  background: var(--xp-start); box-shadow: inset 0 1px #c4f0b9, 0 0 0 1px #fbc761; }
+.ec button.ec-primary:active:not(:disabled), .ecm button.ecm-primary:active:not(:disabled) { filter: brightness(.9); background: var(--xp-start); box-shadow: inset 1px 2px 3px #14460f88; }
+.ec button.ec-primary:disabled, .ecm button.ecm-primary:disabled { filter: grayscale(.7); opacity: .7; color: #fff; }
+.ec a, .ecm a { color: #0b5ad6; text-decoration: none; }
+.ec a:hover, .ecm a:hover { color: #e06c00; text-decoration: underline; }
+.ec a:active, .ecm a:active { color: #b04800; }
+.ec a:focus-visible, .ecm a:focus-visible { outline: 1px dotted #000; outline-offset: 1px; }
+/* «Фото», «Рисовать», «← Назад»: real XP buttons instead of text links */
+.ec .ec-link-btn { background: var(--xp-face); border: 1px solid #003c74; color: #000; text-decoration: none; font-size: 11px; padding: 4px 10px; }
+.ec .ec-link-btn:hover:not(:disabled) { background: var(--xp-face); border-color: #003c74; color: #000; box-shadow: var(--xp-hover); }
+
+/* ---- scrollbars: light blue XP bars (webkit pseudo-elements work only with scrollbar-width / -color left at auto) ---- */
+.ec-body, .ec-body:hover, .ec-input, .ecm-input, .ec .ec-dotsmenu, .ec .ec-agent-task { scrollbar-width: auto; scrollbar-color: auto; }
+.ec-stabs, .ec-stabs:hover { scrollbar-width: none; }
+@supports not selector(::-webkit-scrollbar) {
+  .ec-body, .ec-input, .ecm-input, .ec .ec-dotsmenu { scrollbar-color: #c1d3fb #f4f4f0; }
+}
+.ec ::-webkit-scrollbar, .ecm ::-webkit-scrollbar { width: 17px; height: 17px; }
+.ec ::-webkit-scrollbar-track, .ecm ::-webkit-scrollbar-track { background: linear-gradient(90deg, #f3f1ec, #fefefb); }
+.ec ::-webkit-scrollbar-track:horizontal, .ecm ::-webkit-scrollbar-track:horizontal { background: linear-gradient(180deg, #f3f1ec, #fefefb); }
+.ec ::-webkit-scrollbar-thumb, .ecm ::-webkit-scrollbar-thumb { border: 1px solid #fff; border-radius: 3px; box-shadow: inset -2px 0 #bad1fc, inset 1px 1px #b7caf5;
+  background: repeating-linear-gradient(180deg, transparent 0 2px, #eef3ff 2px 3px, #8cb0f8 3px 4px) center / 7px 8px no-repeat, linear-gradient(90deg, #c5d5ff, #b5d3ff 86%, #b6caf7); }
+.ec ::-webkit-scrollbar-thumb:horizontal, .ecm ::-webkit-scrollbar-thumb:horizontal {
+  background: repeating-linear-gradient(90deg, transparent 0 2px, #eef3ff 2px 3px, #8cb0f8 3px 4px) center / 8px 7px no-repeat, linear-gradient(180deg, #c5d5ff, #b5d3ff 86%, #b6caf7); }
+.ec ::-webkit-scrollbar-thumb:hover, .ecm ::-webkit-scrollbar-thumb:hover { box-shadow: inset -2px 0 #c9dcff, inset 1px 1px #cfdcfb; filter: brightness(1.04); }
+.ec ::-webkit-scrollbar-button, .ecm ::-webkit-scrollbar-button { display: block; width: 17px; height: 17px; border: 1px solid #fff; border-radius: 3px;
+  background-color: #c1d3fb; background-repeat: no-repeat; background-position: center; box-shadow: inset -2px 0 #b0c8f7, inset 1px 1px #d6e2fc; }
+.ec ::-webkit-scrollbar-button:hover, .ecm ::-webkit-scrollbar-button:hover { background-color: #d2e0fd; }
+.ec ::-webkit-scrollbar-button:active, .ecm ::-webkit-scrollbar-button:active { background-color: #a9c0f2; }
+.ec ::-webkit-scrollbar-button:vertical:decrement, .ecm ::-webkit-scrollbar-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M1 5l3.5-3.5L8 5' fill='none' stroke='%234d6185' stroke-width='2'/%3E%3C/svg%3E"); }
+.ec ::-webkit-scrollbar-button:vertical:increment, .ecm ::-webkit-scrollbar-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%234d6185' stroke-width='2'/%3E%3C/svg%3E"); }
+.ec ::-webkit-scrollbar-button:horizontal:decrement, .ecm ::-webkit-scrollbar-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='9'%3E%3Cpath d='M5 1L1.5 4.5 5 8' fill='none' stroke='%234d6185' stroke-width='2'/%3E%3C/svg%3E"); }
+.ec ::-webkit-scrollbar-button:horizontal:increment, .ecm ::-webkit-scrollbar-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='9'%3E%3Cpath d='M1 1l3.5 3.5L1 8' fill='none' stroke='%234d6185' stroke-width='2'/%3E%3C/svg%3E"); }
+.ec ::-webkit-scrollbar-button:vertical:start:increment, .ec ::-webkit-scrollbar-button:vertical:end:decrement,
+.ec ::-webkit-scrollbar-button:horizontal:start:increment, .ec ::-webkit-scrollbar-button:horizontal:end:decrement,
+.ecm ::-webkit-scrollbar-button:vertical:start:increment, .ecm ::-webkit-scrollbar-button:vertical:end:decrement { display: none; }
+.ec ::-webkit-scrollbar-corner, .ecm ::-webkit-scrollbar-corner { background: var(--panel); }
+.ec-hs-in::-webkit-scrollbar { display: none; }
+
+/* ---- session tabs row: XP property-sheet tabs ---- */
+.ec-stabs-wrap { background: var(--panel); border-bottom: 1px solid #919b9c; }
+.ec-stabs { gap: 0; padding: 4px 6px 0; }
+.ec .ec-stab { position: relative; margin: 0 1px -1px 0; padding: 3px 10px 3px; color: #000; font: 11px/16px var(--ui);
+  background: linear-gradient(180deg, #ffffff 0%, #fafaf9 26%, #f0f0ea 95%, #ecebe5 100%); border: 1px solid #91a7b4; border-bottom: 0; border-radius: 3px 3px 0 0; box-shadow: none; }
+.ec .ec-stab:hover:not(:disabled) { color: #000; background: linear-gradient(180deg, #ffffff 0%, #fafaf9 26%, #f0f0ea 95%, #ecebe5 100%); border-color: #91a7b4; border-top: 1px solid #e68b2c; box-shadow: inset 0 2px #ffc73c; }
+.ec .ec-stab.on, .ec .ec-stab.on:hover:not(:disabled) { z-index: 1; margin-top: -2px; padding: 4px 11px 5px; background: #fcfcfe; border-color: #919b9c; border-top: 1px solid #e68b2c;
+  box-shadow: inset 0 2px #ffc73c; color: #000; font-weight: 700; }
+.ec .ec-stab:active:not(:disabled) { background: #fcfcfe; box-shadow: inset 0 2px #ffc73c; }
+.ec .ec-stab.off { opacity: 1; color: #6f6d63; }
+.ec .ec-stab i { width: 7px; height: 7px; background: #aca899; box-shadow: inset 0 0 0 1px #00000022; }
+.ec .ec-stab.live i { background: radial-gradient(circle at 35% 35%, #b6f5a8, #2c9c2c 70%); }
+.ec .ec-stab.on i { box-shadow: inset 0 0 0 1px #00000022; }
+.ec .ec-stab .ec-stab-u { background: #ff8a00; box-shadow: 0 0 0 1px #c25e00; }
+.ec .ec-stab-add, .ec .ec-stab-add:hover:not(:disabled) { margin: 0 0 3px 4px; padding: 1px 8px; font: 700 13px/16px var(--ui); color: #0b5ad6; }
+.ec .ec-stab-add[aria-expanded="true"] { background: var(--xp-face-down); }
+
+/* ---- feed: white sunken pane, posts as light cards ---- */
+.ec-body { background: #fff; border: 1px solid #7f9db9; margin: 0; padding: 10px; }
+.ec[data-size="S"] .ec-body { padding: 6px; }
+.ec-post { background: #fbfbf8; border: 1px solid #d6d3c4; border-radius: 4px; box-shadow: 0 1px 0 #ece9d8; }
+.ec-post:hover { border-color: #aca899; }
+.ec-post.ec-mine { background: #eef4fe; border-color: #a9c3ec; }
+.ec-post.ec-mine:hover { border-color: #7f9db9; }
+.ec[data-size="S"] .ec-post { border-radius: 3px; }
+.ec-ph { font-size: 11px; }
+.ec-name { color: var(--name); font-weight: 700; font-size: 12px; }
+.ec-you, .ec-time { color: #6f6d63; }
+.ec .ec-no { color: #0b5ad6; }
+.ec .ec-no:hover { color: #e06c00; text-decoration: underline; }
+.ec .ec-no:active { color: #b04800; }
+.ec-arrows { color: #aca899; }
+.ec-id { border-radius: 2px; color: #fff; font: 700 10px/14px var(--mono); padding: 0 4px; }
+.ec-pb { font: 12px/1.5 var(--ui); color: #000; }
+.ec-gt { color: var(--gt); }
+.ec-quote { color: #0b5ad6; background: #dbe8fb; border-radius: 2px; }
+.ec-quote:hover { background: #c3d6f7; }
+.ec-quote:active { background: #a9c3ec; }
+.ec-pic { border: 1px solid #aca899; border-radius: 0; }
+.ec-pstatus, .ec-sys { color: #6f6d63; }
+.ec .ec-ctxq { border-left: 2px solid #7f9db9; color: #5a5a5a; }
+.ec-down { border-radius: 3px; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+.ec .ec-down { background: var(--xp-face); border: 1px solid #003c74; color: #000; padding: 4px 12px; font-weight: 700; }
+.ec .ec-down:hover:not(:disabled) { background: var(--xp-face); color: #000; box-shadow: var(--xp-hover), 0 2px 4px rgba(0,0,0,.3); }
+.ec button.ec-down:active:not(:disabled) { background: var(--xp-face-down); }
+.ec-note, .ec-pop-msg { color: #5a5a5a; }
+.ec-err { color: var(--err); }
+
+/* ---- composer ---- */
+.ec-form { background: var(--panel); border-top: 0; padding: 6px 4px 3px; gap: 6px; align-items: flex-end; }
+.ec-input, .ecm-input, .ec-field { background: #fff; color: #000; border: 1px solid #7f9db9; border-radius: 0; font: 12px/1.45 var(--ui); padding: 5px 7px; box-shadow: none; }
+.ec-input:hover:not(:focus), .ecm-input:hover:not(:focus), .ec-field:hover:not(:focus) { border-color: #7f9db9; }
+.ec-input:focus, .ecm-input:focus, .ec-field:focus { border-color: #316ac5; box-shadow: 0 0 0 1px #c3d6f7; }
+.ec-input::placeholder, .ecm-input::placeholder, .ec-field::placeholder { color: #8c8a80; }
+.ec .ec-btns-col { gap: 5px; }
+.ec .ec-btns-col button { padding: 5px 12px; border-radius: 3px; }
+.ec .ec-btns-col button.ec-primary { padding: 5px 16px 5px 12px; border-radius: 4px 10px 10px 4px; }
+.ec .ec-thumb, .ecm .ec-thumb { background: #fff; border: 1px solid #7f9db9; border-radius: 0; color: #5a5a5a; }
+.ec .ec-thumb img, .ecm .ec-thumb img { border-radius: 0; }
+.ec .ec-thumb.err, .ecm .ec-thumb.err { color: var(--err); }
+.ec-thumb button:hover:not(:disabled) { color: #b0200f; }
+.ec-vgrip::after { background: #aca899; }
+.ec-vgrip:hover::after, .ec-vgrip:active::after { background: #316ac5; }
+
+/* ---- shelf chips, questions (an XP info balloon), tasks ---- */
+.ec-chip { background: var(--xp-face); border: 1px solid #aca899; border-radius: 3px; }
+.ec-chip:hover { background: var(--xp-face); border-color: #e5a01a; box-shadow: inset 0 0 0 1px #fdd889; }
+.ec .ec-chip button { background: transparent; border: 0; color: #0b5ad6; border-radius: 2px; font-size: 11px; padding: 2px 7px; box-shadow: none; }
+.ec .ec-chip button:hover:not(:disabled) { background: #316ac5; color: #fff; box-shadow: none; }
+.ec .ec-chip button:active:not(:disabled) { background: #1f4f9c; color: #fff; }
+.ec-q { background: #ffffe1; border: 1px solid #000; border-radius: 6px; box-shadow: 2px 2px 3px rgba(0,0,0,.25); }
+.ec-q-text { color: #000; }
+.ec .ec-q-opts button { color: #000; border-color: #003c74; }
+.ec .ec-q-opts button:hover:not(:disabled) { color: #000; }
+.ec-task-name { color: #000; } .ec-task-meta, .ec-task-note { color: #5a5a5a; }
+.ec-task-wait { color: #b85a00; }
+/* progress: green XP blocks */
+.ec .ec-pct { color: #0b3f9e; font: 700 18px/1 var(--ui); }
+.ec-bar { height: 13px; padding: 1px; border: 1px solid #686868; border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1px #e8e8e8; }
+.ec-bar > i { border-radius: 1px;
+  background: repeating-linear-gradient(90deg, transparent 0 8px, #fff 8px 10px), linear-gradient(180deg, #acedad 0%, #7be47d 14%, #4cda50 28%, #2ed330 42%, #42d845 57%, #76e275 71%, #8fe791 85%, #ffffff 100%); }
+.ec .ec-bar-wide { height: 15px; border-radius: 3px; }
+.ec[data-size="XS"] .ec-mini-bar { height: 7px; padding: 0; border-radius: 2px; }
+
+/* ---- agent chat pane ---- */
+.ec .ec-agent-bar, .ec .ec-agent-top { background: var(--panel); border-bottom: 1px solid #aca899; }
+.ec .ec-agent-task { color: #000; }
+.ec .ec-pct-big { font-size: 28px; }
+
+/* ---- XS: one taskbar button ---- */
+.ec[data-size="XS"] .ec-mini { background: linear-gradient(180deg, #3c81f3 0%, #2a6de8 15%, #1c5fd6 85%, #1650c0 100%); color: #fff; border-radius: 4px;
+  box-shadow: inset 0 1px #7eb1ff, inset 0 -1px #0f3fa0; text-shadow: 1px 1px #0f1089; }
+.ec[data-size="XS"] .ec-mini:hover:not(:disabled) { background: linear-gradient(180deg, #5394ff 0%, #3a7cf2 15%, #2a6de8 85%, #1c5fd6 100%); color: #fff; box-shadow: inset 0 1px #9cc4ff; }
+.ec[data-size="XS"] .ec-mini:active:not(:disabled) { background: linear-gradient(180deg, #1a4fb8, #1e5bd0); box-shadow: inset 1px 1px 3px #0a2a73; }
+.ec .ec-mini-label { font: 700 11px/1 "Trebuchet MS", Tahoma, sans-serif; }
+.ec .ec-unread { background: #ff8a00; box-shadow: 0 0 0 1px #fff; }
+.ec-dot { box-shadow: 0 0 0 1px #00000033; }
+.ec-dot[data-state="ok"] { background: #2c9c2c; box-shadow: 0 0 0 1px #00000033; }
+.ec-dot[data-state="warn"] { background: #ffc73c; }
+.ec-dot[data-state="err"] { background: #e04b2a; box-shadow: 0 0 0 1px #00000033; }
+
+/* ---- projects row / add-project popup (+) ---- */
+.ec-projbar { background: var(--panel); border-bottom: 1px solid #aca899; }
+.ec-projbar .ec-pill { border-radius: 3px; background: var(--xp-face); color: #000; border: 1px solid #aca899; }
+.ec-projbar .ec-pill.on { background: #fcfcfe; border-color: #e68b2c; box-shadow: inset 0 2px #ffc73c; font-weight: 700; }
+.ec-pdot { background: #aca899; } .ec-pdot.ok { background: #2c9c2c; box-shadow: none; } .ec-pdot.start { border-color: #e5a01a; }
+.ec-addpop { background: var(--panel); border: 1px solid #919b9c; border-radius: 0; box-shadow: 1px 2px 2px rgba(208,206,191,.75); padding: 8px; }
+.ec .ec-hs-btn { border-radius: 3px; width: 18px; height: 18px; font-size: 12px; line-height: 14px; padding: 0; }
+
+/* ---- the ⋮ menu: an XP Start-menu panel (blue header, orange rule, white body) ---- */
+.ec .ec-dotsmenu { background: #fff; color: #000; border: 1px solid #0831d9; border-radius: 7px 7px 0 0; padding: 0 8px 8px; gap: 6px; font: 11px/1.35 var(--ui);
+  box-shadow: inset 0 0 0 1px #5a8ef0, 3px 4px 10px rgba(0,0,0,.4); }
+.ec .ec-dotsmenu::before { content: "Claude"; position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; height: 30px; margin: 0 -8px; padding: 0 10px;
+  border-radius: 6px 6px 0 0; color: #fff; font: 700 13px/1 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px #0f1089;
+  background: linear-gradient(180deg, transparent 0 27px, #e68b2c 27px, #ffc673 28px, #e68b2c 30px), linear-gradient(180deg, #1868ce 0%, #0e60cb 12%, #0e60cb 20%, #1164cf 32%, #1667cf 34%, #1b6cd3 56%, #0d61cb 82%, #0a5cc6 100%); }
+.ec-dstatus { color: var(--err); font-size: 11px; }
+.ec-dsec + .ec-dsec { border-top: 1px solid #d6dff7; padding-top: 6px; }
+.ec-dsec-title { color: #0b3f9e; font: 700 11px/1.3 var(--ui); }
+.ec-dock { color: #000; }
+.ec .ec-sess { color: #000; border: 1px solid transparent; border-radius: 3px; }
+.ec .ec-sess:hover:not(:disabled) { background: #316ac5; color: #fff; border-color: #316ac5; box-shadow: none; }
+.ec .ec-sess:active:not(:disabled) { background: #1f4f9c; color: #fff; }
+.ec .ec-sess.on { background: #dbe8fb; border-color: #7f9db9; color: #000; font-weight: 700; }
+.ec .ec-sess i { background: #aca899; }
+.ec .ec-sess.live i { background: #2c9c2c; }
+.ec .ec-sess-chat { color: #2c7a1d; font-weight: 700; }
+.ec .ec-sess:hover .ec-sess-chat { color: #d6ffcc; }
+.ec .ec-trow { border-bottom: 1px solid #ece9d8; }
+.ec .ec-trow:hover { background: #eef4fe; }
+.ec .ec-trow .ec-task-name { font-size: 11px; color: #000; }
+.ec .ec-trow .ec-pct { font: 700 11px/1 var(--ui); color: #0b3f9e; }
+.ec .ec-tbtns button { padding: 1px 8px; font-size: 11px; }
+.ec .ec-done-btn { background: transparent; border-color: transparent; color: #0b5ad6; text-decoration: underline; }
+.ec .ec-done-btn:hover:not(:disabled) { background: transparent; box-shadow: none; color: #e06c00; }
+.ec .ec-odot { background: #aca899; } .ec .ec-odot.live { background: #2c9c2c; }
+.ec .ec-epic-sel { background: #fff; color: #000; border: 1px solid #7f9db9; border-radius: 0; font: 11px/1.3 var(--ui); }
+.ec .ec-dotsmenu .ec-addpop { background: #f4f3ee; border: 1px solid #d6d3c4; }
+
+/* ---- ✳ ⋮ corner buttons (34px): ✳ = the green Start button, ⋮ = a blue XP button ---- */
+.ec .ec-cluster .ec-cbtn > button { border-radius: 6px; border: 1px solid #fff; color: #fff; font: 700 19px/1 var(--ui); text-shadow: 1px 1px #0f1089;
+  background: radial-gradient(circle at 80% 85%, #0043cf 0%, #0054e3 45%, #4a93ff 100%); box-shadow: 0 0 0 1px #0839a8, 0 2px 5px rgba(0,0,0,.35); transform: none; }
+.ec .ec-cluster .ec-cbtn > button.ec-open, .ec .ec-cluster .ec-cbtn > button.ec-open.on { color: #fff; border-color: #fff; background: var(--xp-start); border-radius: 6px 12px 12px 6px; text-shadow: 1px 1px #14460f; box-shadow: 0 0 0 1px #1d5f19, 0 2px 5px rgba(0,0,0,.35); }
+.ec .ec-cluster .ec-cbtn > button:hover:not(:disabled) { color: #fff; border-color: #fff; transform: none; filter: brightness(1.12); box-shadow: 0 0 0 1px #0839a8, 0 0 0 3px #fbc761, 0 2px 6px rgba(0,0,0,.4); }
+.ec .ec-cluster .ec-cbtn > button.ec-open:hover:not(:disabled) { background: var(--xp-start); box-shadow: 0 0 0 1px #1d5f19, 0 0 0 3px #fbc761, 0 2px 6px rgba(0,0,0,.4); }
+.ec .ec-cluster .ec-cbtn > button.ec-dots:hover:not(:disabled) { background: radial-gradient(circle at 80% 85%, #0043cf 0%, #0054e3 45%, #4a93ff 100%); }
+.ec .ec-cluster .ec-dots[aria-expanded="true"], .ec .ec-cluster .ec-cbtn > button.ec-dots:active:not(:disabled) { transform: none; color: #fff;
+  background: radial-gradient(circle at 20% 15%, #002f9e 0%, #0041c5 55%, #2c6be0 100%); box-shadow: 0 0 0 1px #0839a8, inset 1px 2px 4px #001a66; }
+.ec .ec-cluster .ec-cbtn > button.ec-open:active:not(:disabled) { transform: none; background: var(--xp-start); filter: brightness(.88); box-shadow: 0 0 0 1px #1d5f19, inset 1px 2px 4px #14460f; }
+.ec .ec-cluster .ec-cbtn > button:focus-visible { outline: 1px dotted #000; outline-offset: 2px; }
+.ec .ec-cbtn .ec-outline rect { rx: 6px; ry: 6px; stroke: #ffc73c; stroke-width: 2; }
+.ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { background: #ffc73c; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #8a6100; }
+.ec .ec-dots[data-state="err"]::after { background: #e04b2a; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #8f2510; }
+.ec .ec-cluster .ec-rec { background: #ffffe1; border: 1px solid #000; border-radius: 6px; color: #b0200f; font: 700 11px/1 var(--ui); box-shadow: 2px 2px 3px rgba(0,0,0,.25); }
+.ec .ec-cluster button.ec-rec:hover:not(:disabled) { background: #fff3b0; color: #8f1a0c; border-color: #000; }
+
+/* ---- new-message cards: XP tray balloons ---- */
+.ec .ec-toast { background: #ffffe1; border: 1px solid #000; border-radius: 7px; color: #000; font: 11px/1.4 var(--ui); box-shadow: 2px 3px 4px rgba(0,0,0,.3); }
+.ec .ec-toast:hover { border-color: #000; background: #fffbd0; }
+.ec .ec-toast:focus-visible { outline: 1px dotted #000; outline-offset: 2px; }
+.ec .ec-toast.old { opacity: .9; }
+.ec .ec-toast-ava { background: radial-gradient(circle at 35% 30%, #74b0ff, #0054e3 70%); color: #fff; font: 700 13px/1 var(--ui); box-shadow: 0 0 0 1px #0839a8; }
+.ec .ec-toast-head b { color: #000; font: 700 11px/1.3 var(--ui); }
+.ec .ec-toast-head time { color: #5a5a5a; }
+.ec .ec-toast-text { color: #000; }
+.ec .ec-toast .ec-toast-x { width: 16px; height: 16px; border-radius: 3px; border: 1px solid #aca899; background: #fff; color: #000; font-size: 9px; padding: 0; }
+.ec .ec-toast .ec-toast-x:hover:not(:disabled) { background: #e04b2a; border-color: #8f2510; color: #fff; box-shadow: none; }
+
+/* ---- progress pills: little XP windows ---- */
+.ec .ec-pills .ec-pill { align-items: stretch; gap: 3px; padding: 0 3px 7px; background: var(--panel); color: #000; border: 0; border-radius: 6px 6px 0 0; font: 11px/1.35 var(--ui);
+  box-shadow: inset -1px -1px #00138c, inset 1px 1px #0831d9, inset -2px -2px #001ea0, inset 2px 2px #166aee, 2px 3px 6px rgba(0,0,0,.35); }
+.ec .ec-pills .ec-pill:hover { border: 0; filter: brightness(1.03); }
+.ec .ec-pills .ec-pill:focus-visible { outline: 1px dotted #000; outline-offset: 2px; }
+.ec .ec-pill-top { margin: 0 -3px; padding: 4px 8px; background: var(--xp-title); border-radius: 6px 6px 0 0; align-items: center; }
+.ec .ec-pill-top b, .ec .ec-pill-top time { color: #fff; font: 700 11px/1.3 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px #0f1089; }
+.ec .ec-pill-top time { font-weight: 400; }
+.ec .ec-pill-task, .ec .ec-pill-note { padding: 0 5px; }
+.ec .ec-pill-task { color: #5a5a5a; }
+.ec .ec-pill-bar { height: 13px; margin: 3px 5px 0; padding: 1px; border: 1px solid #686868; border-radius: 3px; background: #fff; box-sizing: border-box; }
+.ec .ec-pill-bar i { border-radius: 1px;
+  background: repeating-linear-gradient(90deg, transparent 0 8px, #fff 8px 10px), linear-gradient(180deg, #acedad 0%, #7be47d 14%, #4cda50 28%, #2ed330 42%, #42d845 57%, #76e275 71%, #8fe791 85%, #fff 100%); }
+.ec .ec-pill.done .ec-pill-bar i { filter: hue-rotate(-20deg) saturate(1.2); }
+.ec .ec-pill.pulse { animation: ec-pill-pulse-xp .9s ease-out; }
+@keyframes ec-pill-pulse-xp { 0% { outline: 3px solid #ffc73c; outline-offset: 0; } 100% { outline: 3px solid transparent; outline-offset: 4px; } }
+
+/* ---- right-click window: a small XP window with a title strip; items like XP menu items ---- */
+.ecm { background: var(--panel); color: #000; border: 0; border-radius: 7px 7px 0 0; padding: 0 6px 6px; gap: 6px;
+  box-shadow: inset -1px -1px #00138c, inset 1px 1px #0831d9, inset -2px -2px #001ea0, inset 2px 2px #166aee, inset -3px -3px #003bda, inset 3px 3px #0855dd, 3px 4px 10px rgba(0,0,0,.4); }
+.ecm::before { content: "Claude"; display: flex; align-items: center; height: 26px; margin: 0 -6px; padding: 0 10px; border-radius: 7px 7px 0 0;
+  background: var(--xp-title); color: #fff; font: 700 12px/1 "Trebuchet MS", Tahoma, sans-serif; text-shadow: 1px 1px #0f1089; box-shadow: inset 1px 1px #0831d9, inset -1px 0 #001ea0; }
+.ecm button.ecm-item { background: transparent; border: 1px solid transparent; border-radius: 0; color: #000; padding: 5px 10px; }
+.ecm button.ecm-item:hover:not(:disabled) { background: #316ac5; border-color: #316ac5; color: #fff; box-shadow: none; }
+.ecm button.ecm-item:hover .ecm-hint { color: #dbe8fb; }
+.ecm button.ecm-item:active:not(:disabled) { background: #1f4f9c; color: #fff; }
+.ecm-hint { color: #6f6d63; }
+.ecm-sep { height: 0; border-top: 1px solid #aca899; border-bottom: 1px solid #fff; background: none; margin: 0 2px; }
+.ecm-ctx { color: var(--name); }
+.ecm-status { color: #5a5a5a; }
+.ecm-auto { color: #000; } .ecm-auto:hover { color: #0b3f9e; }
+.ecm-auto input { accent-color: #316ac5; }
+.ecm button.ecm-mic.on { background: linear-gradient(180deg, #ffe7e0, #f7c0b0); border-color: #8f2510; color: #8f1a0c; }
+.ecm button.ecm-mic.on:hover:not(:disabled) { background: linear-gradient(180deg, #fff0eb, #f9cfc2); }
+.ecm-toast { background: #ffffe1; color: #000; border: 1px solid #000; border-radius: 7px; padding: 7px 14px; font: 11px/1.4 var(--ui); box-shadow: 2px 3px 4px rgba(0,0,0,.3); }
+.ecm-light { background: rgba(0,24,80,.78); }
+.ecm-light img { border-radius: 0; box-shadow: 0 0 0 3px #0054e3, 0 0 0 4px #001ea0; }
+
+/* ---- pen drawing toolbar (ui/Draw.jsx: inline styles, hence !important) ---- */
+[data-ec-draw] .ecd-bar { background: #ece9d8 !important; color: #000 !important; border: 1px solid #0831d9 !important; border-radius: 7px 7px 3px 3px !important;
+  font: 11px/1.2 Tahoma, Verdana, sans-serif !important; padding: 6px 8px !important; box-shadow: inset 0 3px #0855dd, 3px 4px 10px rgba(0,0,0,.4) !important; }
+[data-ec-draw] .ecd-btn { background: linear-gradient(180deg, #ffffff 0%, #ecebe5 86%, #d8d0c4 100%) !important; color: #000 !important; border: 1px solid #003c74 !important;
+  border-radius: 3px !important; font: 11px/1.2 Tahoma, Verdana, sans-serif !important; padding: 4px 10px !important; }
+[data-ec-draw] .ecd-btn:hover:not(:disabled) { box-shadow: inset -1px 1px #fff0cf, inset 1px 2px #fdd889, inset -2px 2px #fbc761, inset 2px -2px #e5a01a !important; }
+[data-ec-draw] .ecd-btn:active:not(:disabled), [data-ec-draw] .ecd-btn.ecd-on { background: linear-gradient(180deg, #cdcac3 0%, #e3e3db 8%, #e5e5de 94%, #f2f2f1 100%) !important; box-shadow: inset 0 0 0 1px #316ac5 !important; }
+[data-ec-draw] .ecd-btn.ecd-primary { background: linear-gradient(180deg, #6fc764 0%, #3a9e2f 10%, #389830 50%, #2f8a2a 86%, #237322 100%) !important; border-color: #1d5f19 !important;
+  color: #fff !important; font: italic 700 12px/1.2 "Trebuchet MS", Tahoma, sans-serif !important; text-shadow: 1px 1px 1px #14460f; border-radius: 4px 9px 9px 4px !important; }
+[data-ec-draw] .ecd-text { background: #fff !important; color: #000 !important; border: 1px solid #7f9db9 !important; border-radius: 0 !important; font: 12px Tahoma, Verdana, sans-serif !important; }
+[data-ec-draw] .ecd-status { background: #ffffe1 !important; color: #000 !important; border: 1px solid #000 !important; border-radius: 7px !important; font: 11px Tahoma, Verdana, sans-serif !important; }
+
+/* ---- motion ---- */
+.ec button, .ecm button, .ec .ec-stab { transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s, filter .12s; }
+@media (prefers-reduced-motion: reduce) {
+  .ec button, .ecm button, .ec .ec-stab, [data-ec-draw] .ecd-btn { transition: none !important; }
+  .ec .ec-pill.pulse { animation: none; outline: 2px solid #ffc73c; }
+}

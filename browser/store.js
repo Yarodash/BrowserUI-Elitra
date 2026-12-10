@@ -332,6 +332,15 @@ export function createStore(ctx) {
       flash('не вышло: ' + errText(e));
     }
   }
+  async function themes() {  // -> {theme, themes}: the looks of ui/themes (the ⋮ menu «Тема»)
+    return api.get('/api/theme');
+  }
+  async function setTheme(name) {  // '' = the base Claude look; the CSS is swapped right away (other tabs follow by the style hash)
+    const r = await api.post('/api/theme', { theme: name });
+    if (!r || r.ok === false) throw new Error((r && r.error) || 'тема не сменилась');
+    await loadStyle();
+    return r;
+  }
   async function siteDraft(keep) {
     try {
       await api.post(keep ? '/api/site/save' : '/api/site/discard', { host });
@@ -623,7 +632,7 @@ export function createStore(ctx) {
   }
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
-    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, sendContext, startMic,
+    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, sendContext, startMic,
     setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, refreshOrigins, pickFolder, addProject, removeProject,
     draftKey: DRAFT_KEY,
   };

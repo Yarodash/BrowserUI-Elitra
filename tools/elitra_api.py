@@ -4,6 +4,7 @@ and the MCP tools (docs/PARITY.md). stdlib only.
   project list | project add "<path>" [--name N] [--dry-run] | project remove <id>
   task list [--project id] | task stop|restart <id> [--project id]                   (background tasks of a session)
   pin list | pin add "<url>" [label...] | pin remove "<url>"   (links in the ⋮ menu)
+  theme [list] | theme set <name>            (console look: claude = the base one, winxp, autumn98, ... = ui/themes/<name>.css)
 Any text argument may be replaced by --clipboard (text taken from the Windows clipboard; for `project remove` and
 `task stop|restart` the clipboard holds «<id>»). Env: ELITRA_PORT."""
 import json
@@ -101,6 +102,14 @@ def main(argv):
             if sub == "add":
                 return out(api("POST", "/api/pin", {"href": words[0], "label": " ".join(words[1:]), "project": "elitra"}))
             return out(api("POST", "/api/unpin", {"href": words[0], "project": "elitra"}))
+    if cmd == "theme":
+        sub = a.pop(0) if a else "list"
+        if sub == "list":
+            return out(api("GET", "/api/theme", timeout=30))
+        if sub == "set":
+            name = text_arg(a).split()[:1]
+            name = "" if not name or name[0].lower() in ("claude", "none") else name[0]
+            return out(api("POST", "/api/theme", {"theme": name}, timeout=30))
     print(__doc__)
     return 2
 

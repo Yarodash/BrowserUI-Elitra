@@ -409,6 +409,21 @@ async def pin_remove(href: str, project: str = "elitra") -> str:
     return await api("POST", "/api/unpin", {"href": href, "project": project})
 
 
+# ---- looks: same as the ⋮ menu «Тема» and the panel menu «Консоль» → «Тема: …» (docs/PARITY.md)
+
+@mcp.tool()
+async def theme_list() -> str:
+    """Console themes: the active one ("" = the base Claude look) and the names of ui/themes/*.css (winxp = Windows XP, autumn98 = Осень 98)."""
+    return await api("GET", "/api/theme")
+
+
+@mcp.tool()
+async def theme_set(theme: str) -> str:
+    """Switch the console's look: a name from theme_list, or "" / "claude" for the base Claude look. Open pages restyle live."""
+    name = "" if theme.strip().lower() in ("", "claude", "none") else theme.strip()
+    return await api("POST", "/api/theme", {"theme": name})
+
+
 async def serve():
     """FastMCP's stdio loop, plus the experimental `claude/channel` capability and channel notifications."""
     server = mcp._mcp_server

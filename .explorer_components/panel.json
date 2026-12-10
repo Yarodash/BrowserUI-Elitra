@@ -116,6 +116,24 @@
     },
     "tests-channel": {
       "run": "wt -d . cmd /k \".venv\\Scripts\\python.exe -I tests\\test_one_channel.py\""
+    },
+    "theme-claude": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set claude",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-winxp": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set winxp",
+      "needs": [
+        "console"
+      ]
+    },
+    "theme-autumn98": {
+      "run": ".venv\\Scripts\\python.exe -I tools\\elitra_api.py theme set autumn98",
+      "needs": [
+        "console"
+      ]
     }
   },
   "values": {
@@ -229,7 +247,7 @@
     {
       "type": "menu",
       "icon": "workflow",
-      "tooltip": "Консоль: проекты, фоновые задачи, закреплённые ссылки",
+      "tooltip": "Консоль: проекты, фоновые задачи, закреплённые ссылки, тема",
       "items": [
         {
           "label": "Здоровье сервера (/health)",
@@ -270,6 +288,18 @@
         {
           "label": "Ссылки: открепить (URL из буфера)",
           "do": "pin-remove-clip"
+        },
+        {
+          "label": "Тема: Claude",
+          "do": "theme-claude"
+        },
+        {
+          "label": "Тема: Windows XP",
+          "do": "theme-winxp"
+        },
+        {
+          "label": "Тема: Осень 98",
+          "do": "theme-autumn98"
         }
       ]
     },

@@ -1,5 +1,6 @@
 // Pen drawing over the current page, sent to Claude as a picture (user-only, page-bound function: docs/PARITY.md).
 // <DrawOverlay store host onClose/>: a full-viewport canvas (portal into `host`), a toolbar with text labels.
+// Class names (ecd-bar, ecd-btn, ecd-on, ecd-primary, ecd-text, ecd-status) are hooks for themes (ui/themes/*.css); the look itself is inline.
 // Strokes are kept in CSS px (redrawn on resize / undo); the canvas itself is transparent, the white sheet is CSS.
 // Voice: the microphone is on while the sheet is open (store.startMic with partials = word times); words are bound to the objects
 // being drawn (ui/drawSpeech.js), numbered markers + the spoken text are painted on the canvas, so they are in the PNG, and «1: …, 2: …» goes in the message.
@@ -236,7 +237,7 @@ export function DrawOverlay({ store, host, onClose, onDone }) {  // onDone({file
   };
 
   const B = (label, onClick, extra, title) => (
-    <button type="button" style={{ ...S.btn, ...extra }} title={title} onClick={onClick} disabled={!!busy}>{label}</button>
+    <button type="button" className={'ecd-btn' + (extra === S.on ? ' ecd-on' : extra === S.primary ? ' ecd-primary' : '')} style={{ ...S.btn, ...extra }} title={title} onClick={onClick} disabled={!!busy}>{label}</button>
   );
   const dot = Math.max(2, Math.min(size, 60));
   return createPortal(
@@ -244,7 +245,7 @@ export function DrawOverlay({ store, host, onClose, onDone }) {  // onDone({file
       onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()} onKeyPress={(e) => e.stopPropagation()}>
       <div style={{ position: 'absolute', inset: 0, background: paper ? '#fff' : 'rgba(0,0,0,0.04)' }} />
       <canvas ref={cv} style={S.canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
-      <div style={S.bar} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="ecd-bar" style={S.bar} onPointerDown={(e) => e.stopPropagation()}>
         <label style={S.grp}>Цвет
           <input type="color" value={color} disabled={!!busy} onChange={(e) => { setColor(e.target.value); setErase(false); }} style={{ width: 34, height: 26, padding: 0, border: 0, background: 'none' }} />
         </label>
@@ -263,13 +264,13 @@ export function DrawOverlay({ store, host, onClose, onDone }) {  // onDone({file
         {B('Очистить', clear, null)}
         {B('По странице', () => setPaper(false), !paper ? S.on : null, 'прозрачный слой: рисуешь поверх страницы')}
         {B('Чистый лист', () => setPaper(true), paper ? S.on : null, 'белый фон')}
-        <input type="text" value={comment} placeholder="Комментарий" aria-label="Комментарий" disabled={!!busy} style={S.text}
+        <input type="text" value={comment} placeholder="Комментарий" aria-label="Комментарий" disabled={!!busy} className="ecd-text" style={S.text}
           onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         {B(onDone ? 'Готово' : 'Отправить Claude', send, S.primary, onDone ? 'рисунок прикрепится к сообщению' : undefined)}
-        <button type="button" style={S.btn} title="Esc" onClick={onClose} disabled={!!busy}>Закрыть</button>
+        <button type="button" className="ecd-btn" style={S.btn} title="Esc" onClick={onClose} disabled={!!busy}>Закрыть</button>
       </div>
-      <div style={{ ...S.status, left: 12, bottom: 12, transform: 'none', opacity: 0.9 }}>{mic}</div>
-      {busy || err ? <div style={{ ...S.status, bottom: 48, color: err ? '#ff7b72' : '#e6edf3' }}>{err || busy}</div> : null}
+      <div className="ecd-status" style={{ ...S.status, left: 12, bottom: 12, transform: 'none', opacity: 0.9 }}>{mic}</div>
+      {busy || err ? <div className="ecd-status" style={{ ...S.status, bottom: 48, color: err ? '#ff7b72' : '#e6edf3' }}>{err || busy}</div> : null}
     </div>,
     host);
 }

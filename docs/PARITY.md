@@ -25,6 +25,7 @@ shown in a terminal window).
 | Projects: list / add / remove | console tabs (one per project) and «+» (add; remove the current one) | `project_list` / `project_add` / `project_remove` | menu «Консоль» → «Проекты: список / добавить (путь из буфера) / убрать (id из буфера)» |
 | Background tasks: list / stop / restart | ⋮ «Задачи» | `task_list` / `task_control` | menu «Консоль» → «Задачи: список / остановить / перезапустить (id из буфера)» |
 | Pin / unpin links | ⋮ chips | `pin_list` / `pin_add` / `pin_remove` | menu «Консоль» → «Ссылки: закреплённые / закрепить / открепить» (URL from clipboard) |
+| Console theme (looks): list / set | ⋮ «Тема»: Claude (base look) / Windows XP / Осень 98 (= `ui/themes/*.css`, live, no reload) | `theme_list` / `theme_set` | menu «Консоль» → «Тема: Claude / Windows XP / Осень 98»; CLI `tools/elitra_api.py theme [list\|set <name>]` |
 | Voice auto-record | ⋮ «Автозапись голоса», mic in context menu | — | — (needs the browser microphone) |
 | Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
 | Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |

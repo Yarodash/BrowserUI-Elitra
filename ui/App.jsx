@@ -442,6 +442,9 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-dlist button { width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 2px 8px; font-size: 12px; line-height: 16px; }
 .ec .ec-dlist button:hover { background: #ffffff14; }
 .ec-dsec-scripts:has(> .ec-dock:empty) { display: none; }
+.ec .ec-dlist button.ec-theme { display: flex; align-items: center; gap: 6px; }
+.ec .ec-theme i { flex: none; width: 1em; font-style: normal; text-align: center; color: var(--accent); }
+.ec .ec-theme.on { color: var(--fg-strong); font-weight: 600; }
 .ec-dock { color: var(--muted); font-size: 11.5px; }
 .ec-dock > * { max-width: 100%; }
 .ec-trows { display: flex; flex-direction: column; }
@@ -978,6 +981,44 @@ function Toasts({ s, store }) {
     pageHost());
 }
 
+// the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
+const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98' };
+const THEME_ORDER = Object.keys(THEME_NAMES);
+function ThemePicker({ store }) {
+  const [info, setInfo] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    store.themes().then((r) => { if (live) setInfo(r); }, (e) => { if (live) setMsg('темы недоступны (' + clip(String((e && e.message) || e), 60) + '): перезапусти сервер'); });
+    return () => { live = false; };
+  }, [store]);
+  const pick = (t) => {
+    setMsg(''); setBusy(true);
+    store.setTheme(t).then((r) => { setBusy(false); setInfo({ theme: r.theme, themes: r.themes }); },
+      (e) => { setBusy(false); setMsg('✗ ' + clip(String((e && e.message) || e), 90)); });
+  };
+  const rank = (t) => { const i = THEME_ORDER.indexOf(t); return i < 0 ? THEME_ORDER.length : i; };
+  const list = info ? [''].concat((info.themes || []).filter(Boolean)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)) : [];
+  return (
+    <section className="ec-dsec ec-themes" aria-label="Тема">
+      <div className="ec-dsec-title"><span>Тема</span></div>
+      {list.length ? (
+        <div className="ec-dlist">
+          {list.map((t) => {
+            const on = (info.theme || '') === t;
+            return (
+              <button key={t || 'claude'} className={'ec-theme' + (on ? ' on' : '')} aria-pressed={on} disabled={busy} title={t ? 'ui/themes/' + t + '.css' : 'обычный вид консоли, без темы'}
+                onClick={() => { if (!on) pick(t); }}><i aria-hidden="true">{on ? '✓' : ''}</i>{THEME_NAMES[t] || t}</button>
+            );
+          })}
+        </div>
+      ) : null}
+      {msg ? <div className="ec-note" role="status">{msg}</div> : null}
+    </section>
+  );
+}
+
 function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -1145,6 +1186,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           </section>
         ) : null}
         {rest}
+        {open ? <ThemePicker store={store} /> : null}
       </div>
     </div>,
     pageHost());

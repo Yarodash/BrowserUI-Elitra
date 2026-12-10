@@ -17,7 +17,10 @@ POST /api/voice/start {language, owner?}, /api/voice/stop {owner?}; GET /api/voi
 "tasks" in /api/console: the session's running background commands and monitors; POST /api/task {id, action:
   stop|restart} asks Claude (inbox) to do it.
 GET /api/style?host= -> {"hash", "css", "draft"}: the base CSS (the `const CSS = /* css */ ` block of ui/App.jsx,
-  else web/console.css) + sites/<host>.css and its draft (looks: applied live, no reload).
+  else web/console.css) + the theme (ui.json "theme" -> ui/themes/<theme>.css) + sites/<host>.css and its draft
+  (looks: applied live, no reload).
+GET /api/theme -> {"theme", "themes": [names of ui/themes/*.css]}; POST /api/theme {theme} ("" = the base Claude look)
+  -> {ok, theme, themes, hash}: writes "theme" into ui.json (other keys kept); open pages swap the CSS by the hash.
 UI state (ui.json, made from shelf.json on first start): {"title", "pinned": [{href, label}], "task": {"title",
 "links": [...]}, "questions": [{id, text, options}], "thread": {"topic", "people": [{name, about}]}}; /api/console
 reports it as "ui" (items also carry "ts"); POST /api/pin {href, label} and /api/unpin {href} change "pinned" and
@@ -180,12 +183,12 @@ def style(host=""):
         except OSError:
             base = ""
     parts.append(base)
-    try:  # a theme on top of the base look: ui.json "theme" -> ui/themes/<theme>.css (live, like the base CSS)
-        theme = json.loads((ROOT / "ui.json").read_text(encoding="utf-8")).get("theme") or ""
-        if re.fullmatch(r"[a-z0-9-]{1,40}", theme):
-            parts.append(f"/* theme {theme} */\n" + (ROOT / "ui" / "themes" / f"{theme}.css").read_text(encoding="utf-8"))
-    except (OSError, ValueError, AttributeError):
-        pass
+    theme = theme_current()  # a theme on top of the base look: ui.json "theme" -> ui/themes/<theme>.css (live, like the base CSS)
+    if theme:
+        try:
+            parts.append(f"/* theme {theme} */\n" + (THEMES / f"{theme}.css").read_text(encoding="utf-8"))
+        except OSError:
+            pass
     if HOST.match(host or ""):
         for f in site_files(host):
             try:
@@ -196,6 +199,47 @@ def style(host=""):
             draft = draft or (f.name.endswith(".draft.css") and bool(text.strip()))
     css = "\n".join(parts)
     return hashlib.sha1((css + str(draft)).encode("utf-8")).hexdigest()[:10], css, draft
+
+
+THEMES = ROOT / "ui" / "themes"
+THEME_NAME = re.compile(r"[a-z0-9-]{1,40}")
+
+
+def theme_current():
+    """the "theme" of ui.json if it is a valid name, else "" (the base Claude look)"""
+    try:
+        theme = json.loads((ROOT / "ui.json").read_text(encoding="utf-8")).get("theme") or ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return theme if isinstance(theme, str) and THEME_NAME.fullmatch(theme) else ""
+
+
+def theme_info():
+    try:
+        names = sorted(f.stem for f in THEMES.glob("*.css") if THEME_NAME.fullmatch(f.stem))
+    except OSError:
+        names = []
+    return {"theme": theme_current(), "themes": names}
+
+
+def theme_set(name):
+    """name "" = no theme (the base look); else ui/themes/<name>.css must exist. Other keys of ui.json stay."""
+    if not isinstance(name, str) or (name and (not THEME_NAME.fullmatch(name) or not (THEMES / f"{name}.css").is_file())):
+        return None
+    f = ROOT / "ui.json"
+    with UI_LOCK:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        if not isinstance(d, dict):
+            d = {}
+        if name:
+            d["theme"] = name
+        else:
+            d.pop("theme", None)
+        f.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    return dict(theme_info(), ok=True, hash=style()[0])
 
 
 def site_save(host, keep):
@@ -481,6 +525,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": r.returncode == 0, "output": ((r.stdout or "") + (r.stderr or ""))[-2000:]})
             except (OSError, subprocess.SubprocessError) as e:
                 return self.send_json({"ok": False, "output": str(e)[-2000:]})
+        if path == "/api/theme":
+            r = theme_set(data.get("theme"))
+            return self.send_json(r if r else {"ok": False, "error": "нет такой темы"}, 200 if r else 400)
         if path in ("/api/site/save", "/api/site/discard"):
             host = str(data.get("host") or "")
             if not HOST.match(host):
@@ -653,6 +700,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "ok", "text/plain")
         if url.path == "/":
             return self.send(200, (ROOT / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if url.path == "/api/theme":
+            return self.send_json(theme_info())
         if url.path == "/api/style":
             h, css, draft = style((parse_qs(url.query).get("host") or [""])[0])
             return self.send_json({"hash": h, "css": css, "draft": draft})
