@@ -76,7 +76,7 @@ const S = {
   status: { position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', background: 'rgba(22,27,34,.96)', color: '#e6edf3', padding: '7px 14px', borderRadius: 8, font: '13px system-ui, Arial, sans-serif' },
 };
 
-export function DrawOverlay({ store, host, onClose }) {
+export function DrawOverlay({ store, host, onClose, onDone }) {  // onDone({file, blob, text}): hand the picture back instead of sending it (right-click window)
   const [color, setColor] = useState('#e5231b');
   const [size, setSize] = useState(6);
   const [erase, setErase] = useState(false);
@@ -210,7 +210,7 @@ export function DrawOverlay({ store, host, onClose }) {
           setHidden(false);
         }
       }
-      setBusy('отправляю…');
+      setBusy(onDone ? 'готовлю рисунок…' : 'отправляю…');
       const out = document.createElement('canvas');
       if (shot) { out.width = shot.naturalWidth; out.height = shot.naturalHeight; } else { out.width = c.width; out.height = c.height; }
       const g = out.getContext('2d');
@@ -219,13 +219,14 @@ export function DrawOverlay({ store, host, onClose }) {
       g.drawImage(c, 0, 0, out.width, out.height);  // the drawing covers the whole viewport = the whole screenshot, whatever the scale
       const blob = await new Promise((res, rej) => out.toBlob((b) => (b ? res(b) : rej(new Error('не получилась картинка'))), 'image/png'));
       const file = new File([blob], 'drawing.png', { type: 'image/png' });
-      const up1 = await store.upload(file);
       let text = comment.trim();
       const objs = groupStrokes(strokes.current);
       const sp = assignWords(objs, speech.current.done.concat(speech.current.part));
       if (sp.summary) text = (text ? text + '\n' : '') + 'Подписи к объектам на рисунке (по номерам): ' + sp.summary;
       if (sp.loose) text = (text ? text + '\n' : '') + 'Сказано голосом: ' + sp.loose;
       if (!paper && !shot) text = (text ? text + '\n' : '') + '(скриншот страницы не получился: ' + note + ' — только рисунок, без страницы)';
+      if (onDone) { onDone({ file, blob, text }); return; }  // the caller uploads and sends it with its own message
+      const up1 = await store.upload(file);
       store.send(text, null, [{ file: up1.file, url: URL.createObjectURL(blob) }]);
       onClose();
     } catch (e) {
@@ -264,7 +265,7 @@ export function DrawOverlay({ store, host, onClose }) {
         {B('Чистый лист', () => setPaper(true), paper ? S.on : null, 'белый фон')}
         <input type="text" value={comment} placeholder="Комментарий" aria-label="Комментарий" disabled={!!busy} style={S.text}
           onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-        {B('Отправить Claude', send, S.primary)}
+        {B(onDone ? 'Готово' : 'Отправить Claude', send, S.primary, onDone ? 'рисунок прикрепится к сообщению' : undefined)}
         <button type="button" style={S.btn} title="Esc" onClick={onClose} disabled={!!busy}>Закрыть</button>
       </div>
       <div style={{ ...S.status, left: 12, bottom: 12, transform: 'none', opacity: 0.9 }}>{mic}</div>

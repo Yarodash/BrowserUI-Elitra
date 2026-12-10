@@ -135,6 +135,7 @@ shown in a terminal window). `—` = intentionally absent.
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
 | Рисование: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Рисование + голос (подписи объектов) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
+| Рисование из ПКМ-окна: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |
 | Install userscript | — | — | «userscript» button |
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
 | Tests | — | — | «Тесты моста», «Тесты infra» |

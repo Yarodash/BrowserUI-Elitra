@@ -1423,6 +1423,7 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const inputRef = useRef(null);
   const at = useAttach(store);
+  const [drawing, setDrawing] = useState(false);  // the pen overlay is open over the page; this window is hidden meanwhile (not in the screenshot)
   const stopMic = useRef(null);
   const micOnFn = () => {
     if (stopMic.current) return;
@@ -1465,8 +1466,15 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
       setTimeout(() => onClose(menu.id), 700);
     } catch (e) { inflight.current = false; setSending(false); setStatus('✗ не отправлено: ' + String((e && e.message) || e)); }  // after success it stays locked until the menu closes
   };
-  return createPortal(
-    <div className="ecm" ref={elRef} style={pos} onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}
+  const drawDone = ({ file, text: said }) => {  // the picture becomes an attachment, the spoken captions go into the text
+    at.add([file]);
+    if (said) setText((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + said);
+    setDrawing(false);
+    setTimeout(() => { if (inputRef.current) inputRef.current.focus({ preventScroll: true }); }, 0);
+  };
+  return (<>
+    {createPortal(
+    <div className="ecm" ref={elRef} style={drawing ? { ...pos, visibility: 'hidden' } : pos} onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}
       onKeyDown={(e) => {
         e.stopPropagation();  // keep the site's keyboard shortcuts out
         if (e.key === 'Escape') onClose(menu.id);
@@ -1497,13 +1505,16 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
         </label>
         <span className="ecm-grow" />
         <button onClick={at.pick}>📎 Фото</button>
+        <button title="Нарисовать поверх страницы: рисунок прикрепится к сообщению" onClick={() => { micOffFn(); setDrawing(true); }}>✏ Рисовать</button>
         <button className="ecm-primary" onClick={sendIt} disabled={at.busy || sending}>Отправить</button>
         <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
       </div>
       <div className="ecm-status">{status}</div>
     </div>,
     pageHost(),
-  );
+    )}
+    {drawing ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDrawing(false)} onDone={drawDone} /> : null}
+  </>);
 }
 
 function ContextMenuHost({ s, store }) {
@@ -1527,6 +1538,7 @@ function ContextMenuHost({ s, store }) {
   useEffect(() => {
     const inside = (t) => !!(elRef.current && elRef.current.contains(t));
     const onContext = (e) => {
+      if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
       if (!store.getState().connected) return;  // not connected to a Claude session: the page's own right-click menu stays
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
       if (cur.current) { close(); return; }          // right-click again / Shift+right-click: the browser's menu opens and ours goes away (the typed text stays as a draft)
@@ -1535,7 +1547,7 @@ function ContextMenuHost({ s, store }) {
       cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target) };
       setMenu(cur.current);
     };
-    const onDown = (e) => { if (cur.current && !inside(e.target) && e.button === 0) close(); };
+    const onDown = (e) => { if (cur.current && !inside(e.target) && !(e.target.closest && e.target.closest('[data-ec-draw]')) && e.button === 0) close(); };
     const onKey = (e) => { if (cur.current && e.key === 'Escape') close(); };
     DOC.addEventListener('contextmenu', onContext, true);
     DOC.addEventListener('mousedown', onDown, true);
