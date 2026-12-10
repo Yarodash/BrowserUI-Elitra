@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.19
+// @version      3.20
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1860,7 +1860,7 @@ ${defs}
   });
   async function connectOrigin(o) {  // a real click on the menu item: switch the console at once, share the tab, tell that session
     closeMenu();
-    const label = o.folder || o.name || o.id;
+    const label = o.label || o.folder || o.name || o.id;
     // the console reads the session first from this attribute, then from sessionStorage (it survives a reload, see below)
     try { sessionStorage.setItem('elitra-origin', o.id); sessionStorage.setItem('elitra-origin-label', label); } catch (e) { /* storage off */ }
     document.documentElement.setAttribute('data-cb-origin', o.id);
@@ -1920,7 +1920,7 @@ ${defs}
         row.title = [o.cwd, o.channel && 'канал: ' + o.channel, o.live ? 'активна' : 'не активна'].filter(Boolean).join('\n');
         const dot = el('span', 'flex:none;width:8px;height:8px;border-radius:50%;background:' + (o.live ? '#3fb950' : '#6e7681') + ';');
         if (o.live) { dot.className = 'cbdot'; dot.style.boxShadow = '0 0 6px 1px #3fb950'; }
-        const name = el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (o.live ? '' : 'opacity:.6;'), clip(o.folder || o.name || o.id, 28) + (o.title ? ' · ' + clip(o.title, 44) : ''));
+        const name = el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (o.live ? '' : 'opacity:.6;'), clip(o.label || o.folder || o.name || o.id, 28) + (o.title ? ' · ' + clip(o.title, 44) : ''));
         hover(row);
         row.addEventListener('click', (ev) => { if (ev.isTrusted) connectOrigin(o); });
         row.append(dot, name);
