@@ -2043,7 +2043,13 @@ ${defs}
           const px = g.getImageData(0, 0, 32, 18).data; let r = 0, gg = 0, b = 0, hi = 0;
           for (let i = 0; i < px.length; i += 4) { r += px[i]; gg += px[i + 1]; b += px[i + 2]; hi = Math.max(hi, px[i] + px[i + 1] + px[i + 2]); }
           const n = px.length / 4 * 255;
-          return answer({ r: { rgb: [r / n, gg / n, b / n], luma: (0.2126 * r + 0.7152 * gg + 0.0722 * b) / n, peak: hi / 765 } });
+          // a.grid: also the frame itself, 16x9 RGB bytes (2x2 means of the 32x18 sample) - a scene can show it in reflections
+          let grid;
+          if (a && a.grid) { grid = new Array(16 * 9 * 3);
+            for (let y = 0; y < 9; y++) for (let x = 0; x < 16; x++) for (let k = 0; k < 3; k++) {
+              const at = (yy, xx) => px[(yy * 32 + xx) * 4 + k];
+              grid[(y * 16 + x) * 3 + k] = (at(2 * y, 2 * x) + at(2 * y, 2 * x + 1) + at(2 * y + 1, 2 * x) + at(2 * y + 1, 2 * x + 1)) >> 2; } }
+          return answer({ r: { rgb: [r / n, gg / n, b / n], luma: (0.2126 * r + 0.7152 * gg + 0.0722 * b) / n, peak: hi / 765, grid } });
         }
         case 'list': {  // arg: css, or {sel, group}: items matching sel, g = index of their closest `group` ancestor
           const q = typeof a === 'string' ? { sel: a } : (a || {});
