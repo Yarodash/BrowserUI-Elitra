@@ -109,4 +109,5 @@ try {
 } finally {
   await call('POST', '/api/shutdown', {}).catch(() => {});
   await exited;
+  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // its transcript stays in ~/.claude/projects
 }
