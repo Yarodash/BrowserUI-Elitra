@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.15
+// @version      3.16
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -586,78 +586,509 @@
     });
   }
 
-  // ------------------------------------------------------------------------------------------ action glow
-  // While Claude works in this tab, every action lights the place it acts on for ~5 s: a frame with a soft glow and a
-  // small caption («клик», «ввод», «читаю страницу»…). The overlay lives in its own closed Shadow DOM host under <html>
-  // (not in <body>: it never reaches innerText of text / snapshot), is position:fixed + pointer-events:none (clicks go
-  // through it), follows the element while it scrolls / resizes (requestAnimationFrame, only while a glow is visible)
-  // and is hidden during a screenshot. prefers-reduced-motion: no fade, it just shows and goes. Off switch: the
-  // «подсветка» button of the badge (GM value cbGlow, default on; per browser, UI only).
-  const GLOW_MS = 5000, GLOW_MAX = 5;
-  const GLOW_CSS = '.g{position:fixed;box-sizing:border-box;pointer-events:none;border:2px solid #2f81f7;border-radius:6px;'
-    + 'box-shadow:0 0 0 3px rgba(47,129,247,.25),0 0 18px 4px rgba(47,129,247,.55);opacity:0;animation:cbg 5s ease-in-out forwards}'
-    + '.l{position:absolute;left:-2px;white-space:nowrap;font:600 11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;'
-    + 'background:#2f81f7;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35)}'
-    + '@keyframes cbg{0%{opacity:0}8%{opacity:1}75%{opacity:1}100%{opacity:0}}'
-    + '@media (prefers-reduced-motion:reduce){.g{animation:none;opacity:1}}';
-  const glows = [];
-  let glowHost = null, glowRoot = null, glowRaf = 0, glowHidden = false;
+  // ------------------------------------------------------------------------------------------ agent cursor
+  // Every Claude session working in this tab has its own living cursor, so Yarik sees what it does; the session does
+  // nothing for it. The MCP server stamps each op with `agent: {id, name}` (session id, folder name; see
+  // elitra_link.agent_info), execute() tells the cursor whose op runs (acBegin / acEnd), run() calls
+  // actionGlow(target, label). States, all from the ops:
+  //   frame    a rounded frame + caption («имя · клик») around the element acted on; it follows the element;
+  //   flight   the next op is elsewhere: the frame collapses into a glowing dot that flies there along a short curve
+  //            (350-600 ms, ease-in-out) leaving a fading comet trail, then opens into the new frame;
+  //   dot      an op without an element (eval, script, upload, navigate): the dot with a ripple and the caption;
+  //   scan     snapshot / text of the whole page: one soft sweep down the viewport, no giant frame;
+  //   changes  after click / fill / select / check / radio / eval / script the page is watched ~1.8 s
+  //            (MutationObserver on <body>, batched, tiny / invisible changes and our own hosts ignored): a region
+  //            that changed elsewhere gets the cursor with «изменилось» (at most one flight per 400 ms);
+  //   idle     ~1.5 s without an op: a small breathing particle next to the last place (the agent is thinking);
+  //            gone after ~75 s. The next op wakes it up and it flies.
+  // Each agent: its own colour (hash of the id → hue) and name tag; tags of several agents are offset. One closed
+  // Shadow DOM host under <html> (never in <body>, so never in text / snapshot), position:fixed, pointer-events:none,
+  // no focusable parts; animations on transform / opacity (Web Animations API), the flight and the trail on
+  // requestAnimationFrame; scroll / resize re-place it (rAF-throttled). prefers-reduced-motion: no flight, float,
+  // ripple or sweep, only fades. Hidden during screenshots (glowHide). A reload / navigation within the same origin
+  // keeps it as a particle (sessionStorage cbCursor). Off switch: the badge's «подсветка» (GM value cbGlow).
+  // agent-cursor:pure:begin  (no DOM here: tests/test_agent_cursor.mjs runs the text between the two markers)
+  const AC = {
+    FLY_MIN: 350, FLY_MAX: 600, FLY_PX: 0.3,  // flight: 350 ms + 0.3 ms per px, at most 600 ms
+    BEND: 0.22, BEND_MAX: 120,                // the curve bulges sideways by 22% of the distance, at most 120 px
+    IDLE_MS: 1500, FADE_MS: 75000,            // no op for 1.5 s: particle; for 75 s: gone
+    WATCH_MS: 1800, FLY_GAP: 400,             // page changes are watched 1.8 s after an op; one flight per 400 ms
+    SCAN_MS: 950, TRAIL: 9, TRAIL_LEN: 0.32,  // the read sweep; the comet trail: points, length (share of the path)
+    MIN_AREA: 64, NEAR: 24, BIG: 0.6,         // changes: smaller ignored, closer merged, bigger share of the screen = sweep
+    HUE: 214,                                 // no agent id: the old blue
+  };
+  function acHue(id) {  // a stable hue per agent id (FNV-1a)
+    if (!id) return AC.HUE;
+    let h = 2166136261;
+    for (const ch of String(id)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return h % 360;
+  }
+  function acPickHue(id, used) {  // the id's hue, turned by the golden angle while within 40° of a hue in use
+    let h = acHue(id);
+    const close = (u) => Math.min(Math.abs(u - h), 360 - Math.abs(u - h)) < 40;
+    for (let i = 0; i < 8 && (used || []).some(close); i++) h = Math.round(h + 137.508) % 360;
+    return h;
+  }
+  function acEase(t) { t = Math.min(1, Math.max(0, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function acDist(a, b) { return Math.hypot(b.x - a.x, b.y - a.y); }
+  function acFlightMs(a, b) { return Math.round(Math.min(AC.FLY_MAX, AC.FLY_MIN + acDist(a, b) * AC.FLY_PX)); }
+  function acControl(a, b) {  // the control point of the quadratic curve a → b: off its middle, bulging upwards
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+    const off = Math.min(AC.BEND_MAX, d * AC.BEND) * (dx >= 0 ? -1 : 1);
+    return { x: (a.x + b.x) / 2 - (dy / d) * off, y: (a.y + b.y) / 2 + (dx / d) * off };
+  }
+  function acPoint(a, c, b, t) { const u = 1 - t; return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }; }
+  function acTrail(a, c, b, p) {  // the comet: AC.TRAIL points from the head (progress p) back along the path
+    const out = [];
+    for (let i = 0; i < AC.TRAIL; i++) out.push(acPoint(a, c, b, Math.max(0, p - AC.TRAIL_LEN * i / (AC.TRAIL - 1))));
+    return out;
+  }
+  function acPhase(now, s) {  // s: {busy, endAt, changeAt} → 'active' | 'idle' (particle) | 'gone'
+    if (s.busy) return 'active';
+    const quiet = now - Math.max(s.endAt || 0, s.changeAt || 0);
+    return quiet < AC.IDLE_MS ? 'active' : quiet < AC.FADE_MS ? 'idle' : 'gone';
+  }
+  function acCanFly(now, last) { return now - (last || 0) >= AC.FLY_GAP; }
+  function acCenter(r) { return { x: r.l + r.w / 2, y: r.t + r.h / 2 }; }
+  function acArea(r) { return r ? Math.max(0, r.w) * Math.max(0, r.h) : 0; }
+  function acClip(r, vw, vh) {
+    const l = Math.max(0, r.l), t = Math.max(0, r.t), rr = Math.min(vw, r.l + r.w), b = Math.min(vh, r.t + r.h);
+    return rr > l && b > t ? { l, t, w: rr - l, h: b - t } : null;
+  }
+  function acUnion(a, b) {
+    const l = Math.min(a.l, b.l), t = Math.min(a.t, b.t);
+    return { l, t, w: Math.max(a.l + a.w, b.l + b.w) - l, h: Math.max(a.t + a.h, b.t + b.h) - t };
+  }
+  function acOverlap(a, b) {
+    const w = Math.min(a.l + a.w, b.l + b.w) - Math.max(a.l, b.l), h = Math.min(a.t + a.h, b.t + b.h) - Math.max(a.t, b.t);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function acNear(a, b, g) { return a.l - g < b.l + b.w && b.l - g < a.l + a.w && a.t - g < b.t + b.h && b.t - g < a.t + a.h; }
+  // changed rects (viewport px) → {rect, idx} of the biggest group of rects close to each other, clipped to the
+  // viewport (idx: which of `rects`); null when nothing visible is big enough to show
+  function acCluster(rects, vw, vh) {
+    const groups = [];
+    rects.forEach((r0, i) => {
+      const r = r0 && acClip(r0, vw, vh);
+      if (!r || r.w < 4 || r.h < 4 || acArea(r) < AC.MIN_AREA) return;
+      let g = { rect: r, idx: [i] }, k;
+      while ((k = groups.findIndex((o) => acNear(o.rect, g.rect, AC.NEAR))) >= 0) {
+        g = { rect: acUnion(groups[k].rect, g.rect), idx: groups[k].idx.concat(g.idx) };
+        groups.splice(k, 1);
+      }
+      groups.push(g);
+    });
+    return groups.reduce((best, g) => (!best || acArea(g.rect) > acArea(best.rect) ? g : best), null);
+  }
+  // the change lies on / around a place just shown (the element acted on, the last change): its echo, no flight
+  function acEcho(r, places) {
+    const n = AC.NEAR;
+    return (places || []).some((p) => p && acOverlap(r, { l: p.l - n, t: p.t - n, w: p.w + 2 * n, h: p.h + 2 * n }) >= 0.8 * acArea(r));
+  }
+  function acRest(r, vw, vh, slot) {  // where the particle rests: off the top-right corner of the last place, on screen
+    return { x: Math.min(vw - 12, Math.max(12, r.l + r.w + 8 + (slot || 0) * 16)), y: Math.min(vh - 12, Math.max(12, r.t - 8)) };
+  }
+  // the rect as drawn: off screen → a 40×20 marker at the nearest edge (out: up / down / left / right), partly off
+  // screen → its visible part, tiny → at least 8 px
+  function acShown(r, vw, vh) {
+    if (r.l + r.w < 0 || r.t + r.h < 0 || r.l > vw || r.t > vh) {
+      const out = r.t + r.h < 0 ? 'up' : r.t > vh ? 'down' : r.l > vw ? 'right' : 'left';
+      return { l: Math.min(Math.max(r.l, 6), vw - 46), t: Math.min(Math.max(r.t, 6), vh - 26), w: 40, h: 20, out };
+    }
+    if (r.w < 8 || r.h < 8) return { l: r.l - 2, t: r.t - 2, w: Math.max(r.w, 8) + 4, h: Math.max(r.h, 8) + 4, out: '' };
+    const l = Math.max(r.l, 3), t = Math.max(r.t, 3);
+    return { l, t, w: Math.max(8, Math.min(r.l + r.w, vw - 3) - l), h: Math.max(8, Math.min(r.t + r.h, vh - 3) - t), out: '' };
+  }
+  // agent-cursor:pure:end
+  const AC_FONT = 'system-ui,-apple-system,Segoe UI,sans-serif';
+  const AC_CSS = [
+    '.c{--h:214;--c:hsl(var(--h) 92% 58%);--g:hsl(var(--h) 92% 58% / .5);position:fixed;left:0;top:0;width:0;height:0;pointer-events:none}',
+    '.fr{position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid var(--c);border-radius:7px;opacity:0;',
+    'box-shadow:0 0 0 3px hsl(var(--h) 92% 58% / .22),0 0 18px 3px var(--g);will-change:transform,opacity}',
+    '.lb{position:absolute;left:-2px;bottom:100%;margin-bottom:4px;white-space:nowrap;font:600 11px/1.35 ' + AC_FONT + ';color:#fff;',
+    'background:hsl(var(--h) 80% 34%);padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.35)}',
+    '.lb.u{bottom:auto;top:100%;margin:4px 0 0}',
+    '.lb b{font-weight:500;opacity:.85;margin-right:5px}',
+    '.hd{position:fixed;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s ease;will-change:transform,opacity}',
+    '.hd.fly,.hd.dot{opacity:1}.hd.idle{opacity:.8}',
+    '.pt{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;',
+    'background:radial-gradient(circle,#fff 0 22%,var(--c) 52%,hsl(var(--h) 92% 58% / 0) 74%);box-shadow:0 0 14px 4px var(--g)}',
+    '.hd.idle .pt{animation:acf 3.4s ease-in-out infinite}',
+    '.rp{position:absolute;left:-9px;top:-9px;width:18px;height:18px;box-sizing:border-box;border:2px solid var(--c);border-radius:50%;opacity:0}',
+    '.nm{position:absolute;left:11px;top:-8px;white-space:nowrap;font:600 10px/1.3 ' + AC_FONT + ';color:#fff;',
+    'background:hsl(var(--h) 70% 26%);padding:0 5px;border-radius:3px;opacity:0;transition:opacity .25s ease}',
+    '.nm.l{left:auto;right:11px}.hd.dot .nm,.hd.idle .nm{opacity:1}.nm:empty{display:none}',
+    '.tr{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;opacity:0}',
+    '.tr line{stroke:var(--c);stroke-linecap:round}',
+    '.sc{position:fixed;left:0;top:0;width:100vw;height:84px;opacity:0;',
+    'background:linear-gradient(hsl(var(--h) 92% 60% / 0),hsl(var(--h) 92% 60% / .16));',
+    'border-bottom:2px solid hsl(var(--h) 92% 60% / .75);box-shadow:0 6px 16px -6px var(--g)}',
+    '.sc.rm{left:3px;top:3px;width:calc(100vw - 6px);height:calc(100vh - 6px);box-sizing:border-box;background:none;',
+    'border:2px solid hsl(var(--h) 92% 60% / .6);border-radius:8px;box-shadow:none}',
+    '@keyframes acf{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(0,-5px) scale(1.22)}}',
+    '@media (prefers-reduced-motion:reduce){.hd.idle .pt{animation:none}.hd,.nm{transition:none}}',
+  ].join('');
+  const AC_KEY = 'cbCursor';                                    // sessionStorage: the particles across a reload
+  const AC_SKIP = '[data-cb-glow],[data-cb-badge],[data-cb-scripts]';  // our own hosts: never «изменилось»
+  const AC_TAGS = /^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE|BR)$/;
+  const AC_CHANGE_OPS = /^(click|fill|type|select|check|radio|eval|script)$/;
+  const AC_ARROWS = { up: '↑ ', down: '↓ ', left: '← ', right: '→ ' };
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const acCursors = new Map();  // agent id ('' = an op without the agent field) → its cursor
+  let acHost = null, acRoot = null, acCur = null, acRaf = 0, acTimer = 0, acDirty = false, glowHidden = false;
+  let acObs = null, acW = null;  // the change watch: one MutationObserver, {c, els, flushT, stopT, dead}
   const glowOn = () => { try { return GM_getValue('cbGlow', true) !== false; } catch (e) { return true; } };
-  function glowPlace(g) {
-    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    let r;
-    if (g.target && g.target.isConnected) { const b = g.target.getBoundingClientRect(); r = { l: b.left, t: b.top, w: b.width, h: b.height }; g.last = r; }
-    else r = g.last || { l: 3, t: 3, w: vw - 6, h: vh - 6 };
-    if (!g.target) r = { l: 3, t: 3, w: vw - 6, h: vh - 6 };
-    // outside the screen: a marker clamped to the nearest edge instead
-    const out = r.l + r.w < 0 || r.t + r.h < 0 || r.l > vw || r.t > vh;
-    if (out) {
-      r = { l: Math.min(Math.max(r.l, 6), vw - 46), t: Math.min(Math.max(r.t, 6), vh - 26), w: 40, h: 20 };
-    } else if (r.w < 8 || r.h < 8) r = { l: r.l - 2, t: r.t - 2, w: Math.max(r.w, 8) + 4, h: Math.max(r.h, 8) + 4 };
-    g.box.style.cssText = `left:${r.l - 2}px;top:${r.t - 2}px;width:${r.w + 4}px;height:${r.h + 4}px;`;
-    const above = r.t > 24;
-    g.tag.style.cssText = above ? 'bottom:100%;margin-bottom:3px;' : 'top:100%;margin-top:3px;';
-    g.tag.textContent = (out ? (r.t <= 6 ? '↑ ' : '↓ ') : '') + g.label;
+  const acReduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+  const acVw = () => document.documentElement.clientWidth, acVh = () => document.documentElement.clientHeight;
+  function acEnsureHost() {
+    const de = document.documentElement;
+    if (!de) return false;
+    if (!acHost) {
+      acHost = document.createElement('div');
+      acHost.setAttribute('data-cb-glow', '');
+      acHost.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483646;pointer-events:none;';
+      acRoot = acHost.attachShadow({ mode: 'closed' });
+      let st = null;
+      try { st = GM_addElement(acRoot, 'style', { textContent: AC_CSS }); } catch (e) { st = null; }  // not blocked by a page's CSP
+      if (!st || st.parentNode !== acRoot) { st = document.createElement('style'); st.textContent = AC_CSS; acRoot.appendChild(st); }
+      const moved = () => { acDirty = true; acLoop(); };
+      window.addEventListener('scroll', moved, { capture: true, passive: true });  // capture: inner scrollers too
+      window.addEventListener('resize', moved, { passive: true });
+    }
+    if (acHost.parentNode !== de) de.appendChild(acHost);
+    acHost.style.visibility = glowHidden ? 'hidden' : '';
+    return true;
   }
-  function glowTick() {
-    glowRaf = 0;
-    for (const g of glows) glowPlace(g);
-    if (glows.length) glowRaf = requestAnimationFrame(glowTick);
+  function acMake(id, name, hue) {
+    const mk = (cls, parent) => { const e = document.createElement('div'); e.className = cls; parent.appendChild(e); return e; };
+    const root = document.createElement('div');
+    root.className = 'c';
+    root.style.setProperty('--h', String(hue));
+    const tr = document.createElementNS(SVGNS, 'svg');
+    tr.setAttribute('class', 'tr');
+    const lines = [];
+    for (let i = 0; i < AC.TRAIL - 1; i++) {  // the comet: thick and bright at the head, thin and faint at the tail
+      const l = document.createElementNS(SVGNS, 'line'), k = 1 - i / (AC.TRAIL - 1);
+      l.setAttribute('stroke-width', String(1 + 4 * k));
+      l.setAttribute('stroke-opacity', String(0.08 + 0.7 * k));
+      tr.appendChild(l); lines.push(l);
+    }
+    root.appendChild(tr);
+    const fr = mk('fr', root), lb = mk('lb', fr), hd = mk('hd', root), rp = mk('rp', hd), pt = mk('pt', hd), nm = mk('nm', hd);
+    acRoot.appendChild(root);
+    return { id, name, hue, root, tr, lines, fr, lb, hd, rp, pt, nm, state: 'off', target: null, rect: null, shown: null, acts: [],
+      label: '', pos: null, busy: false, endAt: 0, changeAt: 0, lastFlyAt: 0, fl: null, slot: 0, lbKey: '' };
   }
-  function glowRemove(g) {
-    clearTimeout(g.timer);
-    const i = glows.indexOf(g); if (i >= 0) glows.splice(i, 1);
-    g.box.remove();
+  function acSlots() {  // several agents: name tags and captions offset by the agent's slot
+    let i = 0;
+    for (const c of acCursors.values()) { c.slot = i++; c.nm.style.top = (c.slot * 15 - 8) + 'px'; c.lbKey = ''; }
   }
-  // target: an element, or null for the whole visible area
+  function acFor(agent) {
+    const id = String((agent && agent.id) || ''), name = String((agent && agent.name) || '').slice(0, 40);
+    let c = acCursors.get(id);
+    if (!c) { c = acMake(id, name, acPickHue(id, [...acCursors.values()].map((o) => o.hue))); acCursors.set(id, c); acSlots(); }
+    else {
+      if (name && name !== c.name) { c.name = name; c.lbKey = ''; }
+      if (!c.root.isConnected) acRoot.appendChild(c.root);
+    }
+    if (!acTimer) acTimer = setInterval(acTick, 250);
+    return c;
+  }
+  function acRectOf(t) {  // an element or a list of them → their box in the viewport now, or null
+    if (!t) return null;
+    let r = null;
+    for (const e of Array.isArray(t) ? t : [t]) {
+      if (!e || !e.isConnected) continue;
+      const b = e.getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      const x = { l: b.left, t: b.top, w: b.width, h: b.height };
+      r = r ? acUnion(r, x) : x;
+    }
+    return r;
+  }
+  const acSame = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((e, i) => e === b[i]));
+  function acLabel(c) {  // the frame's caption «name · action» (an arrow while the place is off screen), above or under
+    const s = c.shown, arrow = (s && AC_ARROWS[s.out]) || '';
+    const under = !s || s.t < 26 + c.slot * 18;
+    const key = [arrow, c.name, c.label, under, c.slot].join('|');
+    if (key === c.lbKey) return;
+    c.lbKey = key;
+    c.lb.className = under ? 'lb u' : 'lb';
+    c.lb.style.marginBottom = under ? '' : (4 + c.slot * 18) + 'px';
+    c.lb.style.marginTop = under ? (4 + c.slot * 18) + 'px' : '';
+    c.lb.replaceChildren();
+    if (c.name) { const b = document.createElement('b'); b.textContent = c.name + ' ·'; c.lb.appendChild(b); }
+    c.lb.append(arrow + c.label);
+  }
+  function acPlace(c) {  // the frame on its target now (follows scrolling, resizing, moving)
+    const r = acRectOf(c.target);
+    if (r) c.rect = r;
+    if (!c.rect) return;
+    const s = c.shown = acShown(c.rect, acVw(), acVh()), st = c.fr.style;
+    st.left = (s.l - 3) + 'px'; st.top = (s.t - 3) + 'px'; st.width = (s.w + 6) + 'px'; st.height = (s.h + 6) + 'px';
+    acLabel(c);
+  }
+  function acHeadAt(c, p) {
+    c.pos = p;
+    c.hd.style.transform = `translate3d(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px,0)`;
+  }
+  function acHeadMode(c, mode, tag) {  // '' (hidden) | fly | dot | idle; tag: the text next to the dot
+    c.hd.className = 'hd' + (mode ? ' ' + mode : '');
+    const t = tag || '';
+    if (c.nm.textContent !== t) c.nm.textContent = t;
+    c.nm.className = c.pos && c.pos.x > acVw() - 180 ? 'nm l' : 'nm';  // near the right edge: the tag on the left
+  }
+  function acCollapse(c, to) {  // the frame shrinks into the dot at `to`; a copy animates, so the frame is free at once
+    if (c.fr.style.opacity !== '1' || !c.shown) return;
+    c.fr.style.opacity = '0';
+    const g = c.fr.cloneNode(true), s = c.shown;
+    g.style.opacity = '0';
+    g.style.transformOrigin = to ? `${to.x - (s.l - 3)}px ${to.y - (s.t - 3)}px` : '50% 50%';
+    c.root.appendChild(g);
+    const a = acReduced()
+      ? g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 })
+      : g.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.04)', opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.5,0,.75,0)' });
+    const rm = () => g.remove();
+    a.onfinish = rm; a.oncancel = rm;
+  }
+  function acOpen(c) {  // the frame opens out of the dot (a slight overshoot)
+    c.fr.style.opacity = '1';
+    c.fr.style.transformOrigin = '50% 50%';
+    c.fr.getAnimations().forEach((a) => a.cancel());
+    if (acReduced()) c.fr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+    else c.fr.animate([{ transform: 'scale(.06)', opacity: 0.4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.9,.25,1.15)' });
+  }
+  function acLand(c) { acHeadMode(c, ''); acPlace(c); acOpen(c); c.state = 'frame'; acLoop(); }
+  function acTrailOff(c) {
+    if (c.tr.style.opacity !== '1') return;
+    c.tr.style.opacity = '0';
+    c.tr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-out' });
+  }
+  function acFly(c, from) {  // the dot flies from `from` to the centre of the target (homing: it follows a moving target)
+    c.fl = { a: from, t0: performance.now(), ms: acFlightMs(from, acCenter(c.shown)) };
+    acHeadAt(c, from);
+    acHeadMode(c, 'fly', '');
+    c.tr.getAnimations().forEach((a) => a.cancel());
+    c.tr.style.opacity = '1';
+    c.state = 'fly';
+    acLoop();
+  }
+  function acFlyStep(c, now) {
+    const f = c.fl, r = acRectOf(c.target);
+    if (r) c.rect = r;
+    const b = acCenter(acShown(c.rect, acVw(), acVh())), raw = (now - f.t0) / f.ms, ctl = acControl(f.a, b), p = acEase(raw);
+    acHeadAt(c, acPoint(f.a, ctl, b, p));
+    const pts = acTrail(f.a, ctl, b, p);
+    c.lines.forEach((l, i) => {
+      l.setAttribute('x1', pts[i].x.toFixed(1)); l.setAttribute('y1', pts[i].y.toFixed(1));
+      l.setAttribute('x2', pts[i + 1].x.toFixed(1)); l.setAttribute('y2', pts[i + 1].y.toFixed(1));
+    });
+    if (raw >= 1) { c.fl = null; acTrailOff(c); acLand(c); }
+  }
+  function acGo(c, target, label) {  // show `target` (an element or a list): blink, fly there, or just appear
+    const r = acRectOf(target);
+    if (!r) return acPing(c, label);
+    const prev = c.state, same = prev === 'frame' && acSame(c.target, target);
+    const from = prev === 'frame' && c.shown ? acCenter(c.shown) : prev !== 'off' ? c.pos : null;
+    c.target = target; c.rect = r; c.label = String(label || ''); c.lastFlyAt = Date.now(); c.lbKey = '';
+    if (same) { acPlace(c); c.fr.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220 }); return; }  // the same place again
+    if (prev === 'frame') acCollapse(c, from);
+    c.fl = null;  // a flight in progress: the new one starts where the dot is now
+    c.shown = acShown(r, acVw(), acVh());
+    if (!from || acReduced() || acDist(from, acCenter(c.shown)) < 6) { acTrailOff(c); acLand(c); return; }
+    acFly(c, from);
+  }
+  function acPing(c, label) {  // an op without an element: the dot shows it where it is (or top right) with a ripple
+    const vw = acVw(), vh = acVh();
+    let p = c.state === 'frame' && c.shown ? acRest(c.shown, vw, vh, c.slot) : c.pos;
+    if (c.state === 'frame') acCollapse(c, p);
+    if (!p) p = { x: vw - 40 - c.slot * 16, y: 40 };
+    c.fl = null; acTrailOff(c);
+    c.label = String(label || ''); c.state = 'dot';
+    acHeadAt(c, { x: Math.min(vw - 12, Math.max(12, p.x)), y: Math.min(vh - 12, Math.max(12, p.y)) });
+    acHeadMode(c, 'dot', (c.name ? c.name + ' · ' : '') + c.label);
+    if (!acReduced()) c.rp.animate([{ transform: 'scale(.5)', opacity: 0.9 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 700, easing: 'ease-out' });
+  }
+  function acScan(c, label) {  // reading the whole page: one soft sweep down the viewport (reduced motion: an outline fades)
+    acPing(c, label);
+    for (const old of c.root.querySelectorAll('.sc')) old.remove();
+    const sc = document.createElement('div'), still = acReduced();
+    sc.className = still ? 'sc rm' : 'sc';
+    c.root.appendChild(sc);
+    const a = still
+      ? sc.animate([{ opacity: 0 }, { opacity: 1 }, { opacity: 0 }], { duration: 700 })
+      : sc.animate([{ transform: 'translateY(-84px)', opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 },
+        { transform: `translateY(${acVh()}px)`, opacity: 0 }], { duration: AC.SCAN_MS, easing: 'cubic-bezier(.45,0,.55,1)' });
+    const rm = () => sc.remove();
+    a.onfinish = rm; a.oncancel = rm;
+  }
+  function acIdle(c) {  // thinking: a small breathing particle next to the last place
+    const vw = acVw(), vh = acVh(), r = acRectOf(c.target) || (c.state === 'frame' ? c.rect : null);
+    const p = r ? acRest(acShown(r, vw, vh), vw, vh, c.slot) : (c.pos || { x: vw - 40 - c.slot * 16, y: 40 });
+    if (c.state === 'frame') acCollapse(c, p);
+    c.fl = null; acTrailOff(c);
+    c.state = 'idle';
+    acHeadAt(c, p);
+    acHeadMode(c, 'idle', c.name);
+  }
+  function acPlaceIdle(c) {
+    const r = acRectOf(c.target);
+    if (!r) return;
+    const vw = acVw(), vh = acVh();
+    acHeadAt(c, acRest(acShown(r, vw, vh), vw, vh, c.slot));
+  }
+  function acGone(c) {
+    c.state = 'off';
+    acHeadMode(c, '');
+    c.fr.style.opacity = '0';
+    acCursors.delete(c.id);
+    acSlots();
+    setTimeout(() => c.root.remove(), 400);
+  }
+  function acFrame(now) {  // one rAF loop for all cursors: flights, frames following their element, idle particles
+    acRaf = 0;
+    let more = false;
+    for (const c of acCursors.values()) {
+      if (c.state === 'fly' && c.fl) { acFlyStep(c, now); more = true; }
+      else if (c.state === 'frame') { acPlace(c); more = true; }
+      else if (c.state === 'idle' && acDirty) acPlaceIdle(c);
+    }
+    acDirty = false;
+    if (more && !glowHidden) acRaf = requestAnimationFrame(acFrame);
+  }
+  function acLoop() { if (!acRaf && acCursors.size) acRaf = requestAnimationFrame(acFrame); }
+  function acTick() {  // every 250 ms while a cursor exists: frame → particle → gone
+    if (!glowOn()) { acClear(); return; }
+    const now = Date.now();
+    for (const c of [...acCursors.values()]) {
+      const ph = acPhase(now, c);
+      if (ph === 'gone') acGone(c);
+      else if (ph === 'idle' && (c.state === 'frame' || c.state === 'dot')) acIdle(c);
+      else if (c.state === 'idle') acPlaceIdle(c);
+    }
+    if (!acCursors.size) { clearInterval(acTimer); acTimer = 0; }
+  }
+  function acClear() {
+    acUnwatch(false);
+    for (const c of acCursors.values()) c.root.remove();
+    acCursors.clear();
+    clearInterval(acTimer); acTimer = 0;
+    if (acRaf) cancelAnimationFrame(acRaf);
+    acRaf = 0;
+  }
+  // ---- page changes after an op
+  function acWatch(c) {
+    if (!document.body || typeof MutationObserver !== 'function') return;
+    acUnwatch(false);
+    const w = acW = { c, els: new Set(), flushT: 0, stopT: 0, dead: false };
+    w.stopT = setTimeout(() => acUnwatch(true), AC.WATCH_MS);
+    acObs = acObs || new MutationObserver(acOnMut);
+    acObs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden', 'aria-selected', 'aria-busy', 'disabled'] });
+  }
+  function acUnwatch(flush) {  // flush: the watch time is up (show what is left); else a new op starts (drop it)
+    const w = acW;
+    if (!w) return;
+    if (acObs) { if (flush) acOnMut(acObs.takeRecords()); acObs.disconnect(); }
+    acW = null;
+    clearTimeout(w.stopT);
+    if (!flush) { w.dead = true; clearTimeout(w.flushT); }
+    else if (w.els.size && !w.flushT) acFlush(w);
+  }
+  function acKeep(w, el) {
+    if (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement && !AC_TAGS.test(el.tagName) && !el.closest(AC_SKIP)) w.els.add(el);
+  }
+  function acOnMut(recs) {
+    const w = acW;
+    if (!w) return;
+    for (const m of recs) {
+      if (w.els.size > 400) break;
+      if (m.type === 'childList') {
+        for (const n of m.addedNodes) acKeep(w, n.nodeType === 1 ? n : n.parentElement);
+        if (m.removedNodes.length) acKeep(w, m.target);
+      } else acKeep(w, m.type === 'characterData' ? m.target.parentElement : m.target);
+    }
+    if (w.els.size && !w.flushT) w.flushT = setTimeout(() => { w.flushT = 0; acFlush(w); }, 250);  // a burst = one look
+  }
+  function acFlush(w) {
+    const c = w.c;
+    if (w.dead || acCursors.get(c.id) !== c || !glowOn() || document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (!acCanFly(now, c.lastFlyAt)) {
+      w.flushT = setTimeout(() => { w.flushT = 0; acFlush(w); }, AC.FLY_GAP - (now - c.lastFlyAt) + 10);
+      return;
+    }
+    const els = [...w.els].filter((e) => e.isConnected);
+    w.els.clear();
+    const vw = acVw(), vh = acVh();
+    const g = acCluster(els.map((e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; }), vw, vh);
+    if (!g || acEcho(g.rect, c.acts)) return;
+    c.changeAt = now;
+    c.acts.push(g.rect);  // later changes in the same region do not fly again
+    if (acArea(g.rect) > AC.BIG * vw * vh) { c.lastFlyAt = now; acScan(c, 'изменилось'); return; }
+    const tgt = g.idx.map((i) => els[i]).slice(0, 40);
+    acGo(c, tgt.length === 1 ? tgt[0] : tgt, 'изменилось');
+  }
+  // ---- hooks
+  function acBegin(cmd) {  // execute(): an op starts; cmd.agent ({id, name}, from the MCP server) says whose it is
+    try {
+      acCur = cmd && cmd.agent && typeof cmd.agent === 'object' ? cmd.agent : null;
+      acUnwatch(false);  // changes from now on belong to this op
+      const c = acCursors.get(String((acCur && acCur.id) || ''));
+      if (c) c.busy = true;
+      if (cmd && cmd.op === 'navigate') actionGlow(null, 'переход');
+    } catch (e) { /* the cursor never breaks an op */ }
+  }
+  function acEnd(cmd, ok) {  // execute(): the op is done (its result is being sent)
+    try {
+      const c = acCursors.get(String((acCur && acCur.id) || ''));
+      if (!c) return;
+      c.busy = false;
+      c.endAt = Date.now();
+      if (ok && cmd && AC_CHANGE_OPS.test(cmd.op) && glowOn()) {
+        c.acts = c.state !== 'dot' && c.rect ? [c.rect] : [];
+        acWatch(c);
+      }
+    } catch (e) { /* ignore */ }
+  }
+  // target: the element the op acts on, or null (the page)
   function actionGlow(target, label) {
     try {
-      const de = document.documentElement;
-      if (!de || !glowOn() || document.visibilityState === 'hidden') return;
-      if (!glowHost || glowHost.parentNode !== de) {
-        if (!glowHost) {
-          glowHost = document.createElement('div');
-          glowHost.setAttribute('data-cb-glow', '');
-          glowHost.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483646;pointer-events:none;';
-          glowRoot = glowHost.attachShadow({ mode: 'closed' });
-          const st = document.createElement('style'); st.textContent = GLOW_CSS; glowRoot.appendChild(st);
-        }
-        de.appendChild(glowHost);
-      }
-      for (const g of glows.filter((x) => x.target === target)) glowRemove(g);  // the same place again: restart
-      while (glows.length >= GLOW_MAX) glowRemove(glows[0]);
-      const box = document.createElement('div'); box.className = 'g';
-      const tag = document.createElement('div'); tag.className = 'l';
-      box.appendChild(tag); glowRoot.appendChild(box);
-      const g = { target: target || null, label: String(label || ''), box, tag, last: null, timer: 0 };
-      g.timer = setTimeout(() => glowRemove(g), GLOW_MS);
-      glows.push(g);
-      glowHost.style.visibility = glowHidden ? 'hidden' : '';
-      glowPlace(g);
-      if (!glowRaf) glowRaf = requestAnimationFrame(glowTick);
+      if (!glowOn() || document.visibilityState === 'hidden' || !acEnsureHost()) return;
+      const c = acFor(acCur);
+      c.busy = true;
+      if (target) acGo(c, target, label);
+      else if (label === 'читаю страницу') acScan(c, label);
+      else acPing(c, label);
     } catch (e) { /* a highlight must never break an action */ }
   }
-  function glowHide(on) { glowHidden = on; if (glowHost) glowHost.style.visibility = on ? 'hidden' : ''; }
+  function glowHide(on) { glowHidden = on; if (acHost) acHost.style.visibility = on ? 'hidden' : ''; if (!on) acLoop(); }
+  window.addEventListener('pagehide', () => {  // keep the cursors for the next page of this tab (same origin)
+    try {
+      const vw = acVw(), vh = acVh();
+      const list = [...acCursors.values()].filter((c) => c.state !== 'off').map((c) => {
+        const p = c.state === 'frame' && c.shown ? acRest(c.shown, vw, vh, c.slot) : (c.pos || { x: vw - 40, y: 40 });
+        return { id: c.id, name: c.name, x: Math.round(p.x), y: Math.round(p.y), at: Math.max(c.endAt, c.changeAt) || Date.now() };
+      });
+      if (list.length) sessionStorage.setItem(AC_KEY, JSON.stringify(list));
+    } catch (e) { /* storage off */ }
+    acUnwatch(false);
+    if (acRaf) cancelAnimationFrame(acRaf);
+    acRaf = 0;
+  });
+  setTimeout(() => {  // the previous page of this tab had cursors: they come back as particles
+    let list = null;
+    try { list = JSON.parse(sessionStorage.getItem(AC_KEY) || 'null'); sessionStorage.removeItem(AC_KEY); } catch (e) { return; }
+    if (!Array.isArray(list) || !list.length || !glowOn() || !acEnsureHost()) return;
+    const vw = acVw(), vh = acVh(), now = Date.now();
+    for (const s of list) {
+      if (!s || !(now - Number(s.at) < AC.FADE_MS - 1000)) continue;
+      const c = acFor({ id: s.id, name: s.name });
+      c.endAt = Number(s.at);
+      c.pos = { x: Math.min(vw - 12, Math.max(12, Number(s.x) || vw - 40)), y: Math.min(vh - 12, Math.max(12, Number(s.y) || 40)) };
+      acIdle(c);
+    }
+  }, 300);
 
   async function run(cmd) {
     switch (cmd.op) {
@@ -931,7 +1362,8 @@ ${defs}
         document.dispatchEvent(new CustomEvent('cb-script-fetch', { detail: JSON.stringify({ id, rid, url: String(url), method, body }) }));
       }),
       // panel.frame(iframe selector, op, arg): drive a media player inside a (cross-origin) iframe of this page
-      //   op: state | play | pause | seek(sec) | volume(0..1) | rate(x) | list(css or {sel, group}) | click({sel, i | text, group?, g?})
+      //   op: state | play | pause | seek(sec) | volume(0..1) | rate(x) | color (mean frame colour) | list(css or {sel, group})
+      //       | click({sel, i | text, group?, g?})
       //   (only frames that hold a <video>); resolves to the frame's answer, rejects after 4 s
       frame: (sel, op, arg) => new Promise((resolve, reject) => {
         const rid = Math.random().toString(36).slice(2);
@@ -1142,9 +1574,11 @@ ${defs}
     if (S.done.includes(cmd.id)) return;  // never run a command twice
     S.done.push(cmd.id); if (S.done.length > 200) S.done = S.done.slice(-100);
     S.busy = true; setStatus('busy', cmd.op);
+    acBegin(cmd);  // agent cursor: whose op this is
     let res;
     try { res = { id: cmd.id, ok: true, data: await run(cmd) }; } catch (e) { res = { id: cmd.id, ok: false, error: String((e && e.message) || e) }; }
     S.busy = false;
+    acEnd(cmd, res.ok);
     for (let i = 0; i < 3; i++) {  // the bridge waits for this answer
       const r = await api('POST', '/result', res, 10000);
       if (r && r.status === 200) break;
@@ -1404,6 +1838,16 @@ ${defs}
         case 'seek': v.currentTime = Math.max(0, Number(a) || 0); return answer({ r: true });
         case 'volume': v.volume = Math.min(1, Math.max(0, Number(a))); if (v.volume > 0) v.muted = false; return answer({ r: true });
         case 'rate': v.playbackRate = Number(a) || 1; return answer({ r: true });
+        case 'color': {  // the mean colour of the current frame (0..1 sRGB) and its luma: scene lighting that follows the film
+          const c = mediaOp.cv || (mediaOp.cv = document.createElement('canvas')); c.width = 32; c.height = 18;
+          const g = mediaOp.cg || (mediaOp.cg = c.getContext('2d', { willReadFrequently: true }));
+          if (!v.videoWidth) return answer({ r: null });
+          g.drawImage(v, 0, 0, 32, 18);
+          const px = g.getImageData(0, 0, 32, 18).data; let r = 0, gg = 0, b = 0, hi = 0;
+          for (let i = 0; i < px.length; i += 4) { r += px[i]; gg += px[i + 1]; b += px[i + 2]; hi = Math.max(hi, px[i] + px[i + 1] + px[i + 2]); }
+          const n = px.length / 4 * 255;
+          return answer({ r: { rgb: [r / n, gg / n, b / n], luma: (0.2126 * r + 0.7152 * gg + 0.0722 * b) / n, peak: hi / 765 } });
+        }
         case 'list': {  // arg: css, or {sel, group}: items matching sel, g = index of their closest `group` ancestor
           const q = typeof a === 'string' ? { sel: a } : (a || {});
           const groups = q.group ? [...document.querySelectorAll(String(q.group))] : [];
