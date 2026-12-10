@@ -473,6 +473,17 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-plist .ec-pill { width: 100%; justify-content: flex-start; align-items: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: 6px; padding: 4px 8px; }
 .ec .ec-plist .ec-pill .ec-pdot { margin-top: 5px; }
 .ec-pop-row { flex-wrap: nowrap; }
+.ec-inrow { display: flex; gap: 4px; align-items: center; }
+.ec-inrow .ec-field { flex: 1; min-width: 0; padding: 4px 8px; font-size: 12.5px; }
+.ec-inrow button { flex: none; }
+.ec-bad { color: var(--err); }
+.ec-job { display: flex; flex-direction: column; gap: 1px; padding: 3px 2px; border-bottom: 1px solid var(--line); min-width: 0; }
+.ec-job:last-child { border-bottom: 0; }
+.ec-job.off { opacity: .65; }
+.ec-job-t { font-weight: 500; font-size: 12.5px; overflow-wrap: anywhere; }
+.ec-job-m { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ec-tbtns-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.ec .ec-tbtns-row button { padding: 1px 8px; font-size: 11.5px; }
 .ec .ec-pop-row button { flex: 1 1 auto; min-width: 0; padding: 5px 6px; white-space: normal; }
 .ec .ec-pop-del { width: 100%; text-align: left; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .ec-trow { transition: none !important; } }
@@ -964,10 +975,171 @@ function Toasts({ s, store }) {
     pageHost());
 }
 
+// ------------------------------------------------------------------ infra: «Открыть Claude…», Cron, requests to infra (docs/INFRA.md)
+const fmtWhen = (v) => {
+  if (!v && v !== 0) return '';
+  const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+};
+const targetOf = (t) => (!t ? '' : typeof t === 'string' ? t : t.kind === 'infra' ? 'инфра' : (t.folder || t.origin || t.kind || ''));
+const routeLine = (r, origins) => {
+  const d = (r && r.decision) || {};
+  const o = origins.find((x) => x.id === (d.origin || r.delivered_to));
+  const why = d.reason ? ' (' + d.reason + ')' : '';
+  const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
+  if (d.action === 'infra') return '→ инфра' + why;
+  if (d.action === 'send') return '→ сессия ' + (o ? (o.title || o.folder || o.name || o.id) : (d.origin || r.delivered_to || '')) + why;
+  if (d.action === 'continue') return '→ Claude --continue в ' + base(d.folder) + why;
+  return '→ новый Claude в ' + base(d.folder) + why;
+};
+
+function InfraMenu({ s, store, open, focusN }) {
+  const [prompt, setPrompt] = useState('');
+  const [routeMsg, setRouteMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [cronOpen, setCronOpen] = useState(false);
+  const [jobs, setJobs] = useState(null);
+  const [cronErr, setCronErr] = useState('');
+  const [cronText, setCronText] = useState('');
+  const [cronBusy, setCronBusy] = useState('');
+  const [confirmId, setConfirmId] = useState('');
+  const [reqOpen, setReqOpen] = useState(false);
+  const [reqs, setReqs] = useState(null);
+  const [reqErr, setReqErr] = useState('');
+  const [reqText, setReqText] = useState('');
+  const [reqBusy, setReqBusy] = useState(false);
+  const inRef = useRef(null);
+  useEffect(() => { if (focusN && inRef.current) inRef.current.focus({ preventScroll: false }); }, [focusN]);
+  const loadCron = useCallback(async () => {
+    try { setJobs(await store.cronList()); setCronErr(''); } catch (e) { setCronErr(store.infraErr(e)); }
+  }, [store]);
+  const loadReqs = useCallback(async () => {
+    try { setReqs(await store.infraRequests()); setReqErr(''); } catch (e) { setReqErr(store.infraErr(e)); }
+  }, [store]);
+  useEffect(() => {  // polled only while the menu is open and the section is expanded
+    if (!open || !cronOpen) return undefined;
+    loadCron();
+    const t = setInterval(loadCron, 6000);
+    return () => clearInterval(t);
+  }, [open, cronOpen, loadCron]);
+  useEffect(() => {
+    if (!open || !reqOpen) return undefined;
+    loadReqs();
+    const t = setInterval(loadReqs, 6000);
+    return () => clearInterval(t);
+  }, [open, reqOpen, loadReqs]);
+  const keys = (fn) => (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); fn(); } };
+  const send = async () => {
+    const text = prompt.trim();
+    if (!text || busy) return;
+    setBusy(true); setRouteMsg('… выбираю, куда отправить');
+    try {
+      const r = await store.routePrompt(text);
+      if (!r || r.ok === false) throw new Error((r && r.error) || 'нет ответа');
+      setRouteMsg(routeLine(r, s.origins || [])); setPrompt('');
+    } catch (e) { setRouteMsg('✗ ' + clip(store.infraErr(e), 120)); }
+    setBusy(false);
+  };
+  const addCron = async () => {
+    const text = cronText.trim();
+    if (!text || cronBusy) return;
+    setCronBusy('add'); setCronErr('');
+    try {
+      const r = await store.cronAdd(text);
+      if (!r || r.ok === false) throw new Error((r && r.error) || 'нет ответа');
+      setCronText(''); await loadCron();
+    } catch (e) { setCronErr(clip(store.infraErr(e), 120)); }
+    setCronBusy('');
+  };
+  const jobAct = async (id, what, fn) => {
+    setCronBusy(id + what); setCronErr('');
+    try { const r = await fn(); if (r && r.ok === false) throw new Error(r.error || 'ошибка'); await loadCron(); } catch (e) { setCronErr(clip(store.infraErr(e), 120)); }
+    setCronBusy(''); setConfirmId('');
+  };
+  const addReq = async () => {
+    const text = reqText.trim();
+    if (!text || reqBusy) return;
+    setReqBusy(true); setReqErr('');
+    try {
+      const r = await store.infraRequest(text);
+      if (!r || r.ok === false) throw new Error((r && r.error) || 'нет ответа');
+      setReqText(''); await loadReqs();
+    } catch (e) { setReqErr(clip(store.infraErr(e), 120)); }
+    setReqBusy(false);
+  };
+  return (
+    <>
+      <section className="ec-dsec ec-route" aria-label="Открыть Claude">
+        <div className="ec-dsec-title"><span>Открыть Claude…</span></div>
+        <div className="ec-inrow">
+          <input ref={inRef} className="ec-field" value={prompt} placeholder="Что сделать? Claude сам выберет сессию" aria-label="Запрос для Claude"
+            onChange={(e) => setPrompt(e.target.value)} onKeyDown={keys(send)} />
+          <button className="ec-primary" disabled={busy || !prompt.trim()} onClick={send}>Открыть</button>
+        </div>
+        {routeMsg ? <div className="ec-pop-msg" role="status">{routeMsg}</div> : null}
+      </section>
+      <section className="ec-dsec ec-cron" aria-label="Cron">
+        <div className="ec-dlist"><button aria-expanded={cronOpen} onClick={() => setCronOpen((v) => !v)}>{(cronOpen ? '▾ ' : '▸ ') + 'Cron' + (jobs && jobs.length ? ' (' + jobs.length + ')' : '')}</button></div>
+        {cronOpen ? (
+          <>
+            <div className="ec-inrow">
+              <input className="ec-field" value={cronText} placeholder="Новая задача словами…" aria-label="Новая задача cron словами"
+                onChange={(e) => setCronText(e.target.value)} onKeyDown={keys(addCron)} />
+              <button className="ec-primary" disabled={!!cronBusy || !cronText.trim()} onClick={addCron}>{cronBusy === 'add' ? '…' : 'Создать'}</button>
+            </div>
+            {cronErr ? <div className="ec-pop-msg ec-bad" role="status">{cronErr}</div> : null}
+            {jobs && !jobs.length && !cronErr ? <div className="ec-note">Задач нет</div> : null}
+            {(jobs || []).map((j) => {
+              const on = j.enabled !== false;
+              return (
+                <div key={j.id} className={'ec-job' + (on ? '' : ' off')}>
+                  <div className="ec-job-t" title={j.prompt || ''}>{j.title || j.id}</div>
+                  <div className="ec-job-m">{(j.summary_ru || '') + (j.cron ? ' · ' + j.cron : '') + (targetOf(j.target) ? ' · → ' + targetOf(j.target) : '')}</div>
+                  <div className="ec-job-m">{(on && j.next_run ? 'дальше: ' + fmtWhen(j.next_run) : on ? '' : 'выключено') + (j.last_result ? ' · итог: ' + clip(String(j.last_result), 60) : '')}</div>
+                  <div className="ec-tbtns-row">
+                    <button disabled={!!cronBusy} onClick={() => jobAct(j.id, 'u', () => store.cronUpdate(j.id, { enabled: !on }))}>{on ? 'Выкл' : 'Вкл'}</button>
+                    <button disabled={!!cronBusy} onClick={() => jobAct(j.id, 'r', () => store.cronRun(j.id))}>Запустить сейчас</button>
+                    {confirmId === j.id
+                      ? <><button className="ec-pop-del" disabled={!!cronBusy} onClick={() => jobAct(j.id, 'd', () => store.cronRemove(j.id))}>Точно удалить</button><button onClick={() => setConfirmId('')}>Отмена</button></>
+                      : <button disabled={!!cronBusy} onClick={() => setConfirmId(j.id)}>Удалить</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        ) : null}
+      </section>
+      <section className="ec-dsec ec-reqs" aria-label="Запросы к инфре">
+        <div className="ec-dlist"><button aria-expanded={reqOpen} onClick={() => setReqOpen((v) => !v)}>{(reqOpen ? '▾ ' : '▸ ') + 'Запросы к инфре' + (reqs && reqs.length ? ' (' + reqs.length + ')' : '')}</button></div>
+        {reqOpen ? (
+          <>
+            <div className="ec-inrow">
+              <input className="ec-field" value={reqText} placeholder="Что нужно от инфры?" aria-label="Новый запрос к инфре"
+                onChange={(e) => setReqText(e.target.value)} onKeyDown={keys(addReq)} />
+              <button className="ec-primary" disabled={reqBusy || !reqText.trim()} onClick={addReq}>Отправить</button>
+            </div>
+            {reqErr ? <div className="ec-pop-msg ec-bad" role="status">{reqErr}</div> : null}
+            {reqs && !reqs.length && !reqErr ? <div className="ec-note">Открытых запросов нет</div> : null}
+            {(reqs || []).filter((r) => r.status !== 'done' && r.status !== 'rejected').map((r) => (
+              <div key={r.id} className="ec-job" title={r.task}>
+                <div className="ec-job-t">{clip(String(r.task || ''), 90)}</div>
+                <div className="ec-job-m">{(r.from_folder || '?') + ' · ' + (r.status || 'new') + (r.agent ? ' · ' + r.agent : '')}</div>
+              </div>
+            ))}
+          </>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
 function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
   const [open, setOpen] = useState(false);
   const [projOpen, setProjOpen] = useState(false);
   const [note, setNote] = useState('');
+  const [routeFocus, setRouteFocus] = useState(0);
   const btnRef = useRef(null);
   const panelRef = useRef(null);
   const clusterRef = useRef(null);
@@ -1018,6 +1190,15 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
     win.addEventListener('cb-origin', h);
     return () => win.removeEventListener('cb-origin', h);
   }, [store]);
+  useEffect(() => {  // Alt+Shift+C in the userscript: open ⋮ and focus «Открыть Claude…» (the ack tells it this console is here)
+    const win = DOC.defaultView || window;
+    const h = () => {
+      try { win.dispatchEvent(new CustomEvent('cb-route-ack')); } catch (_) { /* no CustomEvent */ }
+      setOpen(true); setRouteFocus((n) => n + 1);
+    };
+    win.addEventListener('cb-route-open', h);
+    return () => win.removeEventListener('cb-route-open', h);
+  }, []);
   const shown = store.isShown ? store.isShown() : null;
   const pinned = s.ui.pinned || [];
   const task = s.ui.task && ((s.ui.task.links && s.ui.task.links.length) || s.ui.task.title) ? s.ui.task : null;
@@ -1111,6 +1292,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub }) {
             })}
           </section>
         ) : null}
+        {open ? <InfraMenu s={s} store={store} open={open} focusN={routeFocus} /> : null}
         {rest}
       </div>
     </div>,

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.8
-// @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
+// @version      3.9
+// @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens the «Открыть Claude…» field of the ⋮ menu). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addElement
@@ -1140,6 +1140,18 @@ ${defs}
       });
     } catch (e) { resolve(null); }
   });
+  // Alt+Shift+C: open the console's ⋮ menu on «Открыть Claude…» (the prompt router, POST /api/route). The old quickLaunch
+  // (Claude --continue in the last folder) stays only as the fallback when no console answers or the server has no /api/route.
+  async function routeOrLaunch() {
+    let acked = false;
+    const onAck = () => { acked = true; };
+    window.addEventListener('cb-route-ack', onAck);
+    try { window.dispatchEvent(new CustomEvent('cb-route-open')); } catch (_) { /* no CustomEvent */ }
+    await new Promise((r) => setTimeout(r, 400));
+    window.removeEventListener('cb-route-ack', onAck);
+    if (acked) return;
+    quickLaunch();  // no console on this page: the old way
+  }
   async function connectOrigin(o) {  // a real click on the menu item: switch the console at once, share the tab, tell that session
     closeMenu();
     const label = o.folder || o.name || o.id;
@@ -1236,7 +1248,7 @@ ${defs}
   }
   if (IS_TOP) {
     document.addEventListener('keydown', (e) => {  // Alt+Shift+C: open Claude in the last folder
-      if (e.isTrusted && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); e.stopPropagation(); quickLaunch(); }
+      if (e.isTrusted && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); e.stopPropagation(); routeOrLaunch(); }
     }, true);
     document.addEventListener('mousedown', (e) => { if (menu && !ours(e)) closeMenu(); }, true);
   }
