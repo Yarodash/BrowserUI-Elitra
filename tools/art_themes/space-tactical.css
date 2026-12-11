@@ -1,0 +1,30 @@
+/*VARS*/
+  --bg: #0e0c0a; --panel: #1a1510; --panel2: #231c14; --line: #b9854a40; --line2: #b9854a99;
+  --fg: #f0e6d6; --fg-strong: #fff6e8; --muted: #b09470; --accent: #e0a050; --accent-bg: #e0a05022;
+  --name: #ffc880; --gt: #ffc880; --ok: #8fd08a; --warn: #e0a050; --err: #ff6a4a;
+  --ui: "Cascadia Mono", Consolas, "Lucida Console", monospace; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #e0a050; --a-sel-fg: #0e0c0a;
+  --a-rad: 16px; --a-win-bg: linear-gradient(135deg, #e8b878 0%, #a8733a 30%, #5a3a1c 55%, #b9854a 80%, #7a5530 100%); --a-win-bd: 9px solid transparent;
+  --a-win-sh: inset 0 0 0 1px #ffe0b8, inset 0 0 0 2px #2a1a0a, inset 0 0 0 4px #8a5a2a, 0 0 0 1px #0a0806, 0 12px 30px #000d;
+  --a-body-bg: transparent;
+  --a-th: 30px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-title-fg: #f0e6d6; --a-title-font: 700 15px/1 var(--ui); --a-ico-c: #e0a050; --a-ico-s: 14px; --a-ico-l: 12px;
+  --a-wb-fg: #e0a050; --a-wb-bd: 0; --a-wb-w: 24px; --a-wb-h: 20px; --a-wb-hover: #e0a05033; --a-x-hover: #ff6a4a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 10px 0; --a-tabs-gap: 5px;
+  --a-tab-bg: #1a1510; --a-tab-fg: #c8a47a; --a-tab-bd: 1px solid #b9854a; --a-tab-r: 7px 7px 0 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #2a2016; --a-tab-on-bg: #2a2016; --a-tab-on-fg: #fff6e8; --a-tab-on-bd: 1px solid #e0a050; --a-tab-on-sh: 0 0 8px #e0a05044, inset 0 0 6px #e0a05033;
+  --a-btn-bg: #1a1510; --a-btn-fg: #e0a050; --a-btn-bd: 1px solid #b9854a; --a-btn-r: 4px; --a-btn-hover: #e0a05030; --a-btn-hover-fg: #fff6e8; --a-btn-hover-sh: 0 0 8px #e0a05066; --a-prim-bg: #e0a050; --a-prim-fg: #0e0c0a;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #e0a050;
+  --a-term-bg: transparent; --a-term-fg: #f0e6d6; --a-term-dim: #b09470; --a-cur: #e0a050; --a-cur-sh: 0 0 8px #e0a050; --a-term-pad: 10px 190px 6px 14px; --a-scroll: #b9854a88;
+  --a-post-bg: #1a1510; --a-post-bd: 1px solid #b9854a77; --a-post-r: 5px; --a-mine-bg: #2a2016; --a-input-bg: #0a0806; --a-input-bd: 1px solid #b9854a;
+  --a-menu-bg: #14100c; --a-menu-bd: 2px solid #b9854a; --a-menu-r: 12px; --a-menu-sh: 0 12px 30px #000c; --a-cl-bg: #14100c; --a-cl-bd: 2px solid #b9854a; --a-cl-fg: #e0a050; --a-bar-fill: #e0a050; --a-form-bg: #14100c;
+/*EXTRA*/
+#elitra-root .elitra-win > #elitra-console { border-radius: 9px !important; background: radial-gradient(ellipse at 30% 25%, #1c1610, #0b0907 75%) !important; box-shadow: inset 0 0 0 2px #1a1006, inset 0 0 0 3px #b9854a88, inset 0 0 16px #000 !important; }
+.ec .ec-grip { margin: 0 4px; }
+.ec .ec-grip::after { padding: 0 90px; background: linear-gradient(90deg, transparent, #b9854a55 20%, #b9854a55 80%, transparent); height: 22px; top: 4px; bottom: auto; border-top: 1px solid #e0a05088; border-bottom: 1px solid #e0a05088; left: 50%; right: auto; transform: translateX(-50%); }
+.ec-main { margin: 0 12px 12px; position: relative; }
+.ec-stabs-wrap { margin: 0 8px; }
+.ec-term { background: #0c0a08; border: 1px solid #b9854a; border-radius: 8px; box-shadow: inset 0 0 20px #000; overflow: hidden; }
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 6px; bottom: 6px; width: 176px; pointer-events: none; background: url(@space-tactical-side.svg) center top / 176px auto no-repeat; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #e0a050; color: #0e0c0a; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #e0a050; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e0a050; text-transform: uppercase; letter-spacing: .1em; }
+.ec .ec-tile-s { color: #e0a050; }

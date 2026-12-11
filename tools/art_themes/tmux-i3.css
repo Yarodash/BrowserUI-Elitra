@@ -1,0 +1,28 @@
+/*VARS*/
+  --bg: #120d0a; --panel: #1b1410; --panel2: #241a14; --line: #a8733a44; --line2: #a8733a99;
+  --fg: #f0e2d0; --fg-strong: #fff6e8; --muted: #b8997a; --accent: #d9904a; --accent-bg: #d9904a22;
+  --name: #e8b070; --gt: #e8b070; --ok: #8fd08a; --warn: #d9904a; --err: #e8604a;
+  --ui: "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 13px/1.4 var(--ui); --a-sel: #d9904a; --a-sel-fg: #120d0a;
+  --a-rad: 8px; --a-win-bg: #120d0a; --a-win-bd: 2px solid #a8733a; --a-win-sh: 0 0 0 1px #0a0604, 0 12px 30px #000c;
+  --a-body-bg: #120d0a;
+  --a-th: 30px; --a-title-bg: linear-gradient(180deg, #b8834a, #8a5a2c); --a-title-bd: 1px solid #4a2c14; --a-title-fg: #fff2dc; --a-title-font: 700 15px/1 var(--ui); --a-ico-c: #ffd9a0; --a-ico-s: 15px; --a-ico-l: 12px; --a-tl: 34px; --a-title-ts: 0 1px 0 #4a2c14;
+  --a-wb-bg: linear-gradient(180deg, #d8b48a, #a87a48); --a-wb-fg: #3a2410; --a-wb-bd: 1px solid #4a2c14; --a-wb-r: 3px; --a-wb-w: 24px; --a-wb-h: 20px; --a-wb-gap: 4px; --a-wb-hover: linear-gradient(180deg, #ecd0a8, #bf9158); --a-wb-hover-fg: #1a0e04;
+  --a-x-bg: linear-gradient(180deg, #d8b48a, #a87a48); --a-x-fg: #3a2410; --a-x-hover: #e8604a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #120d0a; --a-tabs-bd: 0; --a-tabs-pad: 6px 8px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: #1b1410; --a-tab-fg: #b8997a; --a-tab-bd: 1px solid #a8733a66; --a-tab-r: 6px 6px 0 0; --a-tab-font: 600 12.5px/1.3 var(--ui); --a-tab-hover: #241a14; --a-tab-on-bg: #2a1e16; --a-tab-on-fg: #fff6e8; --a-tab-on-bd: 1px solid #d9904a;
+  --a-btn-bg: #241a14; --a-btn-fg: #f0e2d0; --a-btn-bd: 1px solid #a8733a88; --a-btn-r: 5px; --a-btn-hover: #3a2a1c; --a-btn-hover-fg: #fff; --a-prim-bg: #d9904a; --a-prim-fg: #120d0a;
+  --a-bar-bg: #120d0a; --a-bar-bd: 0; --a-bar-fg: #d9904a;
+  --a-term-bg: #1b1410; --a-term-fg: #f0e2d0; --a-term-dim: #b8997a; --a-cur: #d9904a; --a-term-pad: 8px 192px 6px 14px; --a-scroll: #a8733a88;
+  --a-post-bg: #1b1410; --a-post-bd: 1px solid #a8733a55; --a-post-r: 10px; --a-mine-bg: #2a1e16; --a-input-bg: #0c0806; --a-input-bd: 1px solid #a8733a88;
+  --a-menu-bg: #1b1410; --a-menu-bd: 1px solid #d9904a; --a-menu-r: 8px; --a-menu-sh: 0 12px 30px #000c; --a-cl-r: 8px; --a-cl-bg: #1b1410; --a-cl-bd: 1px solid #d9904a; --a-cl-fg: #d9904a; --a-bar-fill: #d9904a; --a-form-bg: #1b1410;
+/*EXTRA*/
+#elitra-root .elitra-win > #elitra-console { border-radius: 6px !important; background: #120d0a !important; }
+.ec-main { margin: 0 8px 8px; position: relative; }
+.ec-term { background: #1b1410; border: 1px solid #a8733a77; border-radius: 3px; overflow: hidden; }
+.ec-term::before { content: "Chat"; flex: none; padding: 5px 10px 3px; color: #f0e2d0; font: 700 14px/18px var(--ui); background: #1b1410; }
+.ec-tbar { background: #1b1410; border-top: 1px solid #a8733a33; border-bottom: 1px solid #a8733a33; }
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 4px; bottom: 6px; width: 176px; pointer-events: none; background: url(@tmux-i3-side.svg) center top / 176px auto no-repeat; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #d9904a; color: #120d0a; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #e8b070; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e8b070; }

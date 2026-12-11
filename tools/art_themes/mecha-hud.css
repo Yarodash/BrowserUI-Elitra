@@ -1,0 +1,32 @@
+/*VARS*/
+  --bg: #120e0a; --panel: #201710; --panel2: #2a1e14; --line: #a8733a44; --line2: #a8733a99;
+  --fg: #f0e2d0; --fg-strong: #fff6e8; --muted: #b8997a; --accent: #d9904a; --accent-bg: #d9904a22;
+  --name: #e8b070; --gt: #e8b070; --ok: #8fd08a; --warn: #d9904a; --err: #e8604a;
+  --ui: "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 13px/1.4 var(--ui); --a-sel: #d9904a; --a-sel-fg: #120e0a;
+  --a-rad: 0; --a-win-bg: linear-gradient(135deg, #e0a868 0%, #a8733a 30%, #5a3a1c 55%, #b8834a 80%, #7a5530 100%); --a-win-bd: 10px solid transparent; --a-win-sh: none;
+  --a-body-bg: transparent;
+  --a-th: 32px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-title-fg: #2a1808; --a-title-font: 700 15px/1 var(--ui); --a-ico-c: #d9904a; --a-ico-s: 14px; --a-ico-l: 22px;
+  --a-wb-fg: #d9904a; --a-wb-bd: 0; --a-wb-w: 22px; --a-wb-h: 18px; --a-wb-hover: #d9904a33; --a-x-hover: #e8604a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 22px 0; --a-tabs-gap: 5px;
+  --a-tab-bg: #201710; --a-tab-fg: #c8a47a; --a-tab-bd: 1px solid #a8733a; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #2a1e14; --a-tab-on-bg: #2a1e14; --a-tab-on-fg: #fff6e8; --a-tab-on-bd: 1px solid #e0a868;
+  --a-btn-bg: #2a1d12; --a-btn-fg: #ffe0b8; --a-btn-bd: 1px solid #a8733a; --a-btn-r: 0; --a-btn-hover: #4a3220; --a-btn-hover-fg: #fff; --a-prim-bg: #d9904a; --a-prim-fg: #120e0a;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #d9904a;
+  --a-term-bg: transparent; --a-term-fg: #f0e2d0; --a-term-dim: #b8997a; --a-cur: #d9904a; --a-term-pad: 8px 168px 6px 134px; --a-scroll: #a8733a88;
+  --a-post-bg: #201710; --a-post-bd: 1px solid #a8733a77; --a-post-r: 0; --a-mine-bg: #2a1e14; --a-input-bg: #0c0806; --a-input-bd: 1px solid #a8733a;
+  --a-menu-bg: #1a120c; --a-menu-bd: 2px solid #a8733a; --a-menu-r: 0; --a-menu-sh: 0 12px 30px #000c; --a-cl-r: 0; --a-cl-bg: #1a120c; --a-cl-bd: 2px solid #a8733a; --a-cl-fg: #d9904a; --a-bar-fill: #d9904a; --a-form-bg: #1a120c;
+/*EXTRA*/
+#elitra-root .elitra-win { clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px) !important; filter: drop-shadow(0 6px 14px #000a) !important; }
+#elitra-root .elitra-win > #elitra-console { position: relative !important; border-radius: 0 !important; background: radial-gradient(ellipse at 50% 45%, #231a10, #0f0b08 80%) !important;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px) !important; box-shadow: inset 0 0 0 2px #a8733a88 !important; }
+.ec .ec-grip::after { padding: 8px 70px; height: 24px; top: 0; bottom: auto; background: linear-gradient(180deg, #e0a868, #a8733a); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%); }
+.ec .ec-grip { margin: 0 6px; }
+.ec-main { margin: 0 14px 6px; padding-bottom: 36px; position: relative; }
+.ec-main::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; pointer-events: none; background: url(@mecha-hud-bottom.svg) center 0 / auto 30px no-repeat; }
+.ec-term { background: transparent; border: 1px solid #a8733a55; }
+.ec-term-box::before { content: ""; position: absolute; left: 6px; top: 6px; width: 120px; bottom: 6px; pointer-events: none; background: url(@mecha-hud-left.svg) left top / 120px auto no-repeat; }
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 6px; width: 150px; bottom: 6px; pointer-events: none; background: url(@mecha-hud-right.svg) right top / 150px auto no-repeat; }
+.ec-term::after { content: ""; position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; pointer-events: none; opacity: .38; background: url(@mecha-hud-reticle.svg) center / 100% 100% no-repeat; z-index: 1; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #d9904a; color: #120e0a; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #e8b070; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e8b070; text-transform: uppercase; letter-spacing: .08em; }

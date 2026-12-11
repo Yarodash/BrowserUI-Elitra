@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="176" height="300" viewBox="0 0 176 300" font-family="Consolas,monospace" font-size="8.5" font-weight="700">
+<rect x="1" y="1" width="174" height="14" fill="#7a5530"/><text x="8" y="11" fill="#ffe0b8" letter-spacing="1">TACTICAL DETAILS</text>
+<rect x="1" y="15" width="174" height="130" fill="#0d0b08" stroke="#b9854a" stroke-width="1.5"/>
+<g stroke="#b9854a" stroke-opacity=".25"><path d="M20 15v130M40 15v130M60 15v130M80 15v130M100 15v130M120 15v130M140 15v130M160 15v130M1 35h174M1 55h174M1 75h174M1 95h174M1 115h174M1 135h174"/></g>
+<g transform="translate(88 80) rotate(-22)" fill="none" stroke="#e0a050" stroke-opacity=".8"><ellipse rx="62" ry="26"/><ellipse rx="44" ry="18" stroke-opacity=".6"/><ellipse rx="28" ry="11" stroke-opacity=".5"/>
+<g><circle cx="62" cy="0" r="3" fill="#ffd090" stroke="none"/><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="14s" repeatCount="indefinite"/></g>
+<g><circle cx="-44" cy="0" r="2.4" fill="#6ab0ff" stroke="none"/><animateTransform attributeName="transform" type="rotate" from="360" to="0" dur="9s" repeatCount="indefinite"/></g></g>
+<circle cx="88" cy="80" r="11" fill="#e08a30" stroke="#ffd090"><animate attributeName="r" values="11;12.5;11" dur="3s" repeatCount="indefinite"/></circle>
+<circle cx="88" cy="80" r="18" fill="none" stroke="#ffd090" stroke-opacity=".5"/>
+<rect x="1" y="154" width="174" height="14" fill="#7a5530"/><text x="8" y="164" fill="#ffe0b8" letter-spacing="1">TRAJECTORY DATA</text>
+<rect x="1" y="168" width="174" height="68" fill="#0d0b08" stroke="#b9854a" stroke-width="1.5"/>
+<g fill="#d8b890"><text x="8" y="184">Category:acq</text><text x="8" y="202">Station:</text><text x="8" y="220">Fllomation:</text></g>
+<g fill="#ffe0b8" text-anchor="end"><text x="168" y="184">3.03 Fb/s<animate attributeName="opacity" values="1;.4;1;1" dur="4s" repeatCount="indefinite"/></text><text x="168" y="202">2288 Mhz</text><text x="168" y="220">49.8nz<animate attributeName="opacity" values="1;1;.4;1" dur="5s" repeatCount="indefinite"/></text></g>
+<rect x="1" y="246" width="174" height="48" rx="3" fill="#2a2016" stroke="#b9854a" stroke-width="1.5"/><rect x="5" y="250" width="166" height="40" rx="2" fill="none" stroke="#e0a050" stroke-opacity=".6"/>
+<text x="88" y="275" text-anchor="middle" font-size="10.5" fill="#ffe0b8" letter-spacing="1">MISSION STATUS BAR</text>
+<rect x="1" y="246" width="174" height="48" rx="3" fill="#ffd090" opacity="0"><animate attributeName="opacity" values="0;.12;0" dur="3.5s" repeatCount="indefinite"/></rect>
+</svg>

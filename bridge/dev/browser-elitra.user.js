@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.28
+// @version      3.32
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -660,7 +660,7 @@
   const AC = {
     FLY_MIN: 350, FLY_MAX: 600, FLY_PX: 0.3,  // flight: 350 ms + 0.3 ms per px, at most 600 ms
     BEND: 0.22, BEND_MAX: 120,                // the curve bulges sideways by 22% of the distance, at most 120 px
-    IDLE_MS: 1500, FADE_MS: 75000,            // no op for 1.5 s: particle; for 75 s (no turn signal): gone
+    IDLE_MS: 400, FADE_MS: 75000,             // no op for 0.4 s: particle; for 75 s (no turn signal): gone
     BUSY_MAX: 15 * 60000, DONE_MS: 2600,      // the session's turn still going: kept up to 15 min; turn over: «готово» 2.6 s
     TURN_POLL: 1500,                          // ask the bridge for the sessions' turn state every 1.5 s (while a cursor is up)
     WATCH_MS: 1800, FLY_GAP: 400,             // page changes are watched 1.8 s after an op; one flight per 400 ms
@@ -673,7 +673,7 @@
     BURST_MS: 700, SAT_MAX: 4,                // ops of one session < 0.7 s apart: one burst; at most 4 satellites
     TYPE_CPS: 60, TYPE_MAX: 1500, TYPE_VISIBLE: 54, TYPE_TAIL: 10,  // typing: ~60 chars/s, ≤1.5 s a field; long texts:
     TYPE_TAIL_MS: 45,                         //   the first 54 chars one by one, the rest in 10 growing chunks 45 ms apart
-    DOCK_MS: 5000, FLOAT_MS: 900,             // thinking 5 s: the particle floats (0.9 s) to the top-right dock
+    DOCK_MS: 400, FLOAT_MS: 900,              // 0.4 s after the op (was 5 s): the particle floats (0.9 s) to the top-right dock
     TIP_MS: 150,                              // the mouse rests on a particle / caption: its card after 150 ms
   };
   function acHue(id) {  // a stable hue per agent id (FNV-1a)
@@ -1881,7 +1881,7 @@
       }
       case 'click': {
         const el = findTarget(cmd.selector, cmd.text);
-        if (looksLikeSend(el)) throw new Error('refused: "' + clip(squash(el.innerText || el.value), 40) + '" looks like a send / submit button; Yarik presses it himself');
+        // Yarik 2026-12-10: the bridge no longer refuses send / submit buttons; Claude's own rules decide when to send (see memory)
         if (glowOn() && !acReduced() && document.visibilityState !== 'hidden') { actionGlow(el, 'клик'); await acIntoView(el, 'center'); }
         else { el.scrollIntoView({ block: 'center' }); actionGlow(el, 'клик'); }
         hvAway(el);  // the virtual mouse of an earlier hover leaves
@@ -2946,8 +2946,8 @@ ${defs}
   // its settings, see armChild). A change of cbConsole made in another tab never moves this tab's console.
   // (function declarations, no consts: publishState may run before this point of boot)
   // the only keys the tabs share live (they describe the sessions' terminals, not the place of the window); keys written
-  // through prefs.set today: geo, open, full, min, mini, proj, origin, originLabel, term (per tab), tchat (shared)
-  function sharedKeys() { return ['tchat']; }  // (a function: publishState may run before this point of boot)
+  // through prefs.set today: geo, open, full, min, mini, proj, origin, originLabel, term (per tab), tchat + order (shared)
+  function sharedKeys() { return ['tchat', 'order']; }  // (a function: publishState may run before this point of boot)
   function perTab(k) { return !sharedKeys().includes(k); }
   function consolePrefs() { try { const v = GM_getValue('cbConsole', null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
   function publishConsole() {

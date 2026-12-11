@@ -1,0 +1,55 @@
+/*VARS*/
+  --bg: #0e0b08; --panel: #3a2812; --panel2: #4a331a; --line: #d9b46a40; --line2: #d9b46a80;
+  --fg: #efe6cf; --fg-strong: #fff8e6; --muted: #b59b6a; --accent: #e6c57c; --accent-bg: #e6c57c26;
+  --name: #f1d58f; --gt: #cfe08a; --ok: #8fc65a; --warn: #e0a030; --err: #d94a3a;
+  --ui: Georgia, "Palatino Linotype", "Book Antiqua", serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #e6c57c; --a-sel-fg: #1a1006;
+  --a-rad: 16px;
+  --a-win-bg: radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) 4px 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px top 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) left 4px bottom 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px bottom 4px / 13px 13px no-repeat,
+    linear-gradient(135deg, #e9cd8c 0%, #b98a3c 25%, #7a5220 55%, #c79a4c 80%, #8a6126 100%);
+  --a-win-bd: 15px solid transparent;
+  --a-win-sh: inset 0 0 0 1px #f7e3ae, inset 0 0 0 2px #3a2410, inset 0 0 0 4px #a8793a, 0 0 0 2px #1a1006, 0 12px 30px #000d;
+  --a-body-bg: transparent;
+  --a-th: 40px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-ico-l: 12px;
+  --a-title-fg: #3a2410; --a-title-font: 700 16px/1 var(--ui); --a-ico-c: #e6c57c; --a-ico-s: 16px;
+  --a-wb-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-wb-fg: #2a1a08; --a-wb-bd: 1px solid #2a1a08; --a-wb-r: 50%; --a-wb-w: 22px; --a-wb-h: 22px; --a-wb-gap: 5px;
+  --a-wb-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-wb-hover-fg: #1a1006; --a-x-bg: linear-gradient(180deg, #e08a6a, #8a2a1a); --a-x-fg: #fff2e0; --a-x-hover: #d94a3a;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 8px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-tab-fg: #2a1a08; --a-tab-bd: 2px solid #4a2f10; --a-tab-bb: 0; --a-tab-r: 9px 9px 0 0; --a-tab-font: 700 12px/1.3 var(--ui);
+  --a-tab-sh: inset 0 1px 0 #fbe9b8; --a-tab-hover: linear-gradient(180deg, #f3d891, #b98a3c); --a-tab-on-bg: linear-gradient(180deg, #f7e3ae, #cfa55a); --a-tab-on-fg: #1a1006;
+  --a-tab-on-bd: 2px solid #3a2410; --a-tab-on-sh: inset 0 1px 0 #fff4cc; --a-dot-r: 50%;
+  --a-btn-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-btn-fg: #2a1a08; --a-btn-bd: 2px solid #4a2f10; --a-btn-r: 7px; --a-btn-sh: inset 0 1px 0 #fbe9b8;
+  --a-btn-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-btn-hover-fg: #1a1006; --a-btn-press-sh: inset 0 2px 4px #0007; --a-prim-bg: linear-gradient(180deg, #f1d58f, #b98a3c); --a-prim-fg: #1a1006;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #e6c57c; --a-bar-pad: 3px 8px;
+  --a-term-bg: transparent; --a-term-fg: #efe6cf; --a-term-dim: #a8957a; --a-cur: #efe6cf; --a-term-pad: 10px 190px 6px 12px; --a-scroll: #b98a3c;
+  --a-post-bg: #2a1d10; --a-post-bd: 1px solid #b98a3c88; --a-mine-bg: #4a331a; --a-input-bg: #120d08; --a-input-bd: 2px solid #6a4a1c;
+  --a-menu-bg: linear-gradient(180deg, #4a331a, #2a1c0e); --a-menu-bd: 3px solid #a8793a; --a-menu-r: 12px; --a-menu-sh: 0 12px 30px #000c, inset 0 0 0 1px #f1d58f55;
+  --a-cl-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-cl-bd: 2px solid #3a2410; --a-cl-fg: #2a1a08; --a-bar-fill: #cfa55a; --a-form-bg: #3a2812;
+/*EXTRA*/
+/* the dark-wood inside the brass frame; the screen sits in a brass bezel */
+#elitra-root .elitra-win > #elitra-console { border-radius: 8px !important; background: linear-gradient(180deg, #2b1d12, #1c130c) !important; box-shadow: inset 0 0 0 2px #1a1006, inset 0 0 14px #000 !important; }
+.ec .ec-grip { margin: 0 -2px; background: none; }
+.ec .ec-grip::after { left: 50%; right: auto; transform: translateX(-50%); padding: 7px 30px 8px; top: 4px; bottom: auto; height: 31px; background: linear-gradient(180deg, #f1d58f, #b98a3c 55%, #8a6126);
+  border: 2px solid #3a2410; border-radius: 9px; box-shadow: inset 0 1px 0 #fff4cc, inset 0 -2px 0 #6a4618, 0 3px 6px #0008; }
+.ec .ec-grip::before { z-index: 2; left: 18px; text-shadow: 0 0 6px #e6c57c88; }
+.ec-main { margin: 0 8px 8px; }
+.ec-stabs-wrap { margin: 0 4px; }
+.ec .ec-stab i, .ec .ec-ts { box-shadow: 0 0 0 1.5px #2a1a08; }
+.ec .ec-stab.live i { background: radial-gradient(circle at 35% 30%, #d7f5a8, #4f9a28 70%); }
+.ec-term { background: #0e0b08; border: 3px solid #a8793a; border-radius: 8px; box-shadow: inset 0 0 0 1px #3a2410, inset 0 0 18px #000, 0 0 0 1px #2a1a08, 0 1px 0 #f1d58f66; overflow: hidden; }
+.ec-tbar { background: linear-gradient(180deg, #4a331a, #33220f); border-bottom: 2px solid #a8793a; }
+.ec-term-box { background: radial-gradient(ellipse at 40% 35%, #181410, #0b0907 80%); }
+/* the right panel: gauge, plate, dials, slider and gears (animated SVG) */
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 6px; bottom: 6px; width: 176px; pointer-events: none; z-index: 2;
+  background: url(@steampunk-side.svg) center top / 176px auto no-repeat; }
+.ec-term-box::before { content: ""; position: absolute; right: 186px; top: 8px; bottom: 8px; width: 6px; border-radius: 4px; background: linear-gradient(90deg, #6a4618, #e6c57c 50%, #6a4618); box-shadow: 0 0 0 1px #2a1a08; opacity: .85; }
+.ec .ec-dotsmenu, .ec .ec-themefly { font-family: Georgia, serif; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e6c57c; }
+.ec .ec-dlist button, .ec .ec-themes .ec-themerow, .ec .ec-tfgrid button.ec-tpv { color: #2a1a08; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #5a1d12; }
+.ec .ec-tfgrid button.ec-tpv.on, .ec .ec-dlist button[aria-pressed="true"] { background: linear-gradient(180deg, #f7e3ae, #cfa55a); color: #1a1006; }
+.ec .ec-tile-s { color: #2a1a08; background: #fff4cc88; }
+.ec .ec-cluster .ec-cbtn > button { text-shadow: 0 1px 0 #fff4cc; }

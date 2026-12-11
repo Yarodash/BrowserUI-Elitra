@@ -40,11 +40,26 @@ const getOpen = () => {
 const setOpen = (v) => { if (prefs.on()) { if (prefs.get('open') !== !!v) prefs.set({ open: !!v }); } else localStorage.setItem(OPEN_KEY, v ? '1' : '0'); };
 // minimized: the console is an 80x80 button (prefs `min` = true / null, its place `mini` = {right, top} px from the window's right / top)
 const MIN_KEY = 'elitra-min:' + location.host, MINI_KEY = 'elitra-mini:' + location.host;
-const MINI = 80;
+const MINI = 80, MINI_MIN = 48, MINI_MAX = 240;  // default / min / max side of the minimized button (free width and height)
 const getMin = () => (prefs.on() ? prefs.get('min') === true : localStorage.getItem(MIN_KEY) === '1');
 const setMin = (v) => {
   if (prefs.on()) { if ((prefs.get('min') === true) !== !!v) prefs.set({ min: v ? true : null }); } else if (v) localStorage.setItem(MIN_KEY, '1'); else localStorage.removeItem(MIN_KEY);
 };
+// autohide: a primary click on the page outside the console collapses it into the button (prefs `autohide` = true / null; the listener is below)
+const AUTOHIDE_KEY = 'elitra-autohide:' + location.host;
+const getAutohideOld = () => (prefs.on() ? prefs.get('autohide') === true : localStorage.getItem(AUTOHIDE_KEY) === '1');
+const getAutohide = () => true;   // click outside the console closes it (asked; no collapse-to-button any more)
+const setAutohide = (v) => {
+  if (prefs.on()) { if ((prefs.get('autohide') === true) !== !!v) prefs.set({ autohide: v ? true : null }); } else if (v) localStorage.setItem(AUTOHIDE_KEY, '1'); else localStorage.removeItem(AUTOHIDE_KEY);
+};
+// quake mode: the floating console is a full-width drop-down from the top edge (Quake 3), ` (ё) slides it down / up; the controls sit in a
+// column on its right (ui/App.jsx .ec-quake). prefs `quake` = true / null; its height is `qh` (px) in the saved geometry
+const QUAKE_KEY = 'elitra-quake:' + location.host;
+const getQuake = () => (prefs.on() ? prefs.get('quake') === true : localStorage.getItem(QUAKE_KEY) === '1');
+const setQuake = (v) => {
+  if (prefs.on()) { if ((prefs.get('quake') === true) !== !!v) prefs.set({ quake: v ? true : null }); } else if (v) localStorage.setItem(QUAKE_KEY, '1'); else localStorage.removeItem(QUAKE_KEY);
+};
+const QUAKE_MIN = 120;
 const loadMini = () => {
   let g = prefs.on() ? prefs.get('mini') : null;
   if (!g) { try { g = JSON.parse(localStorage.getItem(MINI_KEY) || 'null'); } catch (e) { g = null; } }
@@ -87,7 +102,34 @@ function saveGeo(g) {
 }
 // the console is a ctx.height-sized block in a window: fill from the window height (header etc. ~120px)
 const savedH = () => { const g = loadGeo(); return g.height > 0 ? clampH(g.height) : null; };
+// a theme that is a picture (ui/Relight.jsx, --fx-design) asks for a fixed aspect: `--fx-aspect: w/h` on its .ec root; 0 = free (every other theme)
+function fxAspect(win) {
+  try {
+    const e = win.querySelector('.ec');
+    const a = e ? parseFloat(getComputedStyle(e).getPropertyValue('--fx-aspect')) : 0;
+    return a > 0.2 && a < 5 ? a : 0;
+  } catch (e) { return 0; }
+}
+// keeps width / height = aspect: the width drives (a resize by a side or corner, the saved width), the height when only the bottom edge moves
+function lockAspect(g, a, byHeight) {
+  if (!a) return g;
+  const hMax = innerHeight - 40;
+  let w = g.width > 0 ? g.width : 760, h = g.height > 0 ? g.height : 0;
+  if (byHeight && h) w = h * a;
+  w = clamp(w, MIN_W, innerWidth - 8);
+  h = w / a;
+  if (h > hMax) { h = hMax; w = h * a; }
+  return Object.assign({}, g, { width: Math.round(w), height: Math.round(h) });
+}
 function applyGeo(win, g) {
+  if (getQuake()) {  // the drop-down: the whole width, from the top edge, its own height
+    const h = clamp(g.qh > 0 ? g.qh : Math.round(innerHeight * 0.5), QUAKE_MIN, innerHeight - 20);
+    win.classList.add('elitra-quake');
+    Object.assign(win.style, { left: '0px', right: '0px', top: '0px', width: innerWidth + 'px', height: h + 'px' });
+    return;
+  }
+  if (win.classList.contains('elitra-quake')) { win.classList.remove('elitra-quake'); win.style.left = ''; }
+  g = lockAspect(g, fxAspect(win));
   const w = clamp(g.width > 0 ? g.width : 420, MIN_W, innerWidth - 8);
   const h = g.height > 0 ? clampH(g.height) : null;
   const hh = h || Math.round(innerHeight * 0.7);
@@ -113,7 +155,11 @@ function installSheet() {
       '.elitra-h[data-mode=lb]:hover{box-shadow:inset 2px 0 0 #7aa2f7,inset 0 -2px 0 #7aa2f7!important}' +
       '.elitra-h[data-mode=rb]:hover{box-shadow:inset -2px 0 0 #7aa2f7,inset 0 -2px 0 #7aa2f7!important}' +
       '#elitra-root .elitra-win > #elitra-console > .ec,#elitra-root.elitra-dock > #elitra-console > .ec{flex:1 1 auto;min-height:0;height:100%;border:0!important;border-radius:0!important;box-shadow:none!important}' +
-      '#elitra-root{max-width:100%}');
+      '#elitra-root .elitra-win > #elitra-console .ec-grip{border-top-left-radius:0!important;border-top-right-radius:0!important}' +
+      '#elitra-root{max-width:100%}' +
+      '#elitra-root .elitra-win.elitra-quake{border-radius:0 0 10px 10px!important;border-top:0!important;box-shadow:0 10px 30px rgba(0,0,0,.55)!important}' +
+      '#elitra-root .elitra-win.elitra-quake>.elitra-h:not([data-mode=b]){display:none!important}' +
+      '#elitra-root .elitra-win.elitra-quake>.elitra-h[data-mode=b]{left:0!important;right:0!important}');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, btnSheet];
   } catch (e) { btnSheet = null; }
 }
@@ -408,6 +454,7 @@ function mkCtx(height, extra) {
   // alwaysConnected: the chat works in every tab; the tab's share / binding is the store's `shared` / `watcher`
   // termFetch: the terminal sessions' host (termhost, 127.0.0.1:8791) through panel.fetch, like the server (browser/term.js)
   return Object.assign({ api, onPoll, height, sized: true, state, startMove, resetDock, expand, isShown, setShown, prefs, alwaysConnected: true,
+    autohide: { get: getAutohide, set: setAutohide },
     termFetch: (url, opt) => panel.fetch(url, opt) }, extra);
 }
 
@@ -478,10 +525,15 @@ function mountFloat() {
   btn.title = 'Открыть консоль Claude';
   btn.setAttribute('aria-label', 'Открыть консоль Claude');
   const dot = mk('span', 'position:absolute;right:8px;top:8px;width:9px;height:9px;border-radius:50%;background:#cc6600;border:1px solid rgba(255,255,255,.6);');
-  btn.append(dot, mk('span', 'font-size:30px;line-height:30px;', '\u2733'), mk('span', '', 'Claude'));
+  const miniIco = mk('span', 'font-size:30px;line-height:30px;', '\u2733'), miniTxt = mk('span', '', 'Claude');
+  // resize grip at the bottom-left corner (the button is anchored by its right / top, so left+down grows it)
+  const miniGrip = mk('span', 'position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;touch-action:none;border-bottom-left-radius:16px;' +
+    'background:linear-gradient(45deg,transparent 0,transparent 40%,rgba(255,255,255,.55) 40%,rgba(255,255,255,.55) 50%,transparent 50%,transparent 62%,rgba(255,255,255,.55) 62%,rgba(255,255,255,.55) 72%,transparent 72%);');
+  miniGrip.title = 'Потяни, чтобы изменить размер';
+  btn.append(dot, miniIco, miniTxt, miniGrip);
   const win = mk('div', 'all:initial;position:fixed;right:12px;top:15vh;width:420px;z-index:' + Z +
     ';display:none;flex-direction:column;background:#0f1216;color:#d7dce2;border:0;outline:0;margin:0;padding:0;box-sizing:border-box;' +
-    'border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.45);overflow:hidden;');
+    'border:1px solid #2b3441;border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.45);overflow:hidden;');
   win.className = 'elitra-win';
   const con = mk('div', 'all:initial;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;background:#0f1216;');
   con.id = 'elitra-console';
@@ -498,17 +550,44 @@ function mountFloat() {
   for (const t of ['keydown', 'keypress', 'keyup']) win.addEventListener(t, (e) => e.stopPropagation());
   float = { root, win, btn, dot, stop: null, show: null };
   let minimized = getMin();
+  const miniSize = (g) => ({ w: Math.round(clamp(+g.w || MINI, MINI_MIN, MINI_MAX)), h: Math.round(clamp(+g.h || MINI, MINI_MIN, MINI_MAX)) });
+  const sizeMini = (w, h) => {  // the ✳ and the text scale with the smaller side
+    const m = Math.min(w, h);
+    btn.style.width = w + 'px'; btn.style.height = h + 'px';
+    miniIco.style.fontSize = Math.round(m * 0.375) + 'px'; miniIco.style.lineHeight = Math.round(m * 0.375) + 'px';
+    miniTxt.style.fontSize = Math.max(8, Math.round(m * 0.16)) + 'px';
+    btn.style.gap = Math.round(m * 0.075) + 'px';
+    miniTxt.style.display = h < 56 ? 'none' : '';
+  };
   const paintMini = () => {
-    const g = loadMini(), mw = Math.min(MINI, innerWidth), mh = Math.min(MINI, innerHeight);
+    const g = loadMini(), sz = miniSize(g), mw = Math.min(sz.w, innerWidth), mh = Math.min(sz.h, innerHeight);
+    sizeMini(sz.w, sz.h);
     btn.style.right = clamp(g.right != null ? g.right : 12, 0, innerWidth - mw) + 'px';
     btn.style.top = clamp(g.top != null ? g.top : 120, 0, innerHeight - mh) + 'px';
   };
-  const showBtn = () => { const v = minimized && win.style.display === 'none'; btn.style.display = v ? 'flex' : 'none'; if (v) paintMini(); };
+  const showBtn = () => { const v = false; /* no collapse-to-button (asked) */ btn.style.display = v ? 'flex' : 'none'; if (v) paintMini(); };
+  // quake mode: the window slides down from the top edge / back up (Web Animations; none with reduced motion)
+  let sliding = null;
+  const slide = (open) => {
+    if (sliding) { sliding.cancel(); sliding = null; }
+    if (!getQuake() || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    sliding = win.animate(open ? [{ transform: 'translateY(-100%)' }, { transform: 'none' }] : [{ transform: 'none' }, { transform: 'translateY(-100%)' }],
+      { duration: open ? 260 : 200, easing: 'linear' });
+    return sliding;
+  };
   const show = (open) => {
     if (open) { minimized = false; setMin(false); }  // opened (✳ / ⋮ / the button): no longer minimized
     if (open && windowMode()) { popOut(); return; }
+    const wasOpen = win.style.display !== 'none';
     setOpen(open);
-    win.style.display = open ? 'flex' : 'none';
+    if (open) {
+      win.style.display = 'flex';
+      if (!wasOpen) slide(true);
+    } else if (wasOpen && getQuake()) {
+      const a = slide(false);
+      if (a) a.onfinish = () => { sliding = null; if (!isOpen()) win.style.display = 'none'; };
+      else win.style.display = 'none';
+    } else win.style.display = 'none';
     showBtn();
   };
   float.show = show;
@@ -518,7 +597,7 @@ function mountFloat() {
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     const r = btn.getBoundingClientRect();
-    Object.assign(bg, { on: true, moved: false, x: e.clientX, y: e.clientY, right: innerWidth - r.right, top: r.top });
+    Object.assign(bg, { on: true, moved: false, rs: e.target === miniGrip, w: r.width, h: r.height, x: e.clientX, y: e.clientY, right: innerWidth - r.right, top: r.top });
     try { btn.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
   });
   btn.addEventListener('pointermove', (e) => {
@@ -526,7 +605,14 @@ function mountFloat() {
     const dx = e.clientX - bg.x, dy = e.clientY - bg.y;
     if (!bg.moved && Math.hypot(dx, dy) < 4) return;
     bg.moved = true;
-    bg.pos = { right: Math.round(clamp(bg.right - dx, 0, innerWidth - MINI)), top: Math.round(clamp(bg.top + dy, 0, innerHeight - MINI)) };
+    if (bg.rs) {  // grip: resize (right / top stay), min 48, max 240, free width and height
+      const w = Math.round(clamp(bg.w - dx, MINI_MIN, Math.min(MINI_MAX, innerWidth - bg.right))), h = Math.round(clamp(bg.h + dy, MINI_MIN, Math.min(MINI_MAX, innerHeight - bg.top)));
+      bg.pos = { right: Math.round(bg.right), top: Math.round(bg.top), w, h };
+      sizeMini(w, h);
+      return;
+    }
+    const cur = miniSize(loadMini());
+    bg.pos = { right: Math.round(clamp(bg.right - dx, 0, innerWidth - cur.w)), top: Math.round(clamp(bg.top + dy, 0, innerHeight - cur.h)), w: cur.w, h: cur.h };
     btn.style.right = bg.pos.right + 'px'; btn.style.top = bg.pos.top + 'px';
   });
   const bgUp = () => { if (bg.on && bg.moved && bg.pos) saveMini(bg.pos); bg.on = false; };
@@ -540,6 +626,8 @@ function mountFloat() {
   const stopUI = ElitraUI.mount(con, mkCtx(savedH() ? (savedH() - 120) + 'px' : 'calc(70vh - 120px)', {
     popOut: pipSupported() ? popOut : null,
     minimize: () => float && float.minimize && float.minimize(),
+    refit: () => applyGeo(win, loadGeo()),  // a theme with a fixed aspect was switched on / off (ui/Relight.jsx)
+    quake: { get: getQuake, set: (v) => { setQuake(v); applyGeo(win, loadGeo()); if (v && win.style.display !== 'none') slide(true); } },
     setWindowHeight: (px) => {
       const g = loadGeo();
       if (px == null) delete g.height; else g.height = Math.round(clampH(px));
@@ -554,7 +642,7 @@ function mountFloat() {
     if (e.button !== 0 || isFull()) return;
     const hd = e.target.closest && e.target.closest('.ec-grip');
     const mode = e.target.dataset && e.target.dataset.mode || (hd && !e.target.closest('button') ? 'move' : null);
-    if (!mode) return;
+    if (!mode || (getQuake() && mode !== 'b')) return;   // the drop-down does not move; its bottom edge sets the height
     const r = win.getBoundingClientRect();
     Object.assign(gesture, { mode, moved: false, x: e.clientX, y: e.clientY, r, el: e.target });
     try { e.target.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
@@ -564,6 +652,13 @@ function mountFloat() {
     const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y, r = gesture.r, m = gesture.mode;
     if (!gesture.moved && Math.hypot(dx, dy) < 3) return;
     gesture.moved = true;
+    if (getQuake()) {
+      const q = loadGeo();
+      q.qh = Math.round(clamp(r.height + dy, QUAKE_MIN, innerHeight - 20));
+      gesture.geo = q;
+      applyGeo(win, q);
+      return;
+    }
     const g = loadGeo(), right0 = Math.round(innerWidth - r.right), g2 = {};
     if (m === 'move') {
       g2.right = clamp(right0 - dx, 0, innerWidth - r.width); g2.top = clamp(r.top + dy, 0, innerHeight - 40);
@@ -577,6 +672,12 @@ function mountFloat() {
       g.right = m.includes('r') ? Math.round(innerWidth - r.left - g.width) : right0;
       g.height = Math.round(m.includes('b') ? clamp(r.height + dy, MIN_H, innerHeight - r.top) : r.height);
     }
+    const asp = fxAspect(win);
+    if (asp && m !== 'move') {
+      const l = lockAspect(g, asp, !/[lr]/.test(m));
+      g.width = l.width; g.height = l.height;
+      if (m.includes('r')) g.right = Math.round(innerWidth - r.left - g.width);
+    }
     gesture.geo = g;
     applyGeo(win, g);
     win.style.height = g.height + 'px';
@@ -585,9 +686,11 @@ function mountFloat() {
     if (gesture.mode && gesture.moved && gesture.geo) saveGeo(gesture.geo);
     gesture.mode = null;
   };
+  float.busy = () => !!gesture.mode || bg.on;  // a drag / resize of the console or of the button is in progress
+  float.isOpen = () => win.style.display !== 'none';
   win.addEventListener('dblclick', (e) => {  // double click on the top strip: the window goes back to its default place
     const hd = e.target.closest && e.target.closest('.ec-grip');
-    if (hd && !e.target.closest('button')) { saveGeo({}); applyGeo(win, {}); }
+    if (hd && !e.target.closest('button') && !getQuake()) { saveGeo({}); applyGeo(win, {}); }
   });
   win.addEventListener('pointerdown', down);
   win.addEventListener('pointermove', move);
@@ -602,7 +705,7 @@ function mountFloat() {
     if (gesture.mode) return;
     applyGeo(win, loadGeo());
     const open = isOpen();
-    if ((win.style.display !== 'none') !== open) { win.style.display = open ? 'flex' : 'none'; }
+    if ((win.style.display !== 'none') !== open && !sliding) { win.style.display = open ? 'flex' : 'none'; }
     minimized = getMin() && !open;
     showBtn();
   };
@@ -639,6 +742,59 @@ watcher = setInterval(ensure, 1500);
 const prefsObs = new MutationObserver(() => { if (float && float.sync) float.sync(); });
 prefsObs.observe(document.documentElement, { attributes: true, attributeFilter: [PREFS_ATTR] });
 listeners.push(() => prefsObs.disconnect());
+// click outside the floating console with autohide on: it collapses into the button. Inside = the console root (window, resize handles,
+// the minimized button) or the console's page-level popups / menus / toasts / viewer (all under .ec-pagehost). Only the primary button.
+on(document, 'pointerdown', (e) => {
+  if (!float || !e.isPrimary || e.button !== 0 || pip || !float.isOpen || !float.isOpen() || float.busy() || isFull() || !getAutohide()) return;
+  const path = e.composedPath ? e.composedPath() : [];
+  if (path.some((n) => n === float.root || (n.classList && n.classList.contains('ec-pagehost')))) return;
+  float.minimize();
+}, true);
+// hotkey ` (physical Backquote: ё on ru, ' on uk): show / hide the floating console; never while typing
+const deepActive = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
+const NOT_TEXT = new Set(['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file', 'image']);
+const isTyping = (el) => {
+  if (!el || el.nodeType !== 1) return false;
+  const t = el.tagName;
+  if (t === 'TEXTAREA' || t === 'SELECT' || el.isContentEditable) return true;
+  if (t === 'INPUT') return !NOT_TEXT.has((el.type || 'text').toLowerCase());
+  return !!(el.closest && el.closest('.ec-term, .xterm'));
+};
+on(document, 'keydown', (e) => {
+  if (e.code !== 'Backquote' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.isComposing || e.defaultPrevented) return;
+  if (!float || pip || !float.isOpen) return;
+  const tgt = e.composedPath ? e.composedPath()[0] : e.target;
+  if (isTyping(tgt) || isTyping(deepActive())) return;
+  e.preventDefault();
+  if (float.isOpen()) float.minimize(); else float.show(true);
+}, true);
+// quake mode: Esc slides the open console back up (not while typing in its terminal / a field: there Esc is Claude's «interrupt»)
+on(document, 'keydown', (e) => {
+  if (e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.isComposing || e.defaultPrevented) return;
+  if (!float || pip || !float.isOpen || !float.isOpen() || !getQuake()) return;
+  const tgt = e.composedPath ? e.composedPath()[0] : e.target;
+  if (isTyping(tgt) || isTyping(deepActive())) return;
+  if (document.querySelector('.ec-dotsmenu:not([hidden]), .ec-themefly')) return;   // a menu is open: Esc closes the menu first
+  e.preventDefault();
+  float.minimize();
+}, true);
+// right Alt / right Ctrl pressed and released ALONE: show / hide the console too (works while typing: alone they type nothing).
+// A key pressed in between (AltGr+letter, Ctrl+C, ...) or a mouse button cancels it, so the usual shortcuts keep working.
+let soloKey = '';
+on(document, 'keydown', (e) => {
+  if ((e.code === 'AltRight' || e.code === 'ControlRight') && !e.repeat) { soloKey = (e.code === 'AltRight' ? e.shiftKey || e.metaKey : e.shiftKey || e.metaKey || e.altKey) ? '' : e.code; if (e.code === 'AltRight') e.preventDefault(); return; }
+  if (e.code === 'ControlLeft' && soloKey === 'AltRight') return;   // AltGr on Windows = ControlLeft + AltRight
+  if (!e.repeat) soloKey = '';
+}, true);
+on(document, 'pointerdown', () => { soloKey = ''; }, true);
+on(window, 'blur', () => { soloKey = ''; });
+on(document, 'keyup', (e) => {
+  if (e.code !== soloKey) { if (e.code !== 'ControlLeft') soloKey = ''; return; }
+  soloKey = '';
+  if (e.code === 'AltRight') e.preventDefault();   // no browser menu focus on the Alt release
+  if (!float || pip || !float.isOpen) return;
+  if (float.isOpen()) float.minimize(); else float.show(true);
+}, true);
 for (const t of ['yt-navigate-finish', 'turbo:render', 'turbo:load', 'popstate']) on(document, t, () => { navAt = Date.now(); ensure(); });
 on(document, 'fullscreenchange', ensure);
 let stopped = false;

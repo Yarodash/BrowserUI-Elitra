@@ -1,0 +1,147 @@
+/* shared structure of the 16 art looks (tools/gen_art_themes.py): every look = tokens (--a-*) + its own extra rules */
+#elitra-root { /* the window frame (mount.js) is an ancestor of .ec: it needs the tokens too */
+  --bg: #120e0a; --panel: #201710; --panel2: #2a1e14; --line: #a8733a44; --line2: #a8733a99;
+  --fg: #f0e2d0; --fg-strong: #fff6e8; --muted: #b8997a; --accent: #d9904a; --accent-bg: #d9904a22;
+  --name: #e8b070; --gt: #e8b070; --ok: #8fd08a; --warn: #d9904a; --err: #e8604a;
+  --ui: "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 13px/1.4 var(--ui); --a-sel: #d9904a; --a-sel-fg: #120e0a;
+  --a-rad: 0; --a-win-bg: linear-gradient(135deg, #e0a868 0%, #a8733a 30%, #5a3a1c 55%, #b8834a 80%, #7a5530 100%); --a-win-bd: 10px solid transparent; --a-win-sh: none;
+  --a-body-bg: transparent;
+  --a-th: 32px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-title-fg: #2a1808; --a-title-font: 700 15px/1 var(--ui); --a-ico-c: #d9904a; --a-ico-s: 14px; --a-ico-l: 22px;
+  --a-wb-fg: #d9904a; --a-wb-bd: 0; --a-wb-w: 22px; --a-wb-h: 18px; --a-wb-hover: #d9904a33; --a-x-hover: #e8604a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 22px 0; --a-tabs-gap: 5px;
+  --a-tab-bg: #201710; --a-tab-fg: #c8a47a; --a-tab-bd: 1px solid #a8733a; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #2a1e14; --a-tab-on-bg: #2a1e14; --a-tab-on-fg: #fff6e8; --a-tab-on-bd: 1px solid #e0a868;
+  --a-btn-bg: #2a1d12; --a-btn-fg: #ffe0b8; --a-btn-bd: 1px solid #a8733a; --a-btn-r: 0; --a-btn-hover: #4a3220; --a-btn-hover-fg: #fff; --a-prim-bg: #d9904a; --a-prim-fg: #120e0a;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #d9904a;
+  --a-term-bg: transparent; --a-term-fg: #f0e2d0; --a-term-dim: #b8997a; --a-cur: #d9904a; --a-term-pad: 8px 168px 6px 134px; --a-scroll: #a8733a88;
+  --a-post-bg: #201710; --a-post-bd: 1px solid #a8733a77; --a-post-r: 0; --a-mine-bg: #2a1e14; --a-input-bg: #0c0806; --a-input-bd: 1px solid #a8733a;
+  --a-menu-bg: #1a120c; --a-menu-bd: 2px solid #a8733a; --a-menu-r: 0; --a-menu-sh: 0 12px 30px #000c; --a-cl-r: 0; --a-cl-bg: #1a120c; --a-cl-bd: 2px solid #a8733a; --a-cl-fg: #d9904a; --a-bar-fill: #d9904a; --a-form-bg: #1a120c;
+}
+.ec, .ecm, .ecm-toast, .ecm-light {
+  --bg: #120e0a; --panel: #201710; --panel2: #2a1e14; --line: #a8733a44; --line2: #a8733a99;
+  --fg: #f0e2d0; --fg-strong: #fff6e8; --muted: #b8997a; --accent: #d9904a; --accent-bg: #d9904a22;
+  --name: #e8b070; --gt: #e8b070; --ok: #8fd08a; --warn: #d9904a; --err: #e8604a;
+  --ui: "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 13px/1.4 var(--ui); --a-sel: #d9904a; --a-sel-fg: #120e0a;
+  --a-rad: 0; --a-win-bg: linear-gradient(135deg, #e0a868 0%, #a8733a 30%, #5a3a1c 55%, #b8834a 80%, #7a5530 100%); --a-win-bd: 10px solid transparent; --a-win-sh: none;
+  --a-body-bg: transparent;
+  --a-th: 32px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-title-fg: #2a1808; --a-title-font: 700 15px/1 var(--ui); --a-ico-c: #d9904a; --a-ico-s: 14px; --a-ico-l: 22px;
+  --a-wb-fg: #d9904a; --a-wb-bd: 0; --a-wb-w: 22px; --a-wb-h: 18px; --a-wb-hover: #d9904a33; --a-x-hover: #e8604a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 22px 0; --a-tabs-gap: 5px;
+  --a-tab-bg: #201710; --a-tab-fg: #c8a47a; --a-tab-bd: 1px solid #a8733a; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #2a1e14; --a-tab-on-bg: #2a1e14; --a-tab-on-fg: #fff6e8; --a-tab-on-bd: 1px solid #e0a868;
+  --a-btn-bg: #2a1d12; --a-btn-fg: #ffe0b8; --a-btn-bd: 1px solid #a8733a; --a-btn-r: 0; --a-btn-hover: #4a3220; --a-btn-hover-fg: #fff; --a-prim-bg: #d9904a; --a-prim-fg: #120e0a;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #d9904a;
+  --a-term-bg: transparent; --a-term-fg: #f0e2d0; --a-term-dim: #b8997a; --a-cur: #d9904a; --a-term-pad: 8px 168px 6px 134px; --a-scroll: #a8733a88;
+  --a-post-bg: #201710; --a-post-bd: 1px solid #a8733a77; --a-post-r: 0; --a-mine-bg: #2a1e14; --a-input-bg: #0c0806; --a-input-bd: 1px solid #a8733a;
+  --a-menu-bg: #1a120c; --a-menu-bd: 2px solid #a8733a; --a-menu-r: 0; --a-menu-sh: 0 12px 30px #000c; --a-cl-r: 0; --a-cl-bg: #1a120c; --a-cl-bd: 2px solid #a8733a; --a-cl-fg: #d9904a; --a-bar-fill: #d9904a; --a-form-bg: #1a120c;
+  font: var(--a-font, 12.5px/1.4 var(--ui)); color: var(--fg);
+}
+.ec ::selection, .ecm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+
+/* ---- the window (mount.js draws it as .elitra-win: frame, radius and shadow are set here) ---- */
+#elitra-root .elitra-win { background: var(--a-win-bg, var(--bg)) !important; border: var(--a-win-bd, 1px solid var(--line2)) !important; border-radius: var(--a-rad, 4px) !important;
+  box-shadow: var(--a-win-sh, 0 8px 28px #000a) !important; outline: var(--a-win-ol, 0) !important; outline-offset: var(--a-win-olo, 0) !important; }
+#elitra-root .elitra-win > #elitra-console { background: transparent !important; }
+.ec { background: var(--a-body-bg, var(--bg)); color: var(--fg); padding: var(--a-pad, 0); }
+
+/* ---- title bar ---- */
+.ec .ec-grip { height: var(--a-th, 28px); margin: var(--a-title-m, 0); padding: 0 var(--a-title-pr, 6px) 0 0; gap: 3px; align-items: center; background: var(--a-title-bg, var(--panel));
+  border: 0; border-bottom: var(--a-title-bd, 1px solid var(--line)); border-radius: var(--a-title-r, 0); box-shadow: var(--a-title-sh, none); }
+.ec .ec-grip::before { content: "✳"; left: var(--a-ico-l, 9px); top: 0; bottom: 0; width: auto; height: auto; margin: 0; display: flex; align-items: center; border-radius: 0; background: none;
+  color: var(--a-ico-c, var(--accent)); font: 700 var(--a-ico-s, 15px)/1 var(--ui); text-shadow: var(--a-ico-ts, none); }
+.ec .ec-grip::after { content: var(--a-title, "Claude"); position: absolute; left: var(--a-tl, 32px); right: var(--a-tr, auto); top: 0; bottom: 0; display: flex; align-items: center; justify-content: var(--a-tj, flex-start);
+  pointer-events: none; color: var(--a-title-fg, var(--fg-strong)); font: var(--a-title-font, 700 13px/1 var(--ui)); letter-spacing: var(--a-title-ls, 0); text-shadow: var(--a-title-ts, none); text-transform: var(--a-title-tt, none); }
+.ec .ec-grip-drag:hover { background: var(--a-title-bg, var(--panel)); filter: brightness(1.08); }
+.ec .ec-grip-drag:hover::before { background: none; }
+.ec .ec-grip button.ec-pop, .ec .ec-grip button.ec-fs, .ec .ec-grip button.ec-x { position: relative; z-index: 1; width: var(--a-wb-w, 24px); height: var(--a-wb-h, 20px); margin: 0 0 0 var(--a-wb-gap, 0); padding: 0; opacity: 1;
+  display: flex; align-items: center; justify-content: center; background: var(--a-wb-bg, transparent); color: var(--a-wb-fg, var(--fg)); border: var(--a-wb-bd, 0); border-radius: var(--a-wb-r, 0);
+  box-shadow: var(--a-wb-sh, none); font: 700 13px/1 var(--ui); order: var(--a-wb-o, 0); }
+.ec .ec-grip button.ec-x { color: var(--a-x-fg, var(--a-wb-fg, var(--fg))); background: var(--a-x-bg, var(--a-wb-bg, transparent)); }
+.ec .ec-grip button.ec-pop:hover:not(:disabled), .ec .ec-grip button.ec-fs:hover:not(:disabled) { background: var(--a-wb-hover, #ffffff22); color: var(--a-wb-hover-fg, var(--fg-strong)); border: var(--a-wb-bd, 0); filter: none; }
+.ec .ec-grip button.ec-x:hover:not(:disabled) { background: var(--a-x-hover, #c0392b); color: var(--a-x-hover-fg, #fff); border: var(--a-wb-bd, 0); opacity: 1; }
+.ec .ec-grip svg { width: 13px; height: 13px; stroke-width: 2; }
+.ec .ec-grip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- session tabs ---- */
+.ec-stabs-wrap { background: var(--a-tabs-bg, var(--panel)); border-bottom: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec-stabs, .ec-stabs:hover { scrollbar-width: none; }
+.ec-stabs { padding: var(--a-tabs-pad, 4px 6px 0); gap: var(--a-tabs-gap, 2px); }
+.ec .ec-stab { flex-direction: row; gap: 5px; padding: var(--a-tab-pad, 3px 9px 4px); margin: 0; color: var(--a-tab-fg, var(--muted)); background: var(--a-tab-bg, transparent);
+  border: var(--a-tab-bd, 1px solid transparent); border-bottom: var(--a-tab-bb, 0); border-radius: var(--a-tab-r, 4px 4px 0 0); box-shadow: var(--a-tab-sh, none);
+  font: var(--a-tab-font, 600 12px/1.3 var(--ui)); text-transform: var(--a-tab-tt, none); letter-spacing: var(--a-tab-ls, 0); text-shadow: var(--a-tab-ts, none); }
+.ec .ec-stab:hover:not(.on) { background: var(--a-tab-hover, #ffffff10); color: var(--fg-strong); }
+.ec .ec-stab.on, .ec .ec-stab.on:hover { background: var(--a-tab-on-bg, var(--bg)); color: var(--a-tab-on-fg, var(--fg-strong)); border: var(--a-tab-on-bd, 1px solid var(--line2)); border-bottom: var(--a-tab-on-bb, 0);
+  box-shadow: var(--a-tab-on-sh, none); text-shadow: var(--a-tab-on-ts, none); }
+.ec .ec-stab.off { opacity: .75; }
+.ec .ec-stab i { border-radius: var(--a-dot-r, 50%); }
+.ec .ec-stab-add { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-tab-r, 4px); }
+.ec .ec-tb { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-btn-r, 4px); background: transparent; border-color: transparent; box-shadow: none; }
+.ec .ec-tb:hover:not(:disabled), .ec .ec-tb[aria-expanded="true"] { background: var(--a-btn-hover, #ffffff14); color: var(--fg-strong); }
+
+/* ---- buttons ---- */
+.ec button, .ecm button { font-family: var(--ui); color: var(--a-btn-fg, var(--fg)); background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px);
+  box-shadow: var(--a-btn-sh, none); text-transform: var(--a-btn-tt, none); letter-spacing: var(--a-btn-ls, 0); transition: background-color .12s, color .12s, box-shadow .12s, filter .12s, transform .08s; }
+.ec button:hover:not(:disabled), .ecm button:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); color: var(--a-btn-hover-fg, var(--fg-strong)); border: var(--a-btn-bd, 1px solid var(--line2)); box-shadow: var(--a-btn-hover-sh, var(--a-btn-sh, none)); }
+.ec button:active:not(:disabled), .ecm button:active:not(:disabled) { transform: var(--a-btn-press, translateY(1px)); box-shadow: var(--a-btn-press-sh, none); filter: brightness(.9); }
+.ec button.ec-primary, .ecm button.ecm-primary { background: var(--a-prim-bg, var(--accent)); color: var(--a-prim-fg, #000); border: var(--a-prim-bd, 1px solid transparent); }
+.ec a, .ecm a { color: var(--a-link, var(--accent)); }
+.ec button:focus-visible, .ecm button:focus-visible, .ec a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- the terminal ---- */
+.ec-tbar { background: var(--a-bar-bg, var(--panel)); border-bottom: var(--a-bar-bd, 1px solid var(--line)); color: var(--muted); font: var(--a-bar-font, 11.5px/1.3 var(--ui)); padding: var(--a-bar-pad, 3px 6px); text-transform: var(--a-bar-tt, none); }
+.ec-tstate { color: var(--a-bar-fg, var(--muted)); }
+.ec .ec-tbar button { padding: 1px 8px; font: var(--a-bar-btn-font, 600 11.5px/16px var(--ui)); }
+.ec .ec-tbar button.ec-tdanger { color: var(--err); }
+.ec-tbar[data-ts="waiting"] { background: var(--a-wait-bg, #4a2a10); }
+.ec-term { background: var(--a-term-bg, var(--bg)); }
+.ec-term-box { position: relative; padding: var(--a-term-pad, 6px 6px 4px 8px); background: var(--a-term-bg2, transparent); }
+.ec .xterm .xterm-scrollable-element, .ec .xterm .xterm-viewport, .ec .xterm .xterm-screen { background: transparent !important; }
+.ec .xterm .xterm-rows { color: var(--a-term-fg, var(--fg)) !important; text-shadow: var(--a-term-ts, none); filter: var(--a-term-filter, none); font-weight: var(--a-term-fw, normal); }
+.ec .xterm .xterm-rows .xterm-dim { color: var(--a-term-dim, var(--muted)) !important; }
+.ec .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: var(--a-cur, var(--accent)) !important; color: var(--a-term-bg, #000) !important; box-shadow: var(--a-cur-sh, none); }
+.ec .xterm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+.ec .xterm .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--a-scroll, var(--line2)) transparent; }
+
+/* ---- the chat view (a tab without a terminal) ---- */
+.ec-body { background: var(--a-body-bg, var(--bg)); padding: 10px; }
+.ec-post { background: var(--a-post-bg, var(--panel)); border: var(--a-post-bd, 1px solid var(--line)); border-radius: var(--a-post-r, 6px); box-shadow: var(--a-post-sh, none); }
+.ec-post.ec-mine { background: var(--a-mine-bg, var(--accent-bg)); border-color: var(--a-mine-bd, var(--accent)); }
+.ec-form { background: var(--a-form-bg, var(--panel)); border-top: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec-input, .ecm-input, .ec-field { background: var(--a-input-bg, var(--bg)); color: var(--fg-strong); border: var(--a-input-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); font-family: var(--ui); }
+.ec-input:focus, .ec-field:focus { border-color: var(--accent); box-shadow: var(--a-focus-sh, 0 0 0 2px var(--accent-bg)); }
+.ec-name { color: var(--name); }
+.ec-bar { background: var(--a-bar-track, #ffffff14); border-radius: var(--a-btn-r, 3px); }
+.ec-bar > i { background: var(--a-bar-fill, var(--accent)); border-radius: var(--a-btn-r, 3px); }
+.ec .ec-vgrip { background: transparent; }
+
+/* ---- the ⋮ menu, its tiles and the «Тема» flyout ---- */
+.ec .ec-dotsmenu, .ec .ec-themefly { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); box-shadow: var(--a-menu-sh, 0 10px 30px #000a); color: var(--fg); font-family: var(--ui); }
+.ec .ec-dlist button, .ec .ec-themes .ec-themerow, .ec .ec-tfgrid button.ec-tpv { background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); box-shadow: var(--a-btn-sh, none); color: var(--a-btn-fg, var(--fg-strong)); }
+.ec .ec-dlist button:hover:not(:disabled), .ec .ec-themes .ec-themerow:hover:not(:disabled), .ec .ec-tfgrid button.ec-tpv:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); border-color: var(--accent); transform: none; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: var(--accent-bg); border-color: var(--accent); color: var(--fg-strong); box-shadow: 0 0 0 1px var(--accent); }
+.ec .ec-tile-s { background: var(--a-chip-bg, #ffffff18); border-radius: var(--a-btn-r, 999px); }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: var(--muted); }
+.ec .ec-themes .ec-themerow b { color: var(--accent); }
+.ec .ec-tpv-img { border-radius: var(--a-btn-r, 4px); }
+.ec .ec-cluster .ec-cbtn > button { border-radius: var(--a-cl-r, 50%); background: var(--a-cl-bg, var(--panel)); border: var(--a-cl-bd, 1px solid var(--line2)); color: var(--a-cl-fg, var(--accent)); box-shadow: var(--a-cl-sh, 0 2px 8px #0008); }
+.ec .ec-cluster .ec-cbtn > button:hover:not(:disabled), .ec .ec-cluster .ec-dots[aria-expanded="true"] { background: var(--a-cl-hover, var(--panel2)); transform: none; color: var(--fg-strong); }
+.ec .ec-cbtn .ec-outline rect { stroke: var(--accent); rx: var(--a-cl-rr, 17px); }
+.ec .ec-toast, .ec .ec-pill { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+.ecm { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+.ecm button.ecm-item:hover { background: var(--accent); color: #000; }
+
+#elitra-root .elitra-win { clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px) !important; filter: drop-shadow(0 6px 14px #000a) !important; }
+#elitra-root .elitra-win > #elitra-console { position: relative !important; border-radius: 0 !important; background: radial-gradient(ellipse at 50% 45%, #231a10, #0f0b08 80%) !important;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px) !important; box-shadow: inset 0 0 0 2px #a8733a88 !important; }
+.ec .ec-grip::after { padding: 8px 70px; height: 24px; top: 0; bottom: auto; background: linear-gradient(180deg, #e0a868, #a8733a); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%); }
+.ec .ec-grip { margin: 0 6px; }
+.ec-main { margin: 0 14px 6px; padding-bottom: 36px; position: relative; }
+.ec-main::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22640%22 height=%2230%22 viewBox=%220 0 640 30%22%3E%3Cpath d=%22M14 3h80l6 6v12l-6 6h-80l-6-6v-12z%22 fill=%22%232a1d12%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Ctext x=%2254.0%22 y=%2220%22 text-anchor=%22middle%22 font-family=%22Segoe UI,Arial%22 font-size=%2211%22 font-weight=%22700%22 fill=%22%23ffe0b8%22%3ECRASHES%3C/text%3E%3Cpath d=%22M110 3h80l6 6v12l-6 6h-80l-6-6v-12z%22 fill=%22%232a1d12%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Ctext x=%22150.0%22 y=%2220%22 text-anchor=%22middle%22 font-family=%22Segoe UI,Arial%22 font-size=%2211%22 font-weight=%22700%22 fill=%22%23ffe0b8%22%3ESTARTS%3C/text%3E%3Cpath d=%22M212 3h218l6 6v12l-6 6h-218l-6-6v-12z%22 fill=%22%232a1d12%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Ctext x=%22321.0%22 y=%2220%22 text-anchor=%22middle%22 font-family=%22Segoe UI,Arial%22 font-size=%2211%22 font-weight=%22700%22 fill=%22%23ffe0b8%22%3ESTATS / SCHEDULE%3C/text%3E%3Cpath d=%22M452 3h80l6 6v12l-6 6h-80l-6-6v-12z%22 fill=%22%232a1d12%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Ctext x=%22492.0%22 y=%2220%22 text-anchor=%22middle%22 font-family=%22Segoe UI,Arial%22 font-size=%2211%22 font-weight=%22700%22 fill=%22%23ffe0b8%22%3ESYSTEM%3C/text%3E%3Cpath d=%22M554 3h80l6 6v12l-6 6h-80l-6-6v-12z%22 fill=%22%232a1d12%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Ctext x=%22594.0%22 y=%2220%22 text-anchor=%22middle%22 font-family=%22Segoe UI,Arial%22 font-size=%2211%22 font-weight=%22700%22 fill=%22%23ffe0b8%22%3ESTATUS%3C/text%3E%3C/svg%3E") center 0 / auto 30px no-repeat; }
+.ec-term { background: transparent; border: 1px solid #a8733a55; }
+.ec-term-box::before { content: ""; position: absolute; left: 6px; top: 6px; width: 120px; bottom: 6px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%22330%22 viewBox=%220 0 120 330%22 font-family=%22Segoe UI,Arial,sans-serif%22 font-size=%228.5%22%3E %3Cpath d=%22M0 0h114l6 6v146H6l-6-6z%22 fill=%22%23201710%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Crect x=%221%22 y=%221%22 width=%22112%22 height=%2214%22 fill=%22%237a5530%22/%3E%3Ctext x=%226%22 y=%2211%22 fill=%22%23ffe0b8%22 font-weight=%22700%22 font-size=%229%22%3ESYSTEM STATS%3C/text%3E %3Cg fill=%22%23e8d0b0%22%3E%3Ctext x=%226%22 y=%2230%22%3EFragmentation%3C/text%3E%3Ctext x=%226%22 y=%2256%22%3EMemory%3C/text%3E%3Ctext x=%226%22 y=%2282%22%3EDisks%3C/text%3E%3Ctext x=%226%22 y=%22108%22%3EComposition%3C/text%3E%3C/g%3E %3Cg fill=%22%234a3220%22%3E%3Crect x=%226%22 y=%2234%22 width=%22100%22 height=%224%22/%3E%3Crect x=%226%22 y=%2260%22 width=%22100%22 height=%224%22/%3E%3Crect x=%226%22 y=%2286%22 width=%22100%22 height=%224%22/%3E%3Crect x=%226%22 y=%22112%22 width=%22100%22 height=%224%22/%3E%3C/g%3E %3Cg fill=%22%23d9904a%22%3E%3Crect x=%226%22 y=%2234%22 width=%2270%22 height=%224%22%3E%3Canimate attributeName=%22width%22 values=%2270;84;70%22 dur=%226s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%226%22 y=%2260%22 width=%2244%22 height=%224%22%3E%3Canimate attributeName=%22width%22 values=%2244;30;60;44%22 dur=%227s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%226%22 y=%2286%22 width=%2230%22 height=%224%22%3E%3Canimate attributeName=%22width%22 values=%2230;50;30%22 dur=%225s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%226%22 y=%22112%22 width=%2286%22 height=%224%22%3E%3Canimate attributeName=%22width%22 values=%2286;70;90;86%22 dur=%228s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3C/g%3E %3Cg fill=%22%23ffe0b8%22 text-anchor=%22end%22%3E%3Ctext x=%22108%22 y=%2230%22%3E88.1%25%3C/text%3E%3Ctext x=%22108%22 y=%2256%22%3E32%25%3C/text%3E%3Ctext x=%22108%22 y=%2282%22%3E18%25%3C/text%3E%3Ctext x=%22108%22 y=%22108%22%3E94%25%3C/text%3E%3C/g%3E %3Cg transform=%22translate(0 164)%22%3E%3Cpath d=%22M0 0h114l6 6v146H6l-6-6z%22 fill=%22%23201710%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Crect x=%221%22 y=%221%22 width=%22112%22 height=%2214%22 fill=%22%237a5530%22/%3E%3Ctext x=%226%22 y=%2211%22 fill=%22%23ffe0b8%22 font-weight=%22700%22 font-size=%229%22%3EMONITORS%3C/text%3E %3Cg fill=%22none%22 stroke-width=%224%22%3E%3Ccircle cx=%2230%22 cy=%2248%22 r=%2217%22 stroke=%22%234a3220%22/%3E%3Ccircle cx=%2230%22 cy=%2248%22 r=%2217%22 stroke=%22%23d9904a%22 stroke-dasharray=%2270 110%22 transform=%22rotate(-90 30 48)%22%3E%3Canimate attributeName=%22stroke-dasharray%22 values=%2270 110;40 110;70 110%22 dur=%226s%22 repeatCount=%22indefinite%22/%3E%3C/circle%3E %3Ccircle cx=%2286%22 cy=%2248%22 r=%2217%22 stroke=%22%234a3220%22/%3E%3Ccircle cx=%2286%22 cy=%2248%22 r=%2217%22 stroke=%22%23d9904a%22 stroke-dasharray=%2230 110%22 transform=%22rotate(-90 86 48)%22%3E%3Canimate attributeName=%22stroke-dasharray%22 values=%2230 110;80 110;30 110%22 dur=%228s%22 repeatCount=%22indefinite%22/%3E%3C/circle%3E %3Ccircle cx=%2230%22 cy=%22106%22 r=%2217%22 stroke=%22%234a3220%22/%3E%3Ccircle cx=%2230%22 cy=%22106%22 r=%2217%22 stroke=%22%23d9904a%22 stroke-dasharray=%2255 110%22 transform=%22rotate(-90 30 106)%22/%3E%3C/g%3E %3Cg fill=%22%23ffe0b8%22 text-anchor=%22middle%22 font-size=%2211%22 font-weight=%22700%22%3E%3Ctext x=%2230%22 y=%2252%22%3E64%3C/text%3E%3Ctext x=%2286%22 y=%2252%22%3E20%3C/text%3E%3Ctext x=%2230%22 y=%22110%22%3E33%3C/text%3E%3C/g%3E %3Cg fill=%22%23e8d0b0%22 text-anchor=%22middle%22 font-size=%228%22%3E%3Ctext x=%2230%22 y=%2278%22%3ECPU%3C/text%3E%3Ctext x=%2286%22 y=%2278%22%3EGPU%3C/text%3E%3Ctext x=%2230%22 y=%22136%22%3ENET%3C/text%3E%3C/g%3E%3C/g%3E %3C/svg%3E") left top / 120px auto no-repeat; }
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 6px; width: 150px; bottom: 6px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22150%22 height=%22330%22 viewBox=%220 0 150 330%22 font-family=%22Segoe UI,Arial,sans-serif%22 font-size=%228.5%22%3E %3Cdefs%3E%3Cpath id=%22gear%22 d=%22M0-12l3 0 1-4 4 1-1 4 4 2 3-3 3 3-3 3 2 4 4-1 1 4-4 1 0 3 4 1-1 4-4-1-2 4 3 3-3 3-3-3-4 2 1 4-4 1-1-4-3 0-1 4-4-1 1-4-4-2-3 3-3-3 3-3-2-4-4 1-1-4 4-1 0-3-4-1 1-4 4 1 2-4-3-3 3-3 3 3 4-2-1-4 4-1z%22 transform=%22scale(.55)%22/%3E%3C/defs%3E %3Cpath d=%22M0 6l6-6h144v146H0z%22 fill=%22%23201710%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Crect x=%221%22 y=%221%22 width=%22148%22 height=%2214%22 fill=%22%237a5530%22/%3E%3Ctext x=%226%22 y=%2211%22 fill=%22%23ffe0b8%22 font-weight=%22700%22 font-size=%229%22%3EAGENTS%3C/text%3E %3Cg fill=%22%23e8d0b0%22%3E%3Ctext x=%226%22 y=%2230%22%3EAgent 1%3C/text%3E%3Ctext x=%226%22 y=%2250%22%3EAgent 2%3C/text%3E%3Ctext x=%226%22 y=%2270%22%3EAgent 3%3C/text%3E%3Ctext x=%226%22 y=%2290%22%3EAgent 4%3C/text%3E%3Ctext x=%226%22 y=%22110%22%3EAgent 5%3C/text%3E%3C/g%3E %3Cg fill=%22%234a3220%22%3E%3Crect x=%2244%22 y=%2224%22 width=%2252%22 height=%225%22/%3E%3Crect x=%2244%22 y=%2244%22 width=%2252%22 height=%225%22/%3E%3Crect x=%2244%22 y=%2264%22 width=%2252%22 height=%225%22/%3E%3Crect x=%2244%22 y=%2284%22 width=%2252%22 height=%225%22/%3E%3Crect x=%2244%22 y=%22104%22 width=%2252%22 height=%225%22/%3E%3C/g%3E %3Cg fill=%22%23d9904a%22%3E%3Crect x=%2244%22 y=%2224%22 width=%2236%22 height=%225%22%3E%3Canimate attributeName=%22width%22 values=%2236;48;36%22 dur=%225s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%2244%22 y=%2244%22 width=%2222%22 height=%225%22%3E%3Canimate attributeName=%22width%22 values=%2222;40;22%22 dur=%227s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%2244%22 y=%2264%22 width=%2244%22 height=%225%22/%3E%3Crect x=%2244%22 y=%2284%22 width=%2216%22 height=%225%22%3E%3Canimate attributeName=%22width%22 values=%2216;30;16%22 dur=%226s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%2244%22 y=%22104%22 width=%2230%22 height=%225%22/%3E%3C/g%3E %3Cg fill=%22%234a3220%22%3E%3Crect x=%22104%22 y=%2222%22 width=%228%22 height=%2290%22/%3E%3Crect x=%22118%22 y=%2222%22 width=%228%22 height=%2290%22/%3E%3Crect x=%22132%22 y=%2222%22 width=%228%22 height=%2290%22/%3E%3C/g%3E %3Cg fill=%22%23d9904a%22%3E%3Crect x=%22104%22 y=%2270%22 width=%228%22 height=%2242%22%3E%3Canimate attributeName=%22height%22 values=%2242;70;42%22 dur=%224s%22 repeatCount=%22indefinite%22/%3E%3Canimate attributeName=%22y%22 values=%2270;42;70%22 dur=%224s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%22118%22 y=%2250%22 width=%228%22 height=%2262%22%3E%3Canimate attributeName=%22height%22 values=%2262;30;62%22 dur=%225s%22 repeatCount=%22indefinite%22/%3E%3Canimate attributeName=%22y%22 values=%2250;82;50%22 dur=%225s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3Crect x=%22132%22 y=%2286%22 width=%228%22 height=%2226%22%3E%3Canimate attributeName=%22height%22 values=%2226;60;26%22 dur=%226s%22 repeatCount=%22indefinite%22/%3E%3Canimate attributeName=%22y%22 values=%2286;52;86%22 dur=%226s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E%3C/g%3E %3Cg transform=%22translate(0 164)%22%3E%3Cpath d=%22M0 6l6-6h144v146H0z%22 fill=%22%23201710%22 stroke=%22%23a8733a%22 stroke-width=%221.5%22/%3E%3Crect x=%221%22 y=%221%22 width=%22148%22 height=%2214%22 fill=%22%237a5530%22/%3E%3Ctext x=%226%22 y=%2211%22 fill=%22%23ffe0b8%22 font-weight=%22700%22 font-size=%229%22%3ESTATUS%3C/text%3E %3Cg fill=%22none%22 stroke=%22%23d9904a%22 stroke-width=%221.6%22%3E%3Cuse href=%22%23gear%22 x=%2230%22 y=%2254%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 from=%220 30 54%22 to=%22360 30 54%22 dur=%2210s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E%3Ccircle cx=%2230%22 cy=%2254%22 r=%2219%22 stroke=%22%23a8733a%22/%3E %3Cuse href=%22%23gear%22 x=%2275%22 y=%2254%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 from=%22360 75 54%22 to=%220 75 54%22 dur=%228s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E%3Ccircle cx=%2275%22 cy=%2254%22 r=%2219%22 stroke=%22%23a8733a%22/%3E %3Cuse href=%22%23gear%22 x=%22120%22 y=%2254%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 from=%220 120 54%22 to=%22360 120 54%22 dur=%2212s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E%3Ccircle cx=%22120%22 cy=%2254%22 r=%2219%22 stroke=%22%23a8733a%22/%3E%3C/g%3E %3Cg fill=%22%23e8d0b0%22 text-anchor=%22middle%22 font-size=%228%22%3E%3Ctext x=%2230%22 y=%2292%22%3EReset%3C/text%3E%3Ctext x=%2275%22 y=%2292%22%3ESync%3C/text%3E%3Ctext x=%22120%22 y=%2292%22%3ERetain%3C/text%3E%3C/g%3E%3C/g%3E %3C/svg%3E") right top / 150px auto no-repeat; }
+.ec-term::after { content: ""; position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; pointer-events: none; opacity: .38; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22260%22 height=%22260%22 viewBox=%22-130 -130 260 260%22 fill=%22none%22 stroke=%22%23d9904a%22 stroke-width=%222%22%3E%3Cg%3E%3Ccircle r=%2286%22/%3E%3Ccircle r=%2264%22 stroke-opacity=%22.6%22/%3E%3Ccircle r=%2212%22/%3E%3Cpath d=%22M-120 0h-34M120 0h34M0-120v-34M0 120v34M-92 0h72M20 0h72M0-92v72M0 20v72%22 stroke-width=%223%22/%3E%3Cpath d=%22M-70-70l30 30M70-70l-30 30M-70 70l30-30M70 70l-30-30%22 stroke-opacity=%22.7%22/%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 from=%220%22 to=%22360%22 dur=%2240s%22 repeatCount=%22indefinite%22/%3E%3C/g%3E%3Cpath d=%22M-100-40v-40h40M100-40v-40h-40M-100 40v40h40M100 40v40h-40%22 stroke-width=%223%22/%3E%3C/svg%3E") center / 100% 100% no-repeat; z-index: 1; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #d9904a; color: #120e0a; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #e8b070; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e8b070; text-transform: uppercase; letter-spacing: .08em; }
+@media (prefers-reduced-motion: reduce) { .ec *, .ec *::before, .ec *::after { animation: none !important; } }

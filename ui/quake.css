@@ -1,0 +1,147 @@
+/* Quake III console look: ALWAYS applied to the drop-down (quake mode) console; everything else follows the active theme.
+   Generated from the shared art-look structure by scoping every rule to .ec.ec-quake (see tools/ in git history). */
+#elitra-root .elitra-win.elitra-quake { 
+  --bg: #1e0303; --panel: #2a0404; --panel2: #380606; --line: #ff202055; --line2: #ff2020aa;
+  --fg: #ff4a3a; --fg-strong: #ffffff; --muted: #c86a6a; --accent: #ff2a1a; --accent-bg: #ff2a1a22;
+  --name: #ff9a8a; --gt: #ff9a8a; --ok: #ffd0c0; --warn: #ffb030; --err: #ff5040;
+  --ui: "Lucida Console", "Cascadia Mono", Consolas, monospace; --mono: "Lucida Console", "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #ff2a1a; --a-sel-fg: #fff;
+  --a-rad: 0; --a-win-bg: #1a0202; --a-win-bd: 0; --a-win-sh: 0 3px 0 #ff1a0a, 0 8px 22px #ff1a0a66, 0 12px 28px #000d;
+  --a-body-bg: linear-gradient(180deg, #1a0202cc, #00000000 85%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Crect width='160' height='160' fill='%23250303'/%3E%3Cg fill='none' stroke='%23520909' stroke-width='3'%3E%3Cpath d='M20 0v60h30v40M60 0v30h40M100 0v90M140 0v50h-20v60M0 120h70v40M90 160v-30h50M30 160v-40M150 160v-20'/%3E%3C/g%3E%3Cg fill='%23700d0d'%3E%3Ccircle cx='20' cy='60' r='4'/%3E%3Ccircle cx='50' cy='100' r='4'/%3E%3Ccircle cx='100' cy='90' r='4'/%3E%3Ccircle cx='140' cy='50' r='4'/%3E%3Ccircle cx='70' cy='120' r='4'/%3E%3C/g%3E%3Cg fill='%23440707'%3E%3Crect x='56' y='56' width='22' height='10'/%3E%3Crect x='104' y='20' width='10' height='22'/%3E%3Crect x='24' y='128' width='22' height='10'/%3E%3C/g%3E%3C/svg%3E");
+  --a-th: 22px; --a-title-bg: #120101; --a-title-bd: 1px solid #ff1a0a66; --a-title-fg: #ff5040; --a-title-font: 700 12px/1 var(--ui);
+  --a-ico-c: #ff2a1a; --a-ico-s: 13px; --a-title-ts: 0 0 6px #ff1a0a;
+  --a-wb-bg: transparent; --a-wb-fg: #ff3a2a; --a-wb-bd: 1px solid #ff2a1a88; --a-wb-r: 0; --a-wb-w: 20px; --a-wb-h: 16px; --a-wb-gap: 4px;
+  --a-wb-sh: none; --a-wb-hover: #ff2a1a; --a-wb-hover-fg: #fff; --a-x-bg: transparent; --a-x-fg: #ff3a2a; --a-x-hover: #ff2a1a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #150101cc; --a-tabs-bd: 1px solid #ff1a0a55; --a-tabs-pad: 4px 6px 0;
+  --a-tab-bg: transparent; --a-tab-fg: #d82818; --a-tab-bd: 1px solid #ff1a0a44; --a-tab-r: 0; --a-tab-font: 700 12px/1.3 var(--ui); --a-tab-hover: #ff1a0a22; --a-tab-on-bg: #ff1a0a33; --a-tab-on-fg: #ffffff; --a-tab-on-bd: 1px solid #ff2a1a; --a-dot-r: 0;
+  --a-btn-bg: transparent; --a-btn-fg: #e01a0a; --a-btn-bd: 1px solid #ff1a0a66; --a-btn-r: 0; --a-btn-sh: none; --a-btn-hover: #ff1a0a33; --a-btn-hover-fg: #ffffff;
+  --a-btn-press-sh: inset 0 0 0 1px #ff2a1a; --a-prim-bg: #c81408; --a-prim-fg: #fff;
+  --a-bar-bg: #150101cc; --a-bar-bd: 1px solid #ff1a0a55; --a-bar-fg: #ff3a2a;
+  --a-term-bg: transparent; --a-term-fg: #ff3626; --a-term-dim: #a8281c; --a-cur: #ffe4e4; --a-term-pad: 8px 10px 6px 10px; --a-scroll: #ff2a1a;
+  --a-post-bg: #2a0404cc; --a-post-bd: 1px solid #ff1a0a66; --a-post-r: 0; --a-mine-bg: #380606cc; --a-input-bg: #120101; --a-input-bd: 1px solid #ff2a1a;
+  --a-menu-bg: #1a0202f2; --a-menu-bd: 2px solid #ff1a0a; --a-menu-r: 0; --a-menu-sh: 0 0 14px #ff1a0a66, 0 6px 18px #000c; --a-cl-r: 0; --a-cl-bg: transparent; --a-cl-bd: 1px solid #ff1a0a88; --a-cl-fg: #e01a0a; --a-bar-fill: #ff2a1a; --a-form-bg: #2a0404;
+}
+.ec.ec-quake {
+  --bg: #1e0303; --panel: #2a0404; --panel2: #380606; --line: #ff202055; --line2: #ff2020aa;
+  --fg: #ff4a3a; --fg-strong: #ffffff; --muted: #c86a6a; --accent: #ff2a1a; --accent-bg: #ff2a1a22;
+  --name: #ff9a8a; --gt: #ff9a8a; --ok: #ffd0c0; --warn: #ffb030; --err: #ff5040;
+  --ui: "Lucida Console", "Cascadia Mono", Consolas, monospace; --mono: "Lucida Console", "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #ff2a1a; --a-sel-fg: #fff;
+  --a-rad: 0; --a-win-bg: #1a0202; --a-win-bd: 0; --a-win-sh: 0 3px 0 #ff1a0a, 0 8px 22px #ff1a0a66, 0 12px 28px #000d;
+  --a-body-bg: linear-gradient(180deg, #1a0202cc, #00000000 85%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Crect width='160' height='160' fill='%23250303'/%3E%3Cg fill='none' stroke='%23520909' stroke-width='3'%3E%3Cpath d='M20 0v60h30v40M60 0v30h40M100 0v90M140 0v50h-20v60M0 120h70v40M90 160v-30h50M30 160v-40M150 160v-20'/%3E%3C/g%3E%3Cg fill='%23700d0d'%3E%3Ccircle cx='20' cy='60' r='4'/%3E%3Ccircle cx='50' cy='100' r='4'/%3E%3Ccircle cx='100' cy='90' r='4'/%3E%3Ccircle cx='140' cy='50' r='4'/%3E%3Ccircle cx='70' cy='120' r='4'/%3E%3C/g%3E%3Cg fill='%23440707'%3E%3Crect x='56' y='56' width='22' height='10'/%3E%3Crect x='104' y='20' width='10' height='22'/%3E%3Crect x='24' y='128' width='22' height='10'/%3E%3C/g%3E%3C/svg%3E");
+  --a-th: 22px; --a-title-bg: #120101; --a-title-bd: 1px solid #ff1a0a66; --a-title-fg: #ff5040; --a-title-font: 700 12px/1 var(--ui);
+  --a-ico-c: #ff2a1a; --a-ico-s: 13px; --a-title-ts: 0 0 6px #ff1a0a;
+  --a-wb-bg: transparent; --a-wb-fg: #ff3a2a; --a-wb-bd: 1px solid #ff2a1a88; --a-wb-r: 0; --a-wb-w: 20px; --a-wb-h: 16px; --a-wb-gap: 4px;
+  --a-wb-sh: none; --a-wb-hover: #ff2a1a; --a-wb-hover-fg: #fff; --a-x-bg: transparent; --a-x-fg: #ff3a2a; --a-x-hover: #ff2a1a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #150101cc; --a-tabs-bd: 1px solid #ff1a0a55; --a-tabs-pad: 4px 6px 0;
+  --a-tab-bg: transparent; --a-tab-fg: #d82818; --a-tab-bd: 1px solid #ff1a0a44; --a-tab-r: 0; --a-tab-font: 700 12px/1.3 var(--ui); --a-tab-hover: #ff1a0a22; --a-tab-on-bg: #ff1a0a33; --a-tab-on-fg: #ffffff; --a-tab-on-bd: 1px solid #ff2a1a; --a-dot-r: 0;
+  --a-btn-bg: transparent; --a-btn-fg: #e01a0a; --a-btn-bd: 1px solid #ff1a0a66; --a-btn-r: 0; --a-btn-sh: none; --a-btn-hover: #ff1a0a33; --a-btn-hover-fg: #ffffff;
+  --a-btn-press-sh: inset 0 0 0 1px #ff2a1a; --a-prim-bg: #c81408; --a-prim-fg: #fff;
+  --a-bar-bg: #150101cc; --a-bar-bd: 1px solid #ff1a0a55; --a-bar-fg: #ff3a2a;
+  --a-term-bg: transparent; --a-term-fg: #ff3626; --a-term-dim: #a8281c; --a-cur: #ffe4e4; --a-term-pad: 8px 10px 6px 10px; --a-scroll: #ff2a1a;
+  --a-post-bg: #2a0404cc; --a-post-bd: 1px solid #ff1a0a66; --a-post-r: 0; --a-mine-bg: #380606cc; --a-input-bg: #120101; --a-input-bd: 1px solid #ff2a1a;
+  --a-menu-bg: #1a0202f2; --a-menu-bd: 2px solid #ff1a0a; --a-menu-r: 0; --a-menu-sh: 0 0 14px #ff1a0a66, 0 6px 18px #000c; --a-cl-r: 0; --a-cl-bg: transparent; --a-cl-bd: 1px solid #ff1a0a88; --a-cl-fg: #e01a0a; --a-bar-fill: #ff2a1a; --a-form-bg: #2a0404;
+  font: var(--a-font, 12.5px/1.4 var(--ui)); color: var(--fg);
+}
+.ec.ec-quake ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+#elitra-root .elitra-win.elitra-quake { background: var(--a-win-bg, var(--bg)) !important; border: var(--a-win-bd, 1px solid var(--line2)) !important; border-radius: var(--a-rad, 4px) !important;
+  box-shadow: var(--a-win-sh, 0 8px 28px #000a) !important; outline: var(--a-win-ol, 0) !important; outline-offset: var(--a-win-olo, 0) !important; }
+#elitra-root .elitra-win.elitra-quake > #elitra-console { background: transparent !important; }
+.ec.ec-quake { background: var(--a-body-bg, var(--bg)); color: var(--fg); padding: var(--a-pad, 0); }
+.ec.ec-quake .ec-grip { height: var(--a-th, 28px); margin: var(--a-title-m, 0); padding: 0 var(--a-title-pr, 6px) 0 0; gap: 3px; align-items: center; background: var(--a-title-bg, var(--panel));
+  border: 0; border-bottom: var(--a-title-bd, 1px solid var(--line)); border-radius: var(--a-title-r, 0); box-shadow: var(--a-title-sh, none); }
+.ec.ec-quake .ec-grip::before { content: "✳"; left: var(--a-ico-l, 9px); top: 0; bottom: 0; width: auto; height: auto; margin: 0; display: flex; align-items: center; border-radius: 0; background: none;
+  color: var(--a-ico-c, var(--accent)); font: 700 var(--a-ico-s, 15px)/1 var(--ui); text-shadow: var(--a-ico-ts, none); }
+.ec.ec-quake .ec-grip::after { content: var(--a-title, "Claude"); position: absolute; left: var(--a-tl, 32px); right: var(--a-tr, auto); top: 0; bottom: 0; display: flex; align-items: center; justify-content: var(--a-tj, flex-start);
+  pointer-events: none; color: var(--a-title-fg, var(--fg-strong)); font: var(--a-title-font, 700 13px/1 var(--ui)); letter-spacing: var(--a-title-ls, 0); text-shadow: var(--a-title-ts, none); text-transform: var(--a-title-tt, none); }
+.ec.ec-quake .ec-grip-drag:hover { background: var(--a-title-bg, var(--panel)); filter: brightness(1.08); }
+.ec.ec-quake .ec-grip-drag:hover::before { background: none; }
+.ec.ec-quake .ec-grip button.ec-pop, .ec.ec-quake .ec-grip button.ec-fs, .ec.ec-quake .ec-grip button.ec-x { position: relative; z-index: 1; width: var(--a-wb-w, 24px); height: var(--a-wb-h, 20px); margin: 0 0 0 var(--a-wb-gap, 0); padding: 0; opacity: 1;
+  display: flex; align-items: center; justify-content: center; background: var(--a-wb-bg, transparent); color: var(--a-wb-fg, var(--fg)); border: var(--a-wb-bd, 0); border-radius: var(--a-wb-r, 0);
+  box-shadow: var(--a-wb-sh, none); font: 700 13px/1 var(--ui); order: var(--a-wb-o, 0); }
+.ec.ec-quake .ec-grip button.ec-x { color: var(--a-x-fg, var(--a-wb-fg, var(--fg))); background: var(--a-x-bg, var(--a-wb-bg, transparent)); }
+.ec.ec-quake .ec-grip button.ec-pop:hover:not(:disabled), .ec.ec-quake .ec-grip button.ec-fs:hover:not(:disabled) { background: var(--a-wb-hover, #ffffff22); color: var(--a-wb-hover-fg, var(--fg-strong)); border: var(--a-wb-bd, 0); filter: none; }
+.ec.ec-quake .ec-grip button.ec-x:hover:not(:disabled) { background: var(--a-x-hover, #c0392b); color: var(--a-x-hover-fg, #fff); border: var(--a-wb-bd, 0); opacity: 1; }
+.ec.ec-quake .ec-grip svg { width: 13px; height: 13px; stroke-width: 2; }
+.ec.ec-quake .ec-grip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ec.ec-quake .ec-stabs-wrap { background: var(--a-tabs-bg, var(--panel)); border-bottom: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec.ec-quake .ec-stabs, .ec.ec-quake .ec-stabs:hover { scrollbar-width: none; }
+.ec.ec-quake .ec-stabs { padding: var(--a-tabs-pad, 4px 6px 0); gap: var(--a-tabs-gap, 2px); }
+.ec.ec-quake .ec-stab { flex-direction: row; gap: 5px; padding: var(--a-tab-pad, 3px 9px 4px); margin: 0; color: var(--a-tab-fg, var(--muted)); background: var(--a-tab-bg, transparent);
+  border: var(--a-tab-bd, 1px solid transparent); border-bottom: var(--a-tab-bb, 0); border-radius: var(--a-tab-r, 4px 4px 0 0); box-shadow: var(--a-tab-sh, none);
+  font: var(--a-tab-font, 600 12px/1.3 var(--ui)); text-transform: var(--a-tab-tt, none); letter-spacing: var(--a-tab-ls, 0); text-shadow: var(--a-tab-ts, none); }
+.ec.ec-quake .ec-stab:hover:not(.on) { background: var(--a-tab-hover, #ffffff10); color: var(--fg-strong); }
+.ec.ec-quake .ec-stab.on, .ec.ec-quake .ec-stab.on:hover { background: var(--a-tab-on-bg, var(--bg)); color: var(--a-tab-on-fg, var(--fg-strong)); border: var(--a-tab-on-bd, 1px solid var(--line2)); border-bottom: var(--a-tab-on-bb, 0);
+  box-shadow: var(--a-tab-on-sh, none); text-shadow: var(--a-tab-on-ts, none); }
+.ec.ec-quake .ec-stab.off { opacity: .75; }
+.ec.ec-quake .ec-stab i { border-radius: var(--a-dot-r, 50%); }
+.ec.ec-quake .ec-stab-add { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-tab-r, 4px); }
+.ec.ec-quake .ec-tb { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-btn-r, 4px); background: transparent; border-color: transparent; box-shadow: none; }
+.ec.ec-quake .ec-tb:hover:not(:disabled), .ec.ec-quake .ec-tb[aria-expanded="true"] { background: var(--a-btn-hover, #ffffff14); color: var(--fg-strong); }
+.ec.ec-quake button { font-family: var(--ui); color: var(--a-btn-fg, var(--fg)); background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px);
+  box-shadow: var(--a-btn-sh, none); text-transform: var(--a-btn-tt, none); letter-spacing: var(--a-btn-ls, 0); transition: background-color .12s, color .12s, box-shadow .12s, filter .12s, transform .08s; }
+.ec.ec-quake button:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); color: var(--a-btn-hover-fg, var(--fg-strong)); border: var(--a-btn-bd, 1px solid var(--line2)); box-shadow: var(--a-btn-hover-sh, var(--a-btn-sh, none)); }
+.ec.ec-quake button:active:not(:disabled) { transform: var(--a-btn-press, translateY(1px)); box-shadow: var(--a-btn-press-sh, none); filter: brightness(.9); }
+.ec.ec-quake button.ec-primary { background: var(--a-prim-bg, var(--accent)); color: var(--a-prim-fg, #000); border: var(--a-prim-bd, 1px solid transparent); }
+.ec.ec-quake a { color: var(--a-link, var(--accent)); }
+.ec.ec-quake button:focus-visible, .ec.ec-quake a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ec.ec-quake .ec-tbar { background: var(--a-bar-bg, var(--panel)); border-bottom: var(--a-bar-bd, 1px solid var(--line)); color: var(--muted); font: var(--a-bar-font, 11.5px/1.3 var(--ui)); padding: var(--a-bar-pad, 3px 6px); text-transform: var(--a-bar-tt, none); }
+.ec.ec-quake .ec-tstate { color: var(--a-bar-fg, var(--muted)); }
+.ec.ec-quake .ec-tbar button { padding: 1px 8px; font: var(--a-bar-btn-font, 600 11.5px/16px var(--ui)); }
+.ec.ec-quake .ec-tbar button.ec-tdanger { color: var(--err); }
+.ec.ec-quake .ec-tbar[data-ts="waiting"] { background: var(--a-wait-bg, #4a2a10); }
+.ec.ec-quake .ec-term { background: var(--a-term-bg, var(--bg)); }
+.ec.ec-quake .ec-term-box { position: relative; padding: var(--a-term-pad, 6px 6px 4px 8px); background: var(--a-term-bg2, transparent); }
+.ec.ec-quake .xterm .xterm-scrollable-element, .ec.ec-quake .xterm .xterm-viewport, .ec.ec-quake .xterm .xterm-screen { background: transparent !important; }
+.ec.ec-quake .xterm .xterm-rows { color: var(--a-term-fg, var(--fg)) !important; text-shadow: var(--a-term-ts, none); filter: var(--a-term-filter, none); font-weight: var(--a-term-fw, normal); }
+.ec.ec-quake .xterm .xterm-rows .xterm-dim { color: var(--a-term-dim, var(--muted)) !important; }
+.ec.ec-quake .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: var(--a-cur, var(--accent)) !important; color: var(--a-term-bg, #000) !important; box-shadow: var(--a-cur-sh, none); }
+.ec.ec-quake .xterm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+.ec.ec-quake .xterm .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--a-scroll, var(--line2)) transparent; }
+.ec.ec-quake .ec-body { background: var(--a-body-bg, var(--bg)); padding: 10px; }
+.ec.ec-quake .ec-post { background: var(--a-post-bg, var(--panel)); border: var(--a-post-bd, 1px solid var(--line)); border-radius: var(--a-post-r, 6px); box-shadow: var(--a-post-sh, none); }
+.ec.ec-quake .ec-post.ec-mine { background: var(--a-mine-bg, var(--accent-bg)); border-color: var(--a-mine-bd, var(--accent)); }
+.ec.ec-quake .ec-form { background: var(--a-form-bg, var(--panel)); border-top: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec.ec-quake .ec-input, .ec.ec-quake .ec-field { background: var(--a-input-bg, var(--bg)); color: var(--fg-strong); border: var(--a-input-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); font-family: var(--ui); }
+.ec.ec-quake .ec-input:focus, .ec.ec-quake .ec-field:focus { border-color: var(--accent); box-shadow: var(--a-focus-sh, 0 0 0 2px var(--accent-bg)); }
+.ec.ec-quake .ec-name { color: var(--name); }
+.ec.ec-quake .ec-bar { background: var(--a-bar-track, #ffffff14); border-radius: var(--a-btn-r, 3px); }
+.ec.ec-quake .ec-bar > i { background: var(--a-bar-fill, var(--accent)); border-radius: var(--a-btn-r, 3px); }
+.ec.ec-quake .ec-vgrip { background: transparent; }
+.ec.ec-quake .ec-dotsmenu, .ec.ec-quake .ec-themefly { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); box-shadow: var(--a-menu-sh, 0 10px 30px #000a); color: var(--fg); font-family: var(--ui); }
+.ec.ec-quake .ec-dlist button, .ec.ec-quake .ec-themes .ec-themerow, .ec.ec-quake .ec-tfgrid button.ec-tpv { background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); box-shadow: var(--a-btn-sh, none); color: var(--a-btn-fg, var(--fg-strong)); }
+.ec.ec-quake .ec-dlist button:hover:not(:disabled), .ec.ec-quake .ec-themes .ec-themerow:hover:not(:disabled), .ec.ec-quake .ec-tfgrid button.ec-tpv:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); border-color: var(--accent); transform: none; }
+.ec.ec-quake .ec-dlist button[aria-pressed="true"], .ec.ec-quake .ec-tfgrid button.ec-tpv.on { background: var(--accent-bg); border-color: var(--accent); color: var(--fg-strong); box-shadow: 0 0 0 1px var(--accent); }
+.ec.ec-quake .ec-tile-s { background: var(--a-chip-bg, #ffffff18); border-radius: var(--a-btn-r, 999px); }
+.ec.ec-quake .ec-dsec-title, .ec.ec-quake .ec-tfgroup-t { color: var(--muted); }
+.ec.ec-quake .ec-themes .ec-themerow b { color: var(--accent); }
+.ec.ec-quake .ec-tpv-img { border-radius: var(--a-btn-r, 4px); }
+.ec.ec-quake .ec-cluster .ec-cbtn > button { border-radius: var(--a-cl-r, 50%); background: var(--a-cl-bg, var(--panel)); border: var(--a-cl-bd, 1px solid var(--line2)); color: var(--a-cl-fg, var(--accent)); box-shadow: var(--a-cl-sh, 0 2px 8px #0008); }
+.ec.ec-quake .ec-cluster .ec-cbtn > button:hover:not(:disabled), .ec.ec-quake .ec-cluster .ec-dots[aria-expanded="true"] { background: var(--a-cl-hover, var(--panel2)); transform: none; color: var(--fg-strong); }
+.ec.ec-quake .ec-cbtn .ec-outline rect { stroke: var(--accent); rx: var(--a-cl-rr, 17px); }
+.ec.ec-quake .ec-toast, .ec.ec-quake .ec-pill { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+#elitra-root .elitra-win.elitra-quake > #elitra-console { border-radius: 0 !important; background: transparent !important; }
+#elitra-root .elitra-win.elitra-quake { border-bottom: 4px solid #ff1a0a !important; }
+.ec.ec-quake .ec-grip::after { content: "Quake III Arena"; text-transform: uppercase; letter-spacing: 2px; }
+.ec.ec-quake .ec-grip::before { content: "✛"; }
+.ec.ec-quake { text-shadow: 1px 1px 0 #000; }
+.ec.ec-quake .xterm .xterm-rows { font-weight: 700; letter-spacing: .6px; text-shadow: 0 0 4px #ff1a0a66, 1px 1px 0 #000a; }
+.ec.ec-quake .ec-term, .ec.ec-quake .ec-term-box { background: transparent !important; }
+.ec.ec-quake .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: #ffe4e4 !important; box-shadow: 0 0 6px #ff3a2a; }
+.ec.ec-quake button, .ec.ec-quake .ec-cbtn > button { text-transform: uppercase; letter-spacing: 1.5px; font-weight: 900; text-shadow: 0 0 5px #ff1a0a99, 1px 1px 0 #000; border-radius: 0; box-shadow: none; }
+.ec.ec-quake button:hover:not(:disabled) { color: #fff; background: #ff1a0a44; text-shadow: 0 0 9px #ff3a2a, 1px 1px 0 #000; }
+.ec.ec-quake .ec-tile { background: transparent; border: 1px solid #ff1a0a55; }
+.ec.ec-quake .ec-tile:hover { background: #ff1a0a33; box-shadow: inset 0 0 12px #ff1a0a66; }
+.ec.ec-quake .ec-dsec-title, .ec.ec-quake .ec-tfgroup-t { color: #ff3a2a; text-transform: uppercase; letter-spacing: 2px; }
+.ec.ec-quake .ec-dlist button[aria-pressed="true"], .ec.ec-quake .ec-tfgrid button.ec-tpv.on { background: #c81408; color: #fff; }
+.ec.ec-quake .ec-term .ec-ts[data-ts="idle"] { background: #ff9a8a; }
+.ec.ec-quake, .ec.ec-quake *, .ec.ec-quake *::before, .ec.ec-quake *::after { border-radius: 0 !important; }
+#elitra-root .elitra-win.elitra-quake { border-radius: 0 !important; border-bottom: 4px solid #ff1a0a !important; }
+/* session tabs + their buttons look like console text that is clickable (asked): no boxes, just red words; hover = bright + underline */
+.ec.ec-quake .ec-stab, .ec.ec-quake .ec-stab > *, .ec.ec-quake .ec-stabs-wrap button, .ec.ec-quake .ec-tbar button { background: transparent !important; border: 0 !important; box-shadow: none !important; outline: 0 !important; }
+.ec.ec-quake .ec-stab { color: #ff3626 !important; padding: 1px 6px; cursor: pointer; }
+.ec.ec-quake .ec-stab-t { text-transform: none; font-weight: 700; letter-spacing: .6px; text-shadow: 0 0 4px #ff1a0a66, 1px 1px 0 #000a; }
+.ec.ec-quake .ec-stab:hover .ec-stab-t, .ec.ec-quake .ec-stabs-wrap button:hover, .ec.ec-quake .ec-tbar button:hover { color: #fff !important; text-decoration: underline; text-underline-offset: 3px; text-shadow: 0 0 8px #ff3a2a, 1px 1px 0 #000; }
+.ec.ec-quake .ec-stab[aria-selected="true"] .ec-stab-t, .ec.ec-quake .ec-stab.on .ec-stab-t, .ec.ec-quake .ec-stab.ec-on .ec-stab-t, .ec.ec-quake .ec-stab[aria-current] .ec-stab-t { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.ec.ec-quake .ec-stabs-wrap button, .ec.ec-quake .ec-tbar button { color: #ff3626 !important; cursor: pointer; }
+.ec.ec-quake > .ec-main, .ec.ec-quake .ec-main .ec-pane, .ec.ec-quake .ec-term-box { background: transparent !important; }

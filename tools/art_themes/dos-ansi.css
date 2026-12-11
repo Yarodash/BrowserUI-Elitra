@@ -1,0 +1,39 @@
+/*VARS*/
+  --bg: #1a120c; --panel: #2a1d13; --panel2: #35261a; --line: #c8905a55; --line2: #c8905a99;
+  --fg: #e6cfa8; --fg-strong: #fff0d4; --muted: #b08a5a; --accent: #e0a860; --accent-bg: #e0a86022;
+  --name: #8fd08a; --gt: #8fd08a; --ok: #8fd08a; --warn: #e0a030; --err: #e86a4a;
+  --ui: "Cascadia Mono", Consolas, "Lucida Console", monospace; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #e6cfa8; --a-sel-fg: #1a120c;
+  --a-rad: 3px; --a-win-bg: #8a5a34; --a-win-bd: 3px solid #8a5a34; --a-win-sh: inset 0 0 0 1px #e8b98a, 0 0 0 1px #0a0604, 0 10px 26px #000c;
+  --a-body-bg: #1a120c;
+  --a-th: 26px; --a-title-bg: linear-gradient(180deg, #d3a070, #a06a3c 60%, #8a5a34); --a-title-bd: 1px solid #5a3a1c; --a-title-fg: #fff6e6; --a-title-font: 700 13px/1 var(--ui);
+  --a-ico-c: #fff6e6; --a-ico-s: 13px; --a-title-ts: 1px 1px 0 #5a3a1c;
+  --a-wb-bg: #e3c9a3; --a-wb-fg: #3a2410; --a-wb-bd: 1px solid #3a2410; --a-wb-r: 0; --a-wb-w: 20px; --a-wb-h: 18px; --a-wb-gap: 4px;
+  --a-wb-sh: inset 1px 1px 0 #fff4dc, inset -1px -1px 0 #8a6a44; --a-wb-hover: #f0dab8; --a-wb-hover-fg: #1a0e04; --a-x-bg: #e3c9a3; --a-x-fg: #3a2410; --a-x-hover: #e8704a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #2a1d13; --a-tabs-bd: 1px solid #c8905a66; --a-tabs-pad: 4px 6px 0;
+  --a-tab-bg: #3a281a; --a-tab-fg: #c8a878; --a-tab-bd: 1px solid #c8905a88; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #4a3322; --a-tab-on-bg: #c99361; --a-tab-on-fg: #1a0e04; --a-tab-on-bd: 1px solid #f0cfa0; --a-dot-r: 0;
+  --a-btn-bg: #d9b88c; --a-btn-fg: #3a2410; --a-btn-bd: 1px solid #5a3a1c; --a-btn-r: 0; --a-btn-sh: inset 1px 1px 0 #fff0d4, inset -1px -1px 0 #9a7a4c; --a-btn-hover: #f0d6ac; --a-btn-hover-fg: #1a0e04;
+  --a-btn-press-sh: inset 1px 1px 0 #8a6a44; --a-prim-bg: #c99361; --a-prim-fg: #1a0e04;
+  --a-bar-bg: #2a1d13; --a-bar-bd: 1px solid #c8905a66; --a-bar-fg: #e0a860;
+  --a-term-bg: #1a120c; --a-term-fg: #e6cfa8; --a-term-dim: #b08a5a; --a-cur: #ffe9c0; --a-term-pad: 18px 224px 10px 18px; --a-scroll: #c8905a;
+  --a-post-bg: #2a1d13; --a-post-bd: 1px solid #c8905a77; --a-post-r: 0; --a-mine-bg: #3a281a; --a-input-bg: #120b07; --a-input-bd: 1px solid #c8905a;
+  --a-menu-bg: #2a1d13; --a-menu-bd: 3px double #c8905a; --a-menu-r: 0; --a-menu-sh: 3px 3px 0 #000a; --a-cl-r: 0; --a-cl-bg: #d9b88c; --a-cl-bd: 2px outset #e8c9a0; --a-cl-fg: #3a2410; --a-bar-fill: #e0a860; --a-form-bg: #2a1d13;
+/*EXTRA*/
+#elitra-root .elitra-win > #elitra-console { border-radius: 0 !important; background: #1a120c !important; }
+.ec .ec-grip { padding-right: 5px; }
+.ec .ec-grip::before { left: 8px; }
+.ec-main { padding-bottom: 30px; position: relative; }
+/* function-key bar at the bottom (F1 Main … F9 Exit) */
+.ec-main::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; pointer-events: none; background: #2a1d13 url(@dos-ansi-fkeys.svg) center 0 / auto 26px no-repeat; border-top: 1px solid #c8905a66; }
+.ec-tbar { height: 28px; }
+.ec-term { background: #1a120c; }
+/* left pane: a double frame with its caption on the line; right pane: the «Retro Command» status panel (SVG) */
+.ec-term-box::before { content: ""; position: absolute; left: 6px; top: 8px; bottom: 6px; right: 216px; border: 3px double #c8905a; pointer-events: none; }
+.ec-term::before { content: "ANSI/ASCII"; position: absolute; z-index: 3; top: 28px; left: 38%; transform: translateX(-50%); padding: 0 8px; background: #1a120c; color: #e6cfa8; font: 700 12px/16px var(--ui); pointer-events: none; }
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 8px; bottom: 6px; width: 204px; border: 3px double #c8905a; pointer-events: none; background: url(@dos-ansi-side.svg) 0 0 / 194px auto no-repeat; padding: 4px; }
+.ec-stab-t { text-transform: none; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e0a860; text-transform: uppercase; }
+.ec .ec-themes .ec-themerow b { color: #5a1d12; } .ec .ec-themerow-a { color: #3a2410; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #c99361; color: #1a0e04; }
+.ec .ec-tile-s { background: #fff0d488; color: #3a2410; }
+.ec-term .ec-ts[data-ts="idle"] { background: #8fd08a; }

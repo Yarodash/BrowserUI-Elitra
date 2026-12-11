@@ -208,9 +208,15 @@ export function createStore(ctx) {
     const g = gen;
     polling = true;
     try {
+      const sentAfter = after;
       const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + pq());
       if (g !== gen) return;  // the project was switched meanwhile: a new poll loop is running
       if (!d || d.error || !d.ui) throw new Error((d && d.error) || 'HTTP 404');
+      if (sentAfter >= 0 && sessionId && d.session !== sessionId) {  // the cursor belonged to another transcript (a cached view, /clear): ask again from the end
+        after = -1; sessionId = null; inboxAfter = -1;
+        pollTimer = setTimeout(poll, 0);
+        return;
+      }
       if (originCheck && originId && d.origins) {  // the restored session must still exist and be running, else the main one
         originCheck = false;
         const o = d.origins.find((x) => x.id === originId);
@@ -274,6 +280,7 @@ export function createStore(ctx) {
       followTerm();
       syncRead();
       if (ctx.onPoll) ctx.onPoll(d);
+      warmSoon();
     } catch (e) {
       if (g !== gen) return;
       if (originId && /404|origin|нет такого/i.test(errText(e)) && originTerm) setTermView(originTerm);  // its Claude ended: its terminal stays in view
@@ -281,6 +288,66 @@ export function createStore(ctx) {
       set({ net: errText(e) });
     } finally { if (g === gen) polling = false; }
     if (!stopped && g === gen) pollTimer = setTimeout(poll, hiddenTab() ? 5000 : 1000);
+  }
+  // Per-session cache of the console view (stale-while-revalidate): switching to a session shows its last feed at once and the
+  // poll then only asks for what came after (`after` / `inboxAfter` are restored with it). Everything the view of one session
+  // owns (feed, own posts, inbox, cursors, read markers, toasts) is kept together, so nothing mixes between sessions.
+  // Keys: the session id, or 'p:<project>' for the project's default session. The sessions of the other tabs are filled in the
+  // background, one at a time, a moment after the first poll (warm).
+  const SNAP_FIELDS = ['feed', 'local', 'inbox', 'toasts', 'agents', 'tasks', 'taskWait', 'answered', 'session', 'next', 'listening', 'delivered', 'ui'];
+  const SNAP_MAX = 8;
+  const snaps = new Map();  // key -> {sessionId, after, inboxAfter, lastPeople, pending, toastTop, newestA, readNow, readPosted, st}
+  const viewKey = () => originId || 'p:' + projectId;
+  const putSnap = (key, sn) => {
+    snaps.delete(key);
+    snaps.set(key, sn);
+    while (snaps.size > SNAP_MAX) snaps.delete(snaps.keys().next().value);
+  };
+  function saveSnap() {  // the view being left
+    if (!sessionId || !state.connected) return;
+    const st = {};
+    for (const k of SNAP_FIELDS) st[k] = state[k];
+    putSnap(viewKey(), { sessionId, after, inboxAfter, lastPeople, pending: pending.slice(), toastTop, newestA, readNow, readPosted, st });
+  }
+  function restoreSnap(sn, extra) {  // -> the view of that session shown at once; a poll for what is new follows
+    gen++;
+    sessionId = sn.sessionId; after = sn.after; inboxAfter = sn.inboxAfter; lastPeople = sn.lastPeople;
+    pending.length = 0; pending.push(...sn.pending);
+    toastTop = sn.toastTop; newestA = sn.newestA; readNow = sn.readNow; readPosted = sn.readPosted;
+    clearTimeout(pollTimer);
+    set({ ...extra, ...sn.st });
+    poll();
+  }
+  let warmTimer = null, warming = false, warmFailed = new Set();
+  function warmSoon() {  // one background fetch per other live session tab that has no snapshot yet
+    if (warmTimer || warming || stopped) return;
+    warmTimer = setTimeout(async () => {
+      warmTimer = null;
+      if (stopped || hiddenTab() || !state.connected) return;
+      const keyOf = (x) => (x.default ? 'p:elitra' : x.id);  // the default session is the elitra project's own view
+      const o = state.origins.find((x) => x.live && keyOf(x) !== viewKey() && !snaps.has(keyOf(x)) && !warmFailed.has(keyOf(x)));
+      if (!o) return;
+      const key = keyOf(o);
+      warming = true;
+      try {
+        const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=-1&tail=200&ia=-1' + (o.default ? '&project=elitra' : '&origin=' + encodeURIComponent(o.id)));
+        if (!d || d.error || !d.ui || !d.session || snaps.has(key)) { warmFailed.add(key); return; }
+        const items = (d.items || []).map((it) => ({ key: 's' + d.session + '-' + it.i, kind: it.kind, i: it.i, ts: it.ts, text: it.text }));
+        const top = items.reduce((m, x) => (x.kind === 'assistant' ? Math.max(m, x.i) : m), -1);
+        const rd = d.read == null ? -1 : d.read;
+        const inboxOn = d.inbox_next != null;
+        putSnap(key, {
+          sessionId: d.session, after: d.next, inboxAfter: inboxOn ? d.inbox_next : -1,
+          lastPeople: ((d.ui.thread && d.ui.thread.people) || []).map((p) => p.name), pending: [],
+          toastTop: top, newestA: top, readNow: rd, readPosted: -1,
+          st: {
+            feed: items, local: [], inbox: inboxOn ? d.inbox || [] : [], toasts: [], agents: {}, tasks: d.tasks || [], taskWait: {}, answered: {},
+            session: d.session, next: d.next, listening: d.listening, delivered: d.delivered, ui: d.ui,
+          },
+        });
+      } catch (_) { warmFailed.add(key); } finally { warming = false; }
+      warmSoon();
+    }, 1500);
   }
   const pollNow = () => {  // the tab is shown again: no waiting for the slow timer
     if (stopped || !state.connected || polling || hiddenTab()) return;
@@ -303,6 +370,42 @@ export function createStore(ctx) {
       });
       p.catch(() => photoCache.delete(name));
       photoCache.set(name, p);
+    }
+    return p;
+  }
+  // a picture of a relit theme (ui/Relight.jsx): -> Promise<Blob>. Content-addressed names, so it is cached in IndexedDB for good and a page
+  // load after the first one transfers nothing. GET /api/theme/asset (needs a server that has it), else GET /api/upload under the copy's name.
+  const assetCache = new Map();
+  const idb = (mode, fn) => new Promise((resolve) => {
+    try {
+      const rq = indexedDB.open('elitra-assets', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('f');
+      rq.onerror = () => resolve(null);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction('f', mode);
+        const r = fn(tx.objectStore('f'));
+        tx.oncomplete = () => { resolve(r ? r.result : null); rq.result.close(); };
+        tx.onerror = tx.onabort = () => { resolve(null); rq.result.close(); };
+      };
+    } catch (_) { resolve(null); }
+  });
+  const toBlob = (r) => { const bin = atob(r.data); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: r.type || 'image/png' }); };
+  function asset(theme, file, upName) {
+    const key = theme + '/' + file;
+    let p = assetCache.get(key);
+    if (!p) {
+      p = (async () => {
+        const hit = await idb('readonly', (st) => st.get(key));
+        if (hit instanceof Blob) return hit;
+        let r;
+        try { r = await api.get('/api/theme/asset?theme=' + encodeURIComponent(theme) + '&file=' + encodeURIComponent(file) + pq()); if (!r || !r.data) throw new Error('no asset'); }
+        catch (_) { r = await api.get('/api/upload?file=' + encodeURIComponent(upName) + pq()); }
+        const blob = toBlob(r);
+        idb('readwrite', (st) => st.put(blob, key));
+        return blob;
+      })();
+      p.catch(() => assetCache.delete(key));
+      assetCache.set(key, p);
     }
     return p;
   }
@@ -401,6 +504,10 @@ export function createStore(ctx) {
   async function themes() {  // -> {theme, themes}: the looks of ui/themes (the ⋮ menu «Тема»)
     return api.get('/api/theme');
   }
+  async function themePreviews() {  // -> {name: data URI}: small screenshots of the looks for the «Тема» flyout ("claude" = the base look)
+    const r = await api.get('/api/theme/previews');
+    return r && typeof r === 'object' ? r : {};
+  }
   async function setTheme(name) {  // '' = the base Claude look; the CSS is swapped right away (other tabs follow by the style hash)
     const r = await api.post('/api/theme', { theme: name });
     if (!r || r.ok === false) throw new Error((r && r.error) || 'тема не сменилась');
@@ -426,11 +533,12 @@ export function createStore(ctx) {
       return keep ? '💾 Сохранено: так будет всегда' : '↩ Правка отменена';
     } catch (e) { return 'не вышло: ' + errText(e); }
   }
-  async function sendContext(text, files) {  // from the context menu; throws on failure
+  async function sendContext(text, files, target) {  // from the context menu; throws on failure. target {origin}|{project}: the chat picked in the menu (else the console's)
     if (ctxBusy) throw new Error('уже отправляется');  // never two posts for one action
     ctxBusy = true;
     try {
-      const r = await api.post('/api/send', P({ ...(files && files.length ? { text, files } : { text }), ...PAGE() }));
+      const body = { ...(files && files.length ? { text, files } : { text }), ...PAGE() };
+      const r = await api.post('/api/send', target && (target.origin || target.project) ? { ...body, ...target } : P(body));
       if (!r || !r.id) throw new Error((r && r.error) || 'нет ответа');
     } finally { ctxBusy = false; }
   }
@@ -602,11 +710,13 @@ export function createStore(ctx) {
     const label = labelOf(id, o);
     if (bridge) setWatcher({ id, label });
     if (was && id === originId) return;
+    if (was) saveSnap();
     originId = id;
     originCheck = false;
     saveOrigin(id, label);
     setLast(id || 'main');
-    if (was) resetFeed({ origin: id }); else set({ origin: id });
+    const sn = was && snaps.get(viewKey());
+    if (sn) { snaps.delete(viewKey()); restoreSnap(sn, { origin: id }); } else if (was) resetFeed({ origin: id }); else set({ origin: id });
   }
   // Bind THIS browser tab to the viewed session (or `id`; the console's bind button, the old «Следить за вкладкой»): cb-connect
   // makes the userscript share the tab, send that session «чекни вкладку tXXXX (url)», release the one bound before
@@ -666,6 +776,7 @@ export function createStore(ctx) {
     clearTimeout(pollTimer);
     after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
     toastTop = newestA = readNow = readPosted = -1;
+    snaps.clear();
     set({ connected: false, feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1, listening: null, delivered: 0, net: '' });
     if (ctx.setShown) ctx.setShown(false);  // the console (page or Picture-in-Picture window) closes
     recSync();
@@ -900,6 +1011,7 @@ export function createStore(ctx) {
   refreshTabEvents();
   function stop() {
     stopped = true;
+    clearTimeout(warmTimer);
     if (recStop) { const f = recStop; recStop = null; f(false); }
     clearTimeout(recRetry); clearTimeout(recNoteT);
     doc.removeEventListener('visibilitychange', recSync); recWin.removeEventListener('focus', recSync); recWin.removeEventListener('storage', onStorage);
@@ -911,8 +1023,8 @@ export function createStore(ctx) {
     listeners.clear();
   }
   return {
-    subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, minimize: ctx.minimize, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
-    send, upload, drawShot, photo, hold, answer, pin, unpin, taskAction, siteDraft, themes, setTheme, userEvents, setUserEvents, sendContext, startMic,
+    subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, minimize: ctx.minimize, refit: ctx.refit, autohide: ctx.autohide, quake: ctx.quake, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
+    send, upload, drawShot, photo, asset, hold, answer, pin, unpin, taskAction, siteDraft, themes, themePreviews, setTheme, userEvents, setUserEvents, sendContext, startMic,
     setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, closeTab, renameTab,
     termApi, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, restartTerm, termFolders, termResumable, termSubagents,
     prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,

@@ -1,0 +1,47 @@
+/*VARS*/
+  --bg: #f6ecd0; --panel: #e3cfa0; --panel2: #d8c28e; --line: #2a1a0e55; --line2: #2a1a0e99;
+  --fg: #2a1d10; --fg-strong: #14090a; --muted: #6e5a3c; --accent: #9a3a2a; --accent-bg: #9a3a2a1c;
+  --name: #6a3a14; --gt: #4a6a1a; --ok: #3d7a1a; --warn: #b8741a; --err: #b02a1a;
+  --ui: Geneva, "Chicago", Verdana, "Segoe UI", sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: light;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #2a1d10; --a-sel-fg: #f6ecd0;
+  --a-rad: 8px; --a-win-bg: #d4b48c; --a-win-bd: 3px solid #2a1a0e; --a-win-sh: inset 0 0 0 1px #f1e1bc, 4px 4px 0 #0008;
+  --a-body-bg: #d4b48c;
+  --a-th: 26px; --a-title-bg: repeating-linear-gradient(0deg, #f6ecd0 0 1px, #8a7650 1px 2px); --a-title-bd: 2px solid #2a1a0e; --a-title-fg: #14090a; --a-title-font: 700 15px/1 var(--ui);
+  --a-title-tt: none; --a-tl: 0; --a-tr: 0; --a-tj: center; --a-ico-c: #14090a; --a-ico-s: 13px; --a-ico-l: 30px; --a-title-r: 0;
+  --a-wb-bg: #f6ecd0; --a-wb-fg: #14090a; --a-wb-bd: 2px solid #2a1a0e; --a-wb-r: 0; --a-wb-w: 17px; --a-wb-h: 15px; --a-wb-gap: 5px; --a-wb-hover: #fff6dc; --a-wb-hover-fg: #14090a; --a-x-bg: #f6ecd0; --a-x-fg: #14090a; --a-x-hover: #9a3a2a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #f1e1bc; --a-tabs-bd: 2px solid #2a1a0e; --a-tabs-pad: 3px 8px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: #e3cfa0; --a-tab-fg: #4a3a22; --a-tab-bd: 2px solid #2a1a0e; --a-tab-bb: 0; --a-tab-r: 6px 6px 0 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #efdcb0; --a-tab-on-bg: #f6ecd0; --a-tab-on-fg: #14090a; --a-tab-on-bd: 2px solid #2a1a0e; --a-dot-r: 50%;
+  --a-btn-bg: #f6ecd0; --a-btn-fg: #14090a; --a-btn-bd: 2px solid #2a1a0e; --a-btn-r: 6px; --a-btn-sh: 1px 1px 0 #2a1a0e; --a-btn-hover: #fff6dc; --a-btn-hover-fg: #14090a; --a-btn-hover-sh: 1px 1px 0 #2a1a0e;
+  --a-btn-press: translate(1px, 1px); --a-btn-press-sh: none; --a-prim-bg: #2a1a0e; --a-prim-fg: #f6ecd0;
+  --a-bar-bg: #f1e1bc; --a-bar-bd: 1px solid #2a1a0e; --a-bar-fg: #4a3a22;
+  --a-term-bg: #f6ecd0; --a-term-fg: #2a1d10; --a-term-dim: #7a6a50; --a-cur: #2a1d10; --a-term-pad: 8px 8px 6px 10px; --a-scroll: #8a7650;
+  --a-post-bg: #f1e1bc; --a-post-bd: 2px solid #2a1a0e; --a-post-r: 5px; --a-mine-bg: #e3cfa0; --a-input-bg: #fffaf0; --a-input-bd: 2px solid #2a1a0e;
+  --a-menu-bg: #f1e1bc; --a-menu-bd: 3px solid #2a1a0e; --a-menu-r: 7px; --a-menu-sh: 4px 4px 0 #0008; --a-cl-r: 8px; --a-cl-bg: #f6ecd0; --a-cl-bd: 2px solid #2a1a0e; --a-cl-fg: #2a1a0e; --a-bar-fill: #2a1a0e; --a-bar-track: #fffaf0; --a-form-bg: #f1e1bc;
+  --a-chip-bg: #2a1a0e18; --a-link: #1a3a8a;
+/*EXTRA*/
+#elitra-root .elitra-win > #elitra-console { border-radius: 5px !important; background: #d4b48c !important; }
+.ec .ec-grip { padding-right: 6px; }
+.ec .ec-grip::after { background: #f6ecd0; padding: 3px 18px; height: 20px; top: 2px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); }
+.ec .ec-grip::before { left: 8px; }
+.ec .ec-grip button.ec-x { order: -1; margin-left: 4px; margin-right: auto; }
+/* the Finder menu bar */
+.ec-stabs-wrap::before { content: "File       Edit       View       Go       Window       Help"; white-space: pre; order: -1; flex: 1 0 100%; padding: 3px 12px 4px; background: #f1e1bc; color: #14090a;
+  font: 13px/1.2 var(--ui); border-bottom: 2px solid #2a1a0e; pointer-events: none; }
+.ec-stabs-wrap { background: #d4b48c; }
+.ec-main { margin: 8px 8px 8px 8px; padding-right: 148px; }
+/* the desktop on the right: three icons and a scroll bar (SVG) */
+.ec-main::after { content: ""; position: absolute; right: 0; top: 0; width: 140px; bottom: 0; pointer-events: none; background: url(@classic-mac-side.svg) center top / 140px 100% no-repeat; }
+/* the inner "Classic OS" window around the terminal */
+.ec-term { background: #f6ecd0; border: 2px solid #2a1a0e; box-shadow: 2px 2px 0 #0006; }
+.ec-term::before { content: "Classic OS"; flex: none; text-align: center; padding: 2px 0 3px; background: repeating-linear-gradient(0deg, #f6ecd0 0 1px, #8a7650 1px 2px); border-bottom: 2px solid #2a1a0e;
+  font: 700 12.5px/14px var(--ui); color: #14090a; background-clip: border-box; }
+.ec-tbar { border-top: 0; }
+.ec .xterm .xterm-rows { font-weight: 500; }
+.ec .ec-tbar button.ec-tdanger { color: #9a1a1a; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #2a1a0e; color: #f6ecd0; }
+.ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #f6ecd0; color: #2a1a0e; }
+.ec .ec-themes .ec-themerow b { color: #9a3a2a; }
+.ec .ec-themefly .ec-tpv-n { color: #14090a; }
+.ec .ec-tfgrid button.ec-tpv.on .ec-tpv-n { color: #f6ecd0; }
+.ec .ec-dotsmenu, .ec .ec-themefly { color: #2a1d10; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #4a3a22; }

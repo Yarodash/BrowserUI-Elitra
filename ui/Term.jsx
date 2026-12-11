@@ -8,7 +8,8 @@
 //  - TermNew: «>_» next to 🔗 / 🔔: a folder (projects, bound folders, recent, or a typed path), then new / --continue / --resume.
 //  - TermMark: the state dot on a session tab; TermWait: «ждёт тебя: …» next to ✳ (every browser tab, console open or not).
 // Looks: xterm's own CSS and TERM_CSS go into the console's document as one more constructable stylesheet (ensureTermSheet).
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { FontCtx } from './fontscale.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import XTERM_CSS from '@xterm/xterm/css/xterm.css' with { type: 'text' };
@@ -74,8 +75,9 @@ const TERM_CSS = /* css */ `
 .ec-ts[data-ts="lost"] { background: transparent; border: 1.5px dashed var(--warn); }
 @keyframes ec-tpulse { 50% { opacity: .35; } }
 /* a session tab: «>_» / «чат» = what it shows (click: switch); one that needs Yarik is orange */
-.ec .ec-stab .ec-tmode { flex: none; padding: 0 4px; border-radius: 4px; font: 600 10.5px/14px var(--mono); color: var(--muted); background: #ffffff10; cursor: pointer; }
-.ec .ec-stab .ec-tmode:hover { color: var(--fg-strong); background: #ffffff24; }
+.ec .ec-stab .ec-tmode { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; border-radius: 5px; color: var(--muted); opacity: .75; cursor: pointer; }
+.ec .ec-stab .ec-tmode svg { width: 15px; height: 15px; flex: none; }
+.ec .ec-stab .ec-tmode:hover { opacity: 1; color: #fff; background: var(--accent, #3b82f6); }
 .ec .ec-stab.ec-stab-wait { color: #ffd08a; border-color: #ff8a3d99; background: #ff8a3d1f; opacity: 1; }
 .ec .ec-stab.ec-stab-wait.on { background: #ff8a3d33; }
 /* «>_» new session (next to 🔗 / 🔔, the same look): a list of folders, then how to start */
@@ -136,11 +138,14 @@ export function TermView({ store, s, id, t, onChat }) {
   const info = t || { id, state: live && !live.alive ? 'dead' : 'starting' };
   const alive = t ? t.state !== 'dead' : !(live && live.alive === false);
   const key = termKey(info);
+  const fontScale = useContext(FontCtx).scale;
+  const fontRef = useRef(fontScale);
+  fontRef.current = fontScale;
 
   useEffect(() => {  // one xterm per session view; attached only while it can be seen
     if (!api || !boxRef.current) return undefined;
     const term = new Terminal({
-      cursorBlink: true, fontFamily: '"Cascadia Mono", Consolas, "Courier New", monospace', fontSize: 13, scrollback: 5000,
+      cursorBlink: true, fontFamily: '"Cascadia Mono", Consolas, "Courier New", monospace', fontSize: Math.round(13 * fontRef.current * 10) / 10, scrollback: 5000,
       allowProposedApi: true, theme: THEME,
     });
     const fit = new FitAddon();
@@ -213,6 +218,15 @@ export function TermView({ store, s, id, t, onChat }) {
     };
   }, [api, id, doc]);
 
+  useEffect(() => {  // a new text size: bigger cells, so re-fit (the resize goes to the pty through term.onResize)
+    const st = x.current;
+    if (!st) return;
+    const fs = Math.round(13 * fontScale * 10) / 10;
+    if (st.term.options.fontSize === fs) return;
+    st.term.options.fontSize = fs;
+    if (st.claim) st.claim();
+  }, [fontScale]);
+
   // the keyboard: when asked (opened from the badge / the form) and when the session starts to need Yarik, unless he types elsewhere
   const focus = (force) => {
     const st = x.current;
@@ -250,7 +264,7 @@ export function TermView({ store, s, id, t, onChat }) {
   const act = (fn) => () => { fn().catch((e) => setErr(errText(e))); };
   const running = agents.filter((a) => a.status === 'running').length;
   return (
-    <div className="ec-term">
+    <div className="ec-term" data-term-id={id}>   {/* the session's id: page scripts (the CRT monitor) type into the shown terminal */}
       <div className="ec-tbar" data-ts={key}>
         <TermMark t={info} />
         <span className="ec-tstate" title={termText(info) + (info.folder ? '\n' + info.folder : '') + (info.claudeSessionId ? '\nclaude ' + info.claudeSessionId : '')}>{termText(info)}</span>

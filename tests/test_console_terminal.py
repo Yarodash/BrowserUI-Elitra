@@ -238,6 +238,19 @@ class ConsoleTerminal(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.session(sid)["state"] == "idle", 10), self.session(sid))
         page.wait_for_selector(tab + ":not(.ec-stab-wait)", timeout=15000)
         other.wait_for_selector(".ec-twait", state="detached", timeout=15000)
+        # ⋮ → «Шрифт» 150 %: xterm's font grows (13 -> 19.5) and the grid is re-fitted, the size goes to the pty; 100 % brings it back
+        rows_fs = lambda: page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.ec-term .xterm-rows')).fontSize)")
+        cols0 = self.session(sid).get("cols")
+        self.assertAlmostEqual(rows_fs(), 13, delta=0.1)
+        for v in ("1.5", "1"):
+            page.evaluate("() => document.querySelector('.ec-dots').click()")
+            page.wait_for_selector(f".ec-dotsmenu:not([hidden]) .ec-fsz[data-font='{v}']", timeout=5000)
+            page.evaluate("(v) => document.querySelector(`.ec-fsz[data-font='${v}']`).click()", v)
+            self.assertTrue(wait_for(lambda: abs(rows_fs() - 13 * float(v)) < 0.1, 5), rows_fs())
+            if v == "1.5" and cols0:
+                self.assertTrue(wait_for(lambda: (self.session(sid).get("cols") or cols0) < cols0, 8), (cols0, self.session(sid).get("cols")))
+            page.evaluate("() => document.querySelector('.ec-dots').click()")
+        page.evaluate("() => document.querySelector('.ec-term .xterm-helper-textarea').focus()")  # the menu took the keyboard
         # typing reaches Claude, in order
         page.keyboard.type("hello")
         self.assertTrue(wait_for(lambda: "".join(__import__("re").findall(r'IN:"([a-z]+)"', self.screen(page))).endswith("hello"), 10), self.screen(page))
@@ -245,7 +258,7 @@ class ConsoleTerminal(unittest.TestCase):
         self.__class__.origin_pid = self.session(sid)["pid"]
         otab = f".ec-stab[data-tab='o:{C}']"
         page.wait_for_selector(otab + ".on .ec-tmode", timeout=15000)
-        self.assertEqual(page.inner_text(otab + " .ec-tmode"), ">_")
+        self.assertEqual(page.get_attribute(otab + " .ec-tmode", "data-mode"), "term")
         self.shot(page, "2-linked")
         self.assertEqual(page.locator(tab).count(), 0, "no second tab for the same session")
         self.assertTrue(page.is_visible(".ec-term"))
@@ -253,8 +266,8 @@ class ConsoleTerminal(unittest.TestCase):
         page.click(otab)
         page.wait_for_selector(".ec-term", state="detached", timeout=5000)
         self.assertTrue(page.is_visible(".ec-pane"))
-        self.assertEqual(page.inner_text(otab + " .ec-tmode"), "чат")
-        other.wait_for_selector(otab + " .ec-tmode:has-text('чат')", timeout=10000)  # the chat / terminal mode of a session (tchat) is shared by every browser tab
+        self.assertEqual(page.get_attribute(otab + " .ec-tmode", "data-mode"), "chat")
+        other.wait_for_selector(otab + " .ec-tmode[data-mode='chat']", timeout=10000)  # the chat / terminal mode of a session (tchat) is shared by every browser tab
         page.click(otab)
         page.wait_for_selector(".ec-term .xterm-rows", timeout=5000)
         self.wait_screen(page, "FAKE STARTED")
@@ -304,7 +317,7 @@ class ConsoleTerminal(unittest.TestCase):
         page.keyboard.press("Enter")
         self.wait_screen(page, "FAKE STARTED")
         self.__class__.origin_pid = n2["pid"]  # its MCP says hello: the origin's tab takes it over
-        page.wait_for_selector(otab + ".on .ec-tmode:has-text('>_')", timeout=15000)
+        page.wait_for_selector(otab + ".on .ec-tmode[data-mode='term']", timeout=15000)
         self.wait_screen(page, "FAKE STARTED")
         self.__class__.origin_pid = None
         self.th_post(f"/api/sessions/{n2['id']}/kill", {})

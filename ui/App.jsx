@@ -6,7 +6,11 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { DrawOverlay } from './Draw.jsx';
-import { TermMark, TermNew, TermView, TermWait, ensureTermSheet, termKey, termText } from './Term.jsx';
+import { FONT_STEPS, FontCtx, normFont, pctText } from './fontscale.js';
+import { TermLight } from './Light.jsx';
+import Relight from './Relight.jsx';
+import { Thread, ensureThreadSheet, groupThreads } from './Threads.jsx';
+import { TermNew, TermView, TermWait, ensureTermSheet, termKey, termText } from './Term.jsx';
 
 let DOC = document;  // the document the console lives in: the page, or the Picture-in-Picture window
 
@@ -87,6 +91,65 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec.ec-full .ec-pane:not([hidden]) { flex: 1; min-height: 0; }
 .ec.ec-full .ec-feedbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ec.ec-full .ec-body { flex: 1; height: auto; min-height: 0; }
+/* quake mode (browser/mount.js drops the window from the top edge on the ё key): the console fills the left side, the controls are a column on the right */
+.ec.ec-quake { --qside: 300px; display: grid; grid-template-columns: minmax(0, 1fr) var(--qside); grid-template-rows: auto auto minmax(0, 1fr); position: relative; background: var(--panel); }
+.ec.ec-quake > .ec-main { grid-column: 1; grid-row: 1 / -1; min-height: 0; position: static; background: var(--bg); border-right: 1px solid var(--line2); }
+.ec.ec-quake > .ec-grip { grid-column: 2; grid-row: 1; }
+.ec.ec-quake > .ec-stabs-wrap { grid-column: 2; grid-row: 2; align-items: stretch; border-bottom: 1px solid var(--line); }
+.ec.ec-quake > .ec-stabs-wrap > .ec-stabs { flex-wrap: wrap; overflow: visible; padding: 6px; gap: 4px; }
+.ec.ec-quake > .ec-vgrip, .ec.ec-quake > .ec-mini { display: none; }
+.ec.ec-quake .ec-pane:not([hidden]), .ec.ec-quake .ec-term { flex: 1; min-height: 0; }
+.ec.ec-quake .ec-term { position: static; }
+.ec.ec-quake .ec-term-box { flex: 1; min-height: 0; }
+.ec.ec-quake .ec-tbar { position: absolute; right: 0; bottom: 0; width: var(--qside); box-sizing: border-box; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 0; border-top: 1px solid var(--line); }
+.ec.ec-quake .ec-tbar .ec-tsp { flex-basis: 100%; height: 0; }
+/* the terminal's error line (Term.jsx .ec-terr): under the terminal only (left column), a thin strip */
+#elitra-root .ec.ec-quake .ec-terr { left: 8px !important; right: calc(var(--qside) + 8px) !important; bottom: 4px !important; padding: 1px 8px !important; border-radius: 4px !important;
+  font-size: 11px !important; line-height: 16px !important; background: #8b2a26b3 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the terminal's error line (Term.jsx .ec-terr): under the terminal only (left column), a thin strip */
+#elitra-root .ec.ec-quake .ec-terr { left: 8px !important; right: calc(var(--qside) + 8px) !important; bottom: 4px !important; padding: 1px 8px !important; border-radius: 4px !important;
+  font-size: 11px !important; line-height: 16px !important; background: #8b2a26b3 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the quake skin: its own calm look over ANY theme (dark smoked glass, soft grey text, one muted amber accent, no gradients / bevels) */
+#elitra-root .ec.ec-quake {
+  --bg: #0d0f13 !important; --panel: #111419 !important; --panel2: #171b21 !important; --line: #ffffff12 !important; --line2: #ffffff22 !important;
+  --fg: #c3c8cf !important; --fg-strong: #e4e7eb !important; --muted: #7a828c !important; --accent: #c99a5b !important; --accent-bg: #c99a5b1f !important;
+  --name: #d6b07a !important; --ok: #8fbf8f !important; --warn: #d0a060 !important; --err: #d77b6d !important;
+  --ui: "Segoe UI", system-ui, sans-serif !important; color: var(--fg) !important; color-scheme: dark;
+  background: #101318f0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; font: 13px/1.4 var(--ui) !important;
+}
+#elitra-root .elitra-win.elitra-quake { background: #0d0f13eb !important; backdrop-filter: blur(12px) saturate(.9); border: 0 !important; border-bottom: 1px solid #c99a5b55 !important;
+  box-shadow: 0 12px 36px #000a !important; }
+#elitra-root .elitra-win.elitra-quake > #elitra-console { background: transparent !important; }
+#elitra-root .ec.ec-quake > .ec-main { background: #0d0f13d0 !important; border-right: 1px solid #ffffff10 !important; }
+#elitra-root .ec.ec-quake > .ec-grip { height: 34px !important; padding: 0 6px !important; gap: 4px !important; align-items: center !important; background: transparent !important;
+  border: 0 !important; border-bottom: 1px solid #ffffff10 !important; box-shadow: none !important; color: var(--muted) !important; }
+#elitra-root .ec.ec-quake > .ec-grip::before, #elitra-root .ec.ec-quake > .ec-grip::after { content: none !important; display: none !important; }
+#elitra-root .ec.ec-quake > .ec-grip button { width: 24px !important; height: 24px !important; padding: 0 !important; display: flex !important; align-items: center; justify-content: center;
+  background: transparent !important; border: 1px solid transparent !important; border-radius: 6px !important; box-shadow: none !important; color: var(--muted) !important; filter: none !important; }
+#elitra-root .ec.ec-quake > .ec-grip button:hover:not(:disabled) { background: #ffffff0d !important; color: var(--fg-strong) !important; }
+#elitra-root .ec.ec-quake > .ec-grip button.ec-x:hover:not(:disabled) { background: #d77b6d26 !important; color: #f0b0a6 !important; }
+#elitra-root .ec.ec-quake > .ec-grip svg { width: 13px !important; height: 13px !important; }
+#elitra-root .ec.ec-quake > .ec-stabs-wrap { background: transparent !important; border: 0 !important; border-bottom: 1px solid #ffffff10 !important; box-shadow: none !important; }
+#elitra-root .ec.ec-quake .ec-stab { background: #ffffff06 !important; color: var(--muted) !important; border: 1px solid #ffffff10 !important; border-radius: 6px !important;
+  box-shadow: none !important; font-weight: 500 !important; text-shadow: none !important; }
+#elitra-root .ec.ec-quake .ec-stab:hover { background: #ffffff0d !important; color: var(--fg) !important; }
+#elitra-root .ec.ec-quake .ec-stab.on, #elitra-root .ec.ec-quake .ec-stab.on:hover { background: var(--accent-bg) !important; color: var(--fg-strong) !important; border-color: #c99a5b66 !important; }
+#elitra-root .ec.ec-quake button { background: #ffffff08 !important; color: var(--fg) !important; border: 1px solid #ffffff14 !important; border-radius: 6px !important; box-shadow: none !important;
+  text-shadow: none !important; font-family: var(--ui) !important; }
+#elitra-root .ec.ec-quake button:hover:not(:disabled) { background: #ffffff12 !important; color: var(--fg-strong) !important; border-color: #ffffff24 !important; }
+#elitra-root .ec.ec-quake button.ec-primary { background: #c99a5b2e !important; color: #f1dcbd !important; border-color: #c99a5b80 !important; }
+#elitra-root .ec.ec-quake .ec-tbar { background: transparent !important; border-top: 1px solid #ffffff10 !important; color: var(--muted) !important; }
+#elitra-root .ec.ec-quake .ec-tbar[data-ts="waiting"] { background: #c99a5b14 !important; }
+#elitra-root .ec.ec-quake .ec-term, #elitra-root .ec.ec-quake .ec-term-box, #elitra-root .ec.ec-quake .ec-pane, #elitra-root .ec.ec-quake .ec-body,
+#elitra-root .ec.ec-quake .ec-feedbox, #elitra-root .ec.ec-quake .ec-form { background: transparent !important; }
+#elitra-root .ec.ec-quake .xterm .xterm-scrollable-element, #elitra-root .ec.ec-quake .xterm .xterm-viewport, #elitra-root .ec.ec-quake .xterm .xterm-screen { background: transparent !important; }
+#elitra-root .ec.ec-quake .ec-post { background: #ffffff06 !important; border: 1px solid #ffffff10 !important; box-shadow: none !important; }
+#elitra-root .ec.ec-quake .ec-post.ec-mine { background: #c99a5b12 !important; border-color: #c99a5b33 !important; }
+#elitra-root .ec.ec-quake .ec-input, #elitra-root .ec.ec-quake .ec-field { background: #0a0c10 !important; color: var(--fg-strong) !important; border: 1px solid #ffffff1a !important; box-shadow: none !important; }
+#elitra-root .ec.ec-quake .ec-input:focus, #elitra-root .ec.ec-quake .ec-field:focus { border-color: #c99a5b88 !important; }
+#elitra-root .ec.ec-quake ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+#elitra-root .ec.ec-quake ::-webkit-scrollbar-thumb { background: #ffffff1c; border: 0; border-radius: 4px; }
+#elitra-root .ec.ec-quake ::-webkit-scrollbar-button { display: none; }
 
 /* shelf */
 
@@ -152,6 +215,11 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-input { flex: 1; min-width: 0; field-sizing: content; min-height: 1.45em; max-height: calc(9.45em + 18px); overflow-y: auto; resize: none;
   padding: 8px 12px; margin: 0; background: var(--bg); color: var(--fg-strong); border: 1px solid var(--line2); border-radius: 10px;
   font: 13.5px/1.45 var(--ui); outline: none; }
+.ec .ec-input { font-size: calc(13.5px * var(--fz, 1)); }
+.ec-zoom { min-width: 0; }
+.ec .ec-fontrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 1px 2px; }
+.ec .ec-fontrow button.ec-fsz { flex: none; min-width: 44px; height: 26px; min-height: 0; padding: 0 8px; margin: 0; border-radius: 7px; font-size: 11.5px; }
+.ec .ec-fontrow button.ec-fsz.on { box-shadow: 0 0 0 2px var(--panel, #161b22), 0 0 0 4px var(--accent); }
 .ec-input::placeholder, .ecm-input::placeholder { color: #6b7480; }
 .ec-input:focus { border-color: #7aa2f799; box-shadow: 0 0 0 3px #7aa2f71f; }
 .ec .ec-btns-col { display: flex; flex-direction: row; gap: 6px; }
@@ -196,12 +264,19 @@ const CSS = /* css */ `/*@elitra-css*/
 .ecm button.ecm-close { flex: none; width: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); font-size: 14px; line-height: 1; }
 .ecm button.ecm-close:hover { background: #e5484d; border-color: #e5484d; color: #fff; }
 .ecm-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
-.ec .ec-stab .ec-stab-x { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--muted); opacity: .55; cursor: pointer; }
+.ec .ec-stab .ec-stab-x { position: absolute; top: 2px; right: 3px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--muted); opacity: .55; cursor: pointer; }
 .ec .ec-stab .ec-stab-x:hover { opacity: 1; background: #e5484d; color: #fff; }
-.ec .ec-stab .ec-stab-r { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 12px; line-height: 16px; color: var(--muted); opacity: .7; cursor: pointer; }
+.ec .ec-stab .ec-stab-r { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; padding: 0 4px; border-radius: 5px; font-size: 11px; line-height: 16px; color: var(--muted); opacity: .75; cursor: pointer; }
+.ec .ec-stab .ec-stab-r svg { width: 15px; height: 15px; flex: none; }
 .ec .ec-stab .ec-stab-r:hover { opacity: 1; background: var(--accent, #3b82f6); color: #fff; }
 .ec .ec-stab .ec-stab-r.arm { opacity: 1; background: var(--accent, #3b82f6); color: #fff; font-weight: 600; }
+.ec .ec-stab .ec-stab-s { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; border-radius: 5px; color: var(--muted); opacity: .75; cursor: pointer; }
+.ec .ec-stab .ec-stab-s svg { width: 15px; height: 15px; flex: none; }
+.ec .ec-stab .ec-stab-s:hover { opacity: 1; background: var(--accent, #3b82f6); color: #fff; }
+.ec .ec-stab .ec-stab-s.stop:hover { background: #e5484d; }
 .ec .ec-stab .ec-stab-x.arm { opacity: 1; background: #e5484d; color: #fff; font-weight: 600; }
+.ecm-chat { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 12px; color: var(--muted); }
+.ecm-chat select { flex: 1; min-width: 0; background: var(--panel); color: var(--name); border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; font: inherit; }
 .ecm-sep { height: 1px; background: var(--line); margin: 0 4px; }
 .ecm-ctx { color: var(--name); font-size: 12px; max-height: 3.9em; overflow: hidden; word-break: break-word; padding: 0 6px; }
 /* right-click highlight (ElementHighlight): drawn by the page's own elements, so what covers them covers the highlight */
@@ -458,6 +533,12 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { opacity: 1 !important; pointer-events: auto !important;
   transition: opacity .12s ease-out calc(.12s + var(--d)), background .12s, color .12s, transform .12s, box-shadow .12s !important; }
 .ec .ec-cluster .ec-cbtn > button:hover, .ec .ec-cluster .ec-dots[aria-expanded="true"] { background: #232b38; color: var(--fg-strong); transform: scale(1.1); box-shadow: 0 3px 12px rgba(0,0,0,.5); }
+.ec .ec-cluster .ec-bl svg { width: 16px; height: 16px; }
+.ec .ec-cluster .ec-cbtn > button.ec-bl.bound { color: hsl(var(--bh) 92% 70%); border-color: hsl(var(--bh) 70% 55% / .6); background: hsl(var(--bh) 70% 50% / .2); }
+.ec .ec-cluster .ec-cbtn > button.ec-bl.bound::after { content: ""; position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--bh) 92% 60%); box-shadow: 0 0 4px hsl(var(--bh) 92% 58% / .8); }
+.ec .ec-cluster .ec-cbtn.is-bound > button, .ec .ec-cluster .ec-cbtn.is-open > button { opacity: 1 !important; pointer-events: auto !important; }
+.ec .ec-cluster .ec-cbtn .ec-bindpop { top: auto; bottom: calc(100% + 8px); pointer-events: auto; }
+.ec .ec-cluster .ec-cbtn .ec-bindnote { top: auto; bottom: calc(100% + 8px); }
 .ec .ec-cluster .ec-open.on { background: var(--accent-bg); border-color: #7aa2f780; color: #b4c9fb; }
 .ec .ec-cluster .ec-cbtn > button:active:not(:disabled) { transform: scale(.96); }
 .ec .ec-cluster .ec-cbtn > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -500,18 +581,32 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-tile-s { display: block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 15px; background: #ffffff14; color: var(--muted); }
 .ec .ec-dlist button[aria-pressed="true"] .ec-tile-s { background: #ffffff33; color: #fff; }
 .ec-tgroup { margin: 3px 0 1px; font-size: 10.5px; font-weight: 600; color: var(--muted); }
-/* «Тема»: compact — one row of colour swatches per group, the name in the tooltip and next to the title */
-.ec .ec-themes .ec-dsec-title b { font-weight: 600; margin-left: 6px; color: var(--accent); }
-.ec .ec-themes .ec-trow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 1px 2px; }
-.ec .ec-themes .ec-trow > span { flex: none; width: 54px; font-size: 10.5px; color: var(--muted); }
-.ec .ec-themes button.ec-tsw { flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; margin: 0; border-radius: 7px; border: 1px solid #00000059;
-  box-shadow: inset 0 0 0 1px #ffffff2e; color: #fff; font: 700 12px/1 var(--ui); text-shadow: 0 1px 2px #000c; cursor: pointer;
-  transition: transform .12s, box-shadow .12s; }
-.ec .ec-themes button.ec-tsw:hover:not(:disabled) { transform: translateY(-1px) scale(1.12); box-shadow: inset 0 0 0 1px #ffffff40, 0 2px 8px #0008; border-color: #00000059; }
-.ec .ec-themes button.ec-tsw:active:not(:disabled) { transform: scale(.94); }
-.ec .ec-themes button.ec-tsw.on { box-shadow: 0 0 0 2px var(--panel, #161b22), 0 0 0 4px var(--accent); }
-.ec .ec-themes button.ec-tsw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .ec .ec-themes button.ec-tsw, .ec .ec-themes button.ec-tsw:hover:not(:disabled), .ec .ec-themes button.ec-tsw:active:not(:disabled) { transform: none; transition: none; } }
+/* «Тема»: one row in the ⋮ menu; hovering it opens a flyout (a portal, fixed left of the menu) with a screenshot card per look */
+.ec .ec-themes .ec-themerow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 10px; text-align: left; justify-content: flex-start;
+  background: #ffffff0d; border: 1px solid #ffffff2e; border-radius: 9px; color: var(--fg-strong); font: 500 12.5px/1.2 var(--ui); cursor: pointer; }
+.ec .ec-themes .ec-themerow:hover:not(:disabled), .ec .ec-themes .ec-themerow[aria-expanded="true"] { background: #7aa2f726; border-color: #7aa2f7aa; color: #fff; }
+.ec .ec-themes .ec-themerow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec .ec-themerow-i { flex: none; width: 22px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 1px #ffffff55; }
+.ec .ec-themerow-t { flex: none; }
+.ec .ec-themerow b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--accent); }
+.ec .ec-themerow-a { flex: none; color: var(--muted); font-size: 12px; }
+.ec .ec-themefly { position: fixed; z-index: 2147483570; width: 372px; max-width: calc(100vw - 16px); overflow: auto; overscroll-behavior: contain; padding: 8px 10px 10px;
+  display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.55); color: var(--fg);
+  scrollbar-width: thin; scrollbar-color: #ffffff30 transparent; animation: ec-fly-in .14s ease-out both; }
+@keyframes ec-fly-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+.ec .ec-tfgroup-t { margin: 0 0 4px; font: 600 10.5px/1.2 var(--ui); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ec .ec-tfgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ec .ec-tfgrid button.ec-tpv { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; padding: 4px 4px 5px; text-align: left; white-space: normal;
+  background: #ffffff0a; border: 1px solid #ffffff1f; border-radius: 8px; color: var(--fg); font: 500 11.5px/1.2 var(--ui); cursor: pointer;
+  transition: background-color .12s, border-color .12s, transform .12s, box-shadow .12s; }
+.ec .ec-tfgrid button.ec-tpv:hover:not(:disabled) { background: #7aa2f71f; border-color: #7aa2f7aa; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.45); }
+.ec .ec-tfgrid button.ec-tpv:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec .ec-tfgrid button.ec-tpv.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-bg); }
+.ec .ec-tfgrid button.ec-tpv:disabled { opacity: .6; cursor: default; }
+.ec .ec-tpv-img { display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 5px; background: #0007; }
+.ec .ec-tpv-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ec .ec-tpv-n { display: block; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .ec .ec-themefly { animation: none; } .ec .ec-tfgrid button.ec-tpv, .ec .ec-tfgrid button.ec-tpv:hover:not(:disabled) { transform: none; transition: none; } }
 .ec .ec-swatch { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff55;
   color: #fff; font: 700 12px/1 var(--ui); font-style: normal; text-shadow: 0 1px 2px #000; }
 @media (prefers-reduced-motion: reduce) { .ec .ec-dlist button:hover:not(:disabled), .ec .ec-dlist button:active:not(:disabled) { transform: none !important; } }
@@ -589,9 +684,9 @@ const CSS = /* css */ `/*@elitra-css*/
 /* a bound tab: a thin line in its session's colour along the console's top edge (the visible difference between tabs) */
 .ec.ec-bound > .ec-grip { box-shadow: inset 0 2px 0 hsl(var(--bh) 85% 58%); }
 .ec .ec-stab .ec-stab-w { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3b82f6; box-shadow: 0 0 0 1.5px #ffffffb0, 0 0 6px #3b82f6aa; }
-.ec-stabs { display: flex; align-items: stretch; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.ec-stabs { display: flex; align-items: stretch; user-select: none; -webkit-user-select: none; gap: 2px; padding: 3px 4px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .ec-stabs:hover { scrollbar-color: #ffffff40 transparent; }
-.ec .ec-stab { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 4px; margin: 0; white-space: nowrap;
+.ec .ec-stab { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 3px 9px 4px; margin: 0; white-space: nowrap;
   border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted); font-size: 12px; line-height: 16px; }
 .ec .ec-stab:hover { background: #ffffff0d; color: var(--fg-strong); }
 .ec .ec-stab.on { background: var(--bg); border-color: var(--line2); color: var(--fg-strong); }
@@ -601,7 +696,14 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-stab.on i { box-shadow: 0 0 0 2px var(--accent-bg); }
 .ec .ec-stab.live i.ag { background: hsl(var(--ah) 92% 58%); box-shadow: 0 0 5px hsl(var(--ah) 92% 58% / .75); }
 .ec .ec-stab.live.on i.ag { box-shadow: 0 0 0 2px var(--accent-bg), 0 0 5px hsl(var(--ah) 92% 58% / .75); }
-.ec-stab-t { white-space: nowrap; }
+.ec-stab-t { white-space: nowrap; font-weight: 600; }
+.ec .ec-stab-top { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; }
+.ec .ec-stab-ctl { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.ec .ec-stab.ec-stab-edit { flex-direction: row; gap: 5px; }
+.ec .ec-stab.ec-dragging { opacity: .85; cursor: grabbing; box-shadow: 0 3px 10px #0006; transition: none; }
+.ec .ec-stab.ec-drop-l::before, .ec .ec-stab.ec-drop-r::before { content: ''; position: absolute; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: var(--accent, #3b82f6); pointer-events: none; }
+.ec .ec-stab.ec-drop-l::before { left: -3px; }
+.ec .ec-stab.ec-drop-r::before { right: -3px; }
 /* renaming a tab (double click / F2): the label becomes a small field inside the tab */
 .ec .ec-stab.ec-stab-edit { font-weight: 500; }
 .ec .ec-stab-in { width: auto; min-width: 0; padding: 0 3px; margin: -1px 0; border: 1px solid var(--accent); border-radius: 3px; background: var(--bg);
@@ -615,6 +717,155 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-pop-del { width: 100%; text-align: left; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .ec-trow { transition: none !important; } }
 
+
+/* quake console */
+/* Quake III console look: ALWAYS applied to the drop-down (quake mode) console; everything else follows the active theme.
+   Generated from the shared art-look structure by scoping every rule to .ec.ec-quake (see tools/ in git history). */
+#elitra-root .elitra-win.elitra-quake { 
+  --bg: #121010; --panel: #181313; --panel2: #201818; --line: #ffffff12; --line2: #b4564a55;
+  --fg: #d6cbc5; --fg-strong: #f3ebe7; --muted: #97837d; --accent: #b4564a; --accent-bg: #b4564a1f;
+  --name: #d9a294; --gt: #d9a294; --ok: #a9c49a; --warn: #d0a066; --err: #d27a6c;
+  --ui: "Lucida Console", "Cascadia Mono", Consolas, monospace; --mono: "Lucida Console", "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #7a342c; --a-sel-fg: #fff;
+  --a-rad: 0; --a-win-bg: #121010f2; --a-win-bd: 0; --a-win-sh: 0 1px 0 #7a342c, 0 10px 28px #000c;
+  --a-body-bg: linear-gradient(180deg, #141010cc, #00000000 85%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Crect width='160' height='160' fill='%23161212'/%3E%3Cg fill='none' stroke='%23221a1a' stroke-width='3'%3E%3Cpath d='M20 0v60h30v40M60 0v30h40M100 0v90M140 0v50h-20v60M0 120h70v40M90 160v-30h50M30 160v-40M150 160v-20'/%3E%3C/g%3E%3Cg fill='%232a2020'%3E%3Ccircle cx='20' cy='60' r='4'/%3E%3Ccircle cx='50' cy='100' r='4'/%3E%3Ccircle cx='100' cy='90' r='4'/%3E%3Ccircle cx='140' cy='50' r='4'/%3E%3Ccircle cx='70' cy='120' r='4'/%3E%3C/g%3E%3Cg fill='%231e1717'%3E%3Crect x='56' y='56' width='22' height='10'/%3E%3Crect x='104' y='20' width='10' height='22'/%3E%3Crect x='24' y='128' width='22' height='10'/%3E%3C/g%3E%3C/svg%3E");
+  --a-th: 22px; --a-title-bg: #100c0c; --a-title-bd: 1px solid #ffffff10; --a-title-fg: #c98a7e; --a-title-font: 700 12px/1 var(--ui);
+  --a-ico-c: #b4564a; --a-ico-s: 13px; --a-title-ts: none;
+  --a-wb-bg: transparent; --a-wb-fg: #a8948e; --a-wb-bd: 1px solid #ffffff1a; --a-wb-r: 0; --a-wb-w: 20px; --a-wb-h: 16px; --a-wb-gap: 4px;
+  --a-wb-sh: none; --a-wb-hover: #b4564a55; --a-wb-hover-fg: #fff; --a-x-bg: transparent; --a-x-fg: #a8948e; --a-x-hover: #b4564a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #120e0ecc; --a-tabs-bd: 1px solid #ffffff10; --a-tabs-pad: 4px 6px 0;
+  --a-tab-bg: transparent; --a-tab-fg: #a8948e; --a-tab-bd: 1px solid #ffffff12; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #ffffff0a; --a-tab-on-bg: #b4564a26; --a-tab-on-fg: #f3ebe7; --a-tab-on-bd: 1px solid #b4564a88; --a-dot-r: 0;
+  --a-btn-bg: transparent; --a-btn-fg: #c9b9b3; --a-btn-bd: 1px solid #ffffff1c; --a-btn-r: 0; --a-btn-sh: none; --a-btn-hover: #ffffff12; --a-btn-hover-fg: #ffffff;
+  --a-btn-press-sh: inset 0 0 0 1px #b4564a88; --a-prim-bg: #7a342c; --a-prim-fg: #fff;
+  --a-bar-bg: #120e0ecc; --a-bar-bd: 1px solid #ffffff10; --a-bar-fg: #b98f86;
+  --a-term-bg: transparent; --a-term-fg: #d6cbc5; --a-term-dim: #8a7670; --a-cur: #e8d8d2; --a-term-pad: 8px 10px 6px 10px; --a-scroll: #4a3330;
+  --a-post-bg: #1c1616cc; --a-post-bd: 1px solid #ffffff12; --a-post-r: 0; --a-mine-bg: #2a1e1ecc; --a-input-bg: #0e0b0b; --a-input-bd: 1px solid #ffffff22;
+  --a-menu-bg: #141010f2; --a-menu-bd: 1px solid #b4564a66; --a-menu-r: 0; --a-menu-sh: 0 6px 18px #000c; --a-cl-r: 0; --a-cl-bg: transparent; --a-cl-bd: 1px solid #ffffff22; --a-cl-fg: #c98a7e; --a-bar-fill: #b4564a; --a-form-bg: #1c1616;
+}
+.ec.ec-quake {
+  --bg: #121010; --panel: #181313; --panel2: #201818; --line: #ffffff12; --line2: #b4564a55;
+  --fg: #d6cbc5; --fg-strong: #f3ebe7; --muted: #97837d; --accent: #b4564a; --accent-bg: #b4564a1f;
+  --name: #d9a294; --gt: #d9a294; --ok: #a9c49a; --warn: #d0a066; --err: #d27a6c;
+  --ui: "Lucida Console", "Cascadia Mono", Consolas, monospace; --mono: "Lucida Console", "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #7a342c; --a-sel-fg: #fff;
+  --a-rad: 0; --a-win-bg: #121010f2; --a-win-bd: 0; --a-win-sh: 0 1px 0 #7a342c, 0 10px 28px #000c;
+  --a-body-bg: linear-gradient(180deg, #141010cc, #00000000 85%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Crect width='160' height='160' fill='%23161212'/%3E%3Cg fill='none' stroke='%23221a1a' stroke-width='3'%3E%3Cpath d='M20 0v60h30v40M60 0v30h40M100 0v90M140 0v50h-20v60M0 120h70v40M90 160v-30h50M30 160v-40M150 160v-20'/%3E%3C/g%3E%3Cg fill='%232a2020'%3E%3Ccircle cx='20' cy='60' r='4'/%3E%3Ccircle cx='50' cy='100' r='4'/%3E%3Ccircle cx='100' cy='90' r='4'/%3E%3Ccircle cx='140' cy='50' r='4'/%3E%3Ccircle cx='70' cy='120' r='4'/%3E%3C/g%3E%3Cg fill='%231e1717'%3E%3Crect x='56' y='56' width='22' height='10'/%3E%3Crect x='104' y='20' width='10' height='22'/%3E%3Crect x='24' y='128' width='22' height='10'/%3E%3C/g%3E%3C/svg%3E");
+  --a-th: 22px; --a-title-bg: #100c0c; --a-title-bd: 1px solid #ffffff10; --a-title-fg: #c98a7e; --a-title-font: 700 12px/1 var(--ui);
+  --a-ico-c: #b4564a; --a-ico-s: 13px; --a-title-ts: none;
+  --a-wb-bg: transparent; --a-wb-fg: #a8948e; --a-wb-bd: 1px solid #ffffff1a; --a-wb-r: 0; --a-wb-w: 20px; --a-wb-h: 16px; --a-wb-gap: 4px;
+  --a-wb-sh: none; --a-wb-hover: #b4564a55; --a-wb-hover-fg: #fff; --a-x-bg: transparent; --a-x-fg: #a8948e; --a-x-hover: #b4564a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: #120e0ecc; --a-tabs-bd: 1px solid #ffffff10; --a-tabs-pad: 4px 6px 0;
+  --a-tab-bg: transparent; --a-tab-fg: #a8948e; --a-tab-bd: 1px solid #ffffff12; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #ffffff0a; --a-tab-on-bg: #b4564a26; --a-tab-on-fg: #f3ebe7; --a-tab-on-bd: 1px solid #b4564a88; --a-dot-r: 0;
+  --a-btn-bg: transparent; --a-btn-fg: #c9b9b3; --a-btn-bd: 1px solid #ffffff1c; --a-btn-r: 0; --a-btn-sh: none; --a-btn-hover: #ffffff12; --a-btn-hover-fg: #ffffff;
+  --a-btn-press-sh: inset 0 0 0 1px #b4564a88; --a-prim-bg: #7a342c; --a-prim-fg: #fff;
+  --a-bar-bg: #120e0ecc; --a-bar-bd: 1px solid #ffffff10; --a-bar-fg: #b98f86;
+  --a-term-bg: transparent; --a-term-fg: #d6cbc5; --a-term-dim: #8a7670; --a-cur: #e8d8d2; --a-term-pad: 8px 10px 6px 10px; --a-scroll: #4a3330;
+  --a-post-bg: #1c1616cc; --a-post-bd: 1px solid #ffffff12; --a-post-r: 0; --a-mine-bg: #2a1e1ecc; --a-input-bg: #0e0b0b; --a-input-bd: 1px solid #ffffff22;
+  --a-menu-bg: #141010f2; --a-menu-bd: 1px solid #b4564a66; --a-menu-r: 0; --a-menu-sh: 0 6px 18px #000c; --a-cl-r: 0; --a-cl-bg: transparent; --a-cl-bd: 1px solid #ffffff22; --a-cl-fg: #c98a7e; --a-bar-fill: #b4564a; --a-form-bg: #1c1616;
+  font: var(--a-font, 12.5px/1.4 var(--ui)); color: var(--fg);
+}
+.ec.ec-quake ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+#elitra-root .elitra-win.elitra-quake { background: var(--a-win-bg, var(--bg)) !important; border: var(--a-win-bd, 1px solid var(--line2)) !important; border-radius: var(--a-rad, 4px) !important;
+  box-shadow: var(--a-win-sh, 0 8px 28px #000a) !important; outline: var(--a-win-ol, 0) !important; outline-offset: var(--a-win-olo, 0) !important; }
+#elitra-root .elitra-win.elitra-quake > #elitra-console { background: transparent !important; }
+.ec.ec-quake { background: var(--a-body-bg, var(--bg)); color: var(--fg); padding: var(--a-pad, 0); }
+.ec.ec-quake .ec-grip { height: var(--a-th, 28px); margin: var(--a-title-m, 0); padding: 0 var(--a-title-pr, 6px) 0 0; gap: 3px; align-items: center; background: var(--a-title-bg, var(--panel));
+  border: 0; border-bottom: var(--a-title-bd, 1px solid var(--line)); border-radius: var(--a-title-r, 0); box-shadow: var(--a-title-sh, none); }
+.ec.ec-quake .ec-grip::before { content: "✳"; left: var(--a-ico-l, 9px); top: 0; bottom: 0; width: auto; height: auto; margin: 0; display: flex; align-items: center; border-radius: 0; background: none;
+  color: var(--a-ico-c, var(--accent)); font: 700 var(--a-ico-s, 15px)/1 var(--ui); text-shadow: var(--a-ico-ts, none); }
+.ec.ec-quake .ec-grip::after { content: var(--a-title, "Claude"); position: absolute; left: var(--a-tl, 32px); right: var(--a-tr, auto); top: 0; bottom: 0; display: flex; align-items: center; justify-content: var(--a-tj, flex-start);
+  pointer-events: none; color: var(--a-title-fg, var(--fg-strong)); font: var(--a-title-font, 700 13px/1 var(--ui)); letter-spacing: var(--a-title-ls, 0); text-shadow: var(--a-title-ts, none); text-transform: var(--a-title-tt, none); }
+.ec.ec-quake .ec-grip-drag:hover { background: var(--a-title-bg, var(--panel)); filter: brightness(1.08); }
+.ec.ec-quake .ec-grip-drag:hover::before { background: none; }
+.ec.ec-quake .ec-grip button.ec-pop, .ec.ec-quake .ec-grip button.ec-fs, .ec.ec-quake .ec-grip button.ec-x { position: relative; z-index: 1; width: var(--a-wb-w, 24px); height: var(--a-wb-h, 20px); margin: 0 0 0 var(--a-wb-gap, 0); padding: 0; opacity: 1;
+  display: flex; align-items: center; justify-content: center; background: var(--a-wb-bg, transparent); color: var(--a-wb-fg, var(--fg)); border: var(--a-wb-bd, 0); border-radius: var(--a-wb-r, 0);
+  box-shadow: var(--a-wb-sh, none); font: 700 13px/1 var(--ui); order: var(--a-wb-o, 0); }
+.ec.ec-quake .ec-grip button.ec-x { color: var(--a-x-fg, var(--a-wb-fg, var(--fg))); background: var(--a-x-bg, var(--a-wb-bg, transparent)); }
+.ec.ec-quake .ec-grip button.ec-pop:hover:not(:disabled), .ec.ec-quake .ec-grip button.ec-fs:hover:not(:disabled) { background: var(--a-wb-hover, #ffffff22); color: var(--a-wb-hover-fg, var(--fg-strong)); border: var(--a-wb-bd, 0); filter: none; }
+.ec.ec-quake .ec-grip button.ec-x:hover:not(:disabled) { background: var(--a-x-hover, #c0392b); color: var(--a-x-hover-fg, #fff); border: var(--a-wb-bd, 0); opacity: 1; }
+.ec.ec-quake .ec-grip svg { width: 13px; height: 13px; stroke-width: 2; }
+.ec.ec-quake .ec-grip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ec.ec-quake .ec-stabs-wrap { background: var(--a-tabs-bg, var(--panel)); border-bottom: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec.ec-quake .ec-stabs, .ec.ec-quake .ec-stabs:hover { scrollbar-width: none; }
+.ec.ec-quake .ec-stabs { padding: var(--a-tabs-pad, 4px 6px 0); gap: var(--a-tabs-gap, 2px); }
+.ec.ec-quake .ec-stab { flex-direction: row; gap: 5px; padding: var(--a-tab-pad, 3px 9px 4px); margin: 0; color: var(--a-tab-fg, var(--muted)); background: var(--a-tab-bg, transparent);
+  border: var(--a-tab-bd, 1px solid transparent); border-bottom: var(--a-tab-bb, 0); border-radius: var(--a-tab-r, 4px 4px 0 0); box-shadow: var(--a-tab-sh, none);
+  font: var(--a-tab-font, 600 12px/1.3 var(--ui)); text-transform: var(--a-tab-tt, none); letter-spacing: var(--a-tab-ls, 0); text-shadow: var(--a-tab-ts, none); }
+.ec.ec-quake .ec-stab:hover:not(.on) { background: var(--a-tab-hover, #ffffff10); color: var(--fg-strong); }
+.ec.ec-quake .ec-stab.on, .ec.ec-quake .ec-stab.on:hover { background: var(--a-tab-on-bg, var(--bg)); color: var(--a-tab-on-fg, var(--fg-strong)); border: var(--a-tab-on-bd, 1px solid var(--line2)); border-bottom: var(--a-tab-on-bb, 0);
+  box-shadow: var(--a-tab-on-sh, none); text-shadow: var(--a-tab-on-ts, none); }
+.ec.ec-quake .ec-stab.off { opacity: .75; }
+.ec.ec-quake .ec-stab i { border-radius: var(--a-dot-r, 50%); }
+.ec.ec-quake .ec-stab-add { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-tab-r, 4px); }
+.ec.ec-quake .ec-tb { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-btn-r, 4px); background: transparent; border-color: transparent; box-shadow: none; }
+.ec.ec-quake .ec-tb:hover:not(:disabled), .ec.ec-quake .ec-tb[aria-expanded="true"] { background: var(--a-btn-hover, #ffffff14); color: var(--fg-strong); }
+.ec.ec-quake button { font-family: var(--ui); color: var(--a-btn-fg, var(--fg)); background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px);
+  box-shadow: var(--a-btn-sh, none); text-transform: var(--a-btn-tt, none); letter-spacing: var(--a-btn-ls, 0); transition: background-color .12s, color .12s, box-shadow .12s, filter .12s, transform .08s; }
+.ec.ec-quake button:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); color: var(--a-btn-hover-fg, var(--fg-strong)); border: var(--a-btn-bd, 1px solid var(--line2)); box-shadow: var(--a-btn-hover-sh, var(--a-btn-sh, none)); }
+.ec.ec-quake button:active:not(:disabled) { transform: var(--a-btn-press, translateY(1px)); box-shadow: var(--a-btn-press-sh, none); filter: brightness(.9); }
+.ec.ec-quake button.ec-primary { background: var(--a-prim-bg, var(--accent)); color: var(--a-prim-fg, #000); border: var(--a-prim-bd, 1px solid transparent); }
+.ec.ec-quake a { color: var(--a-link, var(--accent)); }
+.ec.ec-quake button:focus-visible, .ec.ec-quake a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ec.ec-quake .ec-tbar { background: var(--a-bar-bg, var(--panel)); border-bottom: var(--a-bar-bd, 1px solid var(--line)); color: var(--muted); font: var(--a-bar-font, 11.5px/1.3 var(--ui)); padding: var(--a-bar-pad, 3px 6px); text-transform: var(--a-bar-tt, none); }
+.ec.ec-quake .ec-tstate { color: var(--a-bar-fg, var(--muted)); }
+.ec.ec-quake .ec-tbar button { padding: 1px 8px; font: var(--a-bar-btn-font, 600 11.5px/16px var(--ui)); }
+.ec.ec-quake .ec-tbar button.ec-tdanger { color: var(--err); }
+.ec.ec-quake .ec-tbar[data-ts="waiting"] { background: var(--a-wait-bg, #4a2a10); }
+.ec.ec-quake .ec-term { background: var(--a-term-bg, var(--bg)); }
+.ec.ec-quake .ec-term-box { position: relative; padding: var(--a-term-pad, 6px 6px 4px 8px); background: var(--a-term-bg2, transparent); }
+.ec.ec-quake .xterm .xterm-scrollable-element, .ec.ec-quake .xterm .xterm-viewport, .ec.ec-quake .xterm .xterm-screen { background: transparent !important; }
+.ec.ec-quake .xterm .xterm-rows { color: var(--a-term-fg, var(--fg)) !important; text-shadow: var(--a-term-ts, none); filter: var(--a-term-filter, none); font-weight: var(--a-term-fw, normal); }
+.ec.ec-quake .xterm .xterm-rows .xterm-dim { color: var(--a-term-dim, var(--muted)) !important; }
+.ec.ec-quake .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: var(--a-cur, var(--accent)) !important; color: var(--a-term-bg, #000) !important; box-shadow: var(--a-cur-sh, none); }
+.ec.ec-quake .xterm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+.ec.ec-quake .xterm .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--a-scroll, var(--line2)) transparent; }
+.ec.ec-quake .ec-body { background: var(--a-body-bg, var(--bg)); padding: 10px; }
+.ec.ec-quake .ec-post { background: var(--a-post-bg, var(--panel)); border: var(--a-post-bd, 1px solid var(--line)); border-radius: var(--a-post-r, 6px); box-shadow: var(--a-post-sh, none); }
+.ec.ec-quake .ec-post.ec-mine { background: var(--a-mine-bg, var(--accent-bg)); border-color: var(--a-mine-bd, var(--accent)); }
+.ec.ec-quake .ec-form { background: var(--a-form-bg, var(--panel)); border-top: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec.ec-quake .ec-input, .ec.ec-quake .ec-field { background: var(--a-input-bg, var(--bg)); color: var(--fg-strong); border: var(--a-input-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); font-family: var(--ui); }
+.ec.ec-quake .ec-input:focus, .ec.ec-quake .ec-field:focus { border-color: var(--accent); box-shadow: var(--a-focus-sh, 0 0 0 2px var(--accent-bg)); }
+.ec.ec-quake .ec-name { color: var(--name); }
+.ec.ec-quake .ec-bar { background: var(--a-bar-track, #ffffff14); border-radius: var(--a-btn-r, 3px); }
+.ec.ec-quake .ec-bar > i { background: var(--a-bar-fill, var(--accent)); border-radius: var(--a-btn-r, 3px); }
+.ec.ec-quake .ec-vgrip { background: transparent; }
+.ec.ec-quake .ec-dotsmenu, .ec.ec-quake .ec-themefly { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); box-shadow: var(--a-menu-sh, 0 10px 30px #000a); color: var(--fg); font-family: var(--ui); }
+.ec.ec-quake .ec-dlist button, .ec.ec-quake .ec-themes .ec-themerow, .ec.ec-quake .ec-tfgrid button.ec-tpv { background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); box-shadow: var(--a-btn-sh, none); color: var(--a-btn-fg, var(--fg-strong)); }
+.ec.ec-quake .ec-dlist button:hover:not(:disabled), .ec.ec-quake .ec-themes .ec-themerow:hover:not(:disabled), .ec.ec-quake .ec-tfgrid button.ec-tpv:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); border-color: var(--accent); transform: none; }
+.ec.ec-quake .ec-dlist button[aria-pressed="true"], .ec.ec-quake .ec-tfgrid button.ec-tpv.on { background: var(--accent-bg); border-color: var(--accent); color: var(--fg-strong); box-shadow: 0 0 0 1px var(--accent); }
+.ec.ec-quake .ec-tile-s { background: var(--a-chip-bg, #ffffff18); border-radius: var(--a-btn-r, 999px); }
+.ec.ec-quake .ec-dsec-title, .ec.ec-quake .ec-tfgroup-t { color: var(--muted); }
+.ec.ec-quake .ec-themes .ec-themerow b { color: var(--accent); }
+.ec.ec-quake .ec-tpv-img { border-radius: var(--a-btn-r, 4px); }
+.ec.ec-quake .ec-cluster .ec-cbtn > button { border-radius: var(--a-cl-r, 50%); background: var(--a-cl-bg, var(--panel)); border: var(--a-cl-bd, 1px solid var(--line2)); color: var(--a-cl-fg, var(--accent)); box-shadow: var(--a-cl-sh, 0 2px 8px #0008); }
+.ec.ec-quake .ec-cluster .ec-cbtn > button:hover:not(:disabled), .ec.ec-quake .ec-cluster .ec-dots[aria-expanded="true"] { background: var(--a-cl-hover, var(--panel2)); transform: none; color: var(--fg-strong); }
+.ec.ec-quake .ec-cbtn .ec-outline rect { stroke: var(--accent); rx: var(--a-cl-rr, 17px); }
+.ec.ec-quake .ec-toast, .ec.ec-quake .ec-pill { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+#elitra-root .elitra-win.elitra-quake > #elitra-console { border-radius: 0 !important; background: transparent !important; }
+#elitra-root .elitra-win.elitra-quake { border-bottom: 1px solid #7a342c !important; }
+.ec.ec-quake .ec-grip::after { content: "Quake III Arena"; text-transform: uppercase; letter-spacing: 2px; }
+.ec.ec-quake .ec-grip::before { content: "✛"; }
+.ec.ec-quake { text-shadow: none; }
+.ec.ec-quake .xterm .xterm-rows { font-weight: 400; letter-spacing: 0; text-shadow: none; }
+.ec.ec-quake .ec-term, .ec.ec-quake .ec-term-box { background: transparent !important; }
+.ec.ec-quake .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: #ffe4e4 !important; box-shadow: 0 0 6px #b4564a; }
+.ec.ec-quake button, .ec.ec-quake .ec-cbtn > button { text-transform: none; letter-spacing: 0; font-weight: 500; text-shadow: none; border-radius: 0; box-shadow: none; }
+.ec.ec-quake button:hover:not(:disabled) { color: #f3ebe7; background: #ffffff12; text-shadow: none; }
+.ec.ec-quake .ec-tile { background: transparent; border: 1px solid #b4564a55; }
+.ec.ec-quake .ec-tile:hover { background: #b4564a33; box-shadow: inset 0 0 12px #b4564a66; }
+.ec.ec-quake .ec-dsec-title, .ec.ec-quake .ec-tfgroup-t { color: #b4564a; text-transform: uppercase; letter-spacing: 2px; }
+.ec.ec-quake .ec-dlist button[aria-pressed="true"], .ec.ec-quake .ec-tfgrid button.ec-tpv.on { background: #b4564a; color: #fff; }
+.ec.ec-quake .ec-term .ec-ts[data-ts="idle"] { background: #ff9a8a; }
+.ec.ec-quake, .ec.ec-quake *, .ec.ec-quake *::before, .ec.ec-quake *::after { border-radius: 0 !important; }
+#elitra-root .elitra-win.elitra-quake { border-radius: 0 !important; border-bottom: 1px solid #7a342c !important; }
+/* session tabs + their buttons look like console text that is clickable (asked): no boxes, just red words; hover = bright + underline */
+.ec.ec-quake .ec-stab, .ec.ec-quake .ec-stab > *, .ec.ec-quake .ec-stabs-wrap button, .ec.ec-quake .ec-tbar button { background: transparent !important; border: 0 !important; box-shadow: none !important; outline: 0 !important; }
+.ec.ec-quake .ec-stab { color: #b4564a !important; padding: 1px 6px; cursor: pointer; }
+.ec.ec-quake .ec-stab-t { text-transform: none; font-weight: 400; letter-spacing: 0; text-shadow: none; }
+.ec.ec-quake .ec-stab:hover .ec-stab-t, .ec.ec-quake .ec-stabs-wrap button:hover, .ec.ec-quake .ec-tbar button:hover { color: #fff !important; text-decoration: underline; text-underline-offset: 3px; text-shadow: none; }
+.ec.ec-quake .ec-stab[aria-selected="true"] .ec-stab-t, .ec.ec-quake .ec-stab.on .ec-stab-t, .ec.ec-quake .ec-stab.ec-on .ec-stab-t, .ec.ec-quake .ec-stab[aria-current] .ec-stab-t { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.ec.ec-quake .ec-stabs-wrap button, .ec.ec-quake .ec-tbar button { color: #b4564a !important; cursor: pointer; }
+.ec.ec-quake > .ec-main, .ec.ec-quake .ec-main .ec-pane, .ec.ec-quake .ec-term-box { background: transparent !important; }
 `;
 
 // ------------------------------------------------------------------ helpers
@@ -729,7 +980,7 @@ function buildPosts(entries, session) {
   return out;
 }
 
-const Post = memo(function Post({ post, reply, onNo }) {
+const Post = memo(function Post({ post, reply, onNo, onThread }) {
   const status = post.status === 'delivered' ? '✓ передано Claude' : post.status;
   let main = post.text, rmb = null;  // a right-click message: the page and its context are shown as a small grey quote
   const m = /\n*\[ПКМ на ([^\]\n]+)\]\n([\s\S]*)$/.exec(main);
@@ -745,6 +996,8 @@ const Post = memo(function Post({ post, reply, onNo }) {
           <span className="ec-id" style={{ background: post.color }} title={'ID ' + post.id}>{post.id}</span>
           <span className="ec-time">{fmtTime(post.ts)}</span>
           <a className="ec-no" title="ответить на этот пост" onClick={() => onNo(post.no)}>{'№' + post.no}</a>
+          {onThread ? <a className="ec-thr-btn" role="button" tabIndex={0} title="ответить в треде" aria-label="Ответить в треде" onClick={() => onThread(post.root || post.no)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onThread(post.root || post.no); } }}>{'↩'}</a> : null}
         </div>
         <div className="ec-pb"><Rich text={main} /></div>
         {rmb ? <div className="ec-ctxq" title={rmb.full}>{'ПКМ на ' + rmb.url + (rmb.first ? ' · ' + rmb.first : '')}</div> : null}
@@ -761,7 +1014,10 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
   const stick = useRef(true);
   const prev = useRef({ n: 0, seq: 0, session: '' });
   const [showDown, setShowDown] = useState(false);
-  const posts = useMemo(() => buildPosts(entries, session), [entries, session]);
+  const posts = useMemo(() => groupThreads(buildPosts(entries, session)), [entries, session]);  // threads: ui/Threads.jsx
+  const [openThread, setOpenThread] = useState(0);  // root no whose «write in the thread» box is open
+  useEffect(() => { setOpenThread(0); }, [session]);
+  useEffect(() => { if (bodyRef.current) ensureThreadSheet(bodyRef.current.ownerDocument); });  // the ↩ buttons are styled before the first thread exists
   const scrollDown = useCallback(() => {
     const b = bodyRef.current;
     if (b) b.scrollTop = b.scrollHeight;
@@ -787,7 +1043,11 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
     const grew = posts.length > p.n;
     const forced = seq !== p.seq || session !== p.session || p.n === 0;
     prev.current = { n: posts.length, seq, session };
-    if (forced || (grew && stick.current)) scrollDown();
+    const lr = posts.lastReply, el = lr && !forced && bodyRef.current && bodyRef.current.querySelector('[data-no="' + lr.no + '"]');
+    if (el && grew && stick.current) { el.scrollIntoView({ block: 'nearest' }); stick.current = false; setShowDown(true); }  // a reply inside an old thread: show it, not the bottom
+    else if (forced || (grew && stick.current)) {
+      scrollDown();
+    }
     else if (grew) setShowDown(true);
   });
   useEffect(() => {
@@ -796,6 +1056,8 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
     DOC.addEventListener('keydown', k, true);
     return () => DOC.removeEventListener('keydown', k, true);
   }, [zoom]);
+  const fscale = useContext(FontCtx).scale;
+  useEffect(() => { const b = bodyRef.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [fscale]);  // a new text size keeps the feed at the bottom
   const fc = useMemo(() => ({
     zoom: setZoom,
     photo: store.photo,
@@ -812,10 +1074,18 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
     <FeedCtx.Provider value={fc}>
       <div className="ec-feedbox">
         <div className="ec-body" ref={bodyRef} onScroll={onScroll} style={height ? { '--h': height } : undefined}>
-          {(limit ? posts.slice(-limit) : posts).map((p, i) => (p.system
-            ? <div key={p.key} className="ec-sys">{p.text}</div>
-            : <Post key={p.key} post={p} reply={i > 0} onNo={onQuoteNo} />))}
-          {tail}
+          <div className="ec-zoom" style={fscale !== 1 ? { zoom: fscale } : undefined}>
+            {(limit ? posts.slice(-limit) : posts).map((p, i) => (p.system
+              ? <div key={p.key} className="ec-sys">{p.text}</div>
+              : <Fragment key={p.key}>
+                <Post post={p} reply={i > 0} onNo={onQuoteNo} onThread={setOpenThread} />
+                {p.thread || openThread === p.no
+                  ? <Thread root={p} open={openThread === p.no} onClose={() => setOpenThread(0)} store={store}
+                    renderPost={(r) => <Post key={r.key} post={r} onNo={onQuoteNo} onThread={setOpenThread} />} />
+                  : null}
+              </Fragment>))}
+            {tail}
+          </div>
         </div>
         {showDown ? <button className="ec-down" onClick={scrollDown}>↓ Вниз</button> : null}
       </div>
@@ -889,7 +1159,7 @@ const ICONS = {
 function IconBtn({ icon, label, title, className, ...rest }) {
   return (
     <button type="button" className={'ec-icon-btn' + (className ? ' ' + className : '')} aria-label={label} title={title || label} {...rest}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{ICONS[icon]}</svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{ICONS[icon]}</svg>
     </button>
   );
 }
@@ -989,7 +1259,9 @@ function TaskRows({ s, store, tasks, onChat }) {
   );
 }
 
-const Outline = () => <svg className="ec-outline" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="16" pathLength="100" /></svg>;
+// width/height/fill/opacity also as attributes: on the first frame, before the console CSS applies, an unsized SVG
+// stretches to the page width and the rect fills black (a huge black circle over the site)
+const Outline = () => <svg className="ec-outline" width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="16" fill="none" opacity="0" pathLength="100" /></svg>;
 // ------------------------------------------------------------------ the ⋮ button (page level, top right) and its panel
 // Rendered through a portal into <body> inside a `display: contents` .ec wrapper, so every console rule and theme applies.
 // aria-haspopup / aria-expanded on the button, Escape and an outside press close the panel, Escape returns the focus.
@@ -1121,18 +1393,32 @@ function Toasts({ s, store }) {
 // the ⋮ menu «Тема»: the base look («Claude», no theme) + every ui/themes/<name>.css (server: GET/POST /api/theme)
 const THEME_NAMES = { '': 'Claude', winxp: 'Windows XP', autumn98: 'Осень 98', 'xp-zephyr': 'XP Зефир', 'xp-sky': 'XP Небо',
   'xp-cottoncandy': 'XP Сахарная вата', 'xp-sakura': 'XP Сакура', 'xp-sunset': 'XP Закат', 'xp-y2k': 'XP Y2K',
-  'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-bronze': 'XP Бронза', 'xp-copper': 'XP Медь', 'xp-rosegold': 'XP Розовое золото', 'xp-garnet': 'XP Гранат', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра' };
+  'xp-lavender': 'XP Лаванда', 'xp-peach': 'XP Персик', 'xp-bronze': 'XP Бронза', 'xp-copper': 'XP Медь', 'xp-rosegold': 'XP Розовое золото', 'xp-garnet': 'XP Гранат', 'xp-mint': 'XP Мята', 'xp-powder': 'XP Пудра',
+  'crt-amber': '01 Amber CRT', steampunk: '02 Стимпанк GUI', 'dos-ansi': '03 DOS / ANSI', 'classic-mac': '04 Винтажный Mac',
+  'cyber-hud': '05 Киберпанк HUD', dieselpunk: '06 Дизельпанк', 'space-tactical': '07 Космический тактический', 'holo-glass': '08 Голографический',
+  'tmux-i3': '09 Тайловый CLI', 'mecha-hud': '10 Меха-интерфейс', 'bio-cyber': '11 Био-кибернетический', alchemy: '12 Алхимический',
+  'pixel-16bit': '13 Пиксельный 16-бит', 'lofi-cozy': '14 Уютный Лоу-фай', 'neo-brutal': '15 Нео-брутализм', frost: '16 Морозный терминал', 'copper-relief': 'Медный рельеф (3D-свет)' };
 const THEME_ORDER = Object.keys(THEME_NAMES);
 // the pastel XP swatches (ui/themes/xp-*.css, tools/gen_xp_dark.py): base / title-bar colours + the mint Start-button corner
 const xpDark = (deep, pastel) => 'linear-gradient(135deg, ' + deep + ' 0 46%, ' + pastel + ' 46% 78%, #a6e3c0 78%)';
 const xp3 = (a, b, c) => 'linear-gradient(135deg, ' + a + ' 0 34%, ' + b + ' 34% 62%, ' + c + ' 62% 84%, #a6e3c0 84%)';
-const THEME_SWATCH = { '': 'linear-gradient(135deg, #0f1216 50%, #4c7bd9 50%)', winxp: 'linear-gradient(135deg, #0054e3 50%, #ece9d8 50%)',
-  autumn98: 'linear-gradient(135deg, #8a2b0e 50%, #d8c8a8 50%)',
+const two = (a, b) => 'linear-gradient(135deg, ' + a + ' 50%, ' + b + ' 50%)';
+// the flyout's fallback colours while the screenshots (GET /api/theme/previews, tools/make_theme_previews.py) are not there
+const THEME_SWATCH = { '': two('#0f1216', '#4c7bd9'), 'copper-relief': two('#0b110c', '#c47a4c'), winxp: two('#0054e3', '#ece9d8'),
+  autumn98: two('#8a2b0e', '#d8c8a8'),
   'xp-lavender': xpDark('#3b2a5c', '#c8b6f2'), 'xp-peach': xpDark('#3d302c', '#f2bfa4'), 'xp-bronze': xpDark('#4a3318', '#dfac5c'), 'xp-copper': xpDark('#4a2c20', '#dda876'), 'xp-rosegold': xpDark('#4a2427', '#dca390'), 'xp-garnet': xpDark('#4a1d2e', '#da9eaa'), 'xp-mint': xpDark('#163a3b', '#a5e3cc'), 'xp-powder': xpDark('#22314d', '#a9c7ec'),
   'xp-cottoncandy': xp3('#15121d', '#f4b4d1', '#a8d3f5'), 'xp-sakura': xp3('#4a2a3c', '#e9aabd', '#a9c7ec'), 'xp-sunset': xp3('#4d2347', '#d886ad', '#aeb0f2'),
-  'xp-y2k': xp3('#ffbfe0', '#e9c4ff', '#b9d9ff'), 'xp-zephyr': xp3('#fbf3f9', '#f5b0d0', '#a6cff5'), 'xp-sky': xp3('#f2f8fd', '#8fc6ef', '#f5c1d2') };
-// the picker's groups (a theme not listed here goes to «Другие»)
-const THEME_GROUPS = [['Светлые', ['winxp', 'autumn98', 'xp-zephyr', 'xp-sky']],
+  'xp-y2k': xp3('#ffbfe0', '#e9c4ff', '#b9d9ff'), 'xp-zephyr': xp3('#fbf3f9', '#f5b0d0', '#a6cff5'), 'xp-sky': xp3('#f2f8fd', '#8fc6ef', '#f5c1d2'),
+  'crt-amber': two('#1a1005', '#ffb000'), steampunk: two('#5a3a1a', '#c98a3a'), 'dos-ansi': two('#0000aa', '#aaaaaa'), 'classic-mac': two('#dcdcdc', '#fff'),
+  'cyber-hud': two('#05151c', '#ffb23d'), dieselpunk: two('#3a3d33', '#c9a14a'), 'space-tactical': two('#071218', '#4fd6c5'), 'holo-glass': two('#0e2a3a', '#7ee7ff'),
+  'tmux-i3': two('#1d2021', '#d79921'), 'mecha-hud': two('#162026', '#c98a3a'), 'bio-cyber': two('#1a0f08', '#ff8a3d'), alchemy: two('#3b2a14', '#d8b878'),
+  'pixel-16bit': two('#3a2a20', '#d89a5a'), 'lofi-cozy': two('#5a3a34', '#f0b8a0'), 'neo-brutal': two('#000', '#ffd400'), frost: two('#cfe6f5', '#fff') };
+// the flyout's groups (a theme not listed here goes to «Другие»)
+const THEME_GROUPS = [['Ретро-классика и ОС', ['crt-amber', 'steampunk', 'dos-ansi', 'classic-mac']],
+  ['Киберпанк и футуризм', ['cyber-hud', 'dieselpunk', 'space-tactical', 'holo-glass']],
+  ['Специализированные CLI', ['tmux-i3', 'mecha-hud', 'bio-cyber', 'alchemy']],
+  ['Арт-стили и модерн', ['pixel-16bit', 'lofi-cozy', 'neo-brutal', 'frost', 'copper-relief']],
+  ['Светлые', ['winxp', 'autumn98', 'xp-zephyr', 'xp-sky']],
   ['Тёмные', ['', 'xp-cottoncandy', 'xp-sakura', 'xp-sunset', 'xp-y2k', 'xp-lavender', 'xp-peach', 'xp-bronze', 'xp-copper', 'xp-rosegold', 'xp-garnet', 'xp-mint', 'xp-powder']]];
 // a ⋮ menu button: a square-ish tile with a glyph on top, the label and an optional state line («вкл» / «выкл»)
 function Tile({ ico, state, pressed, className, children, ...rest }) {
@@ -1165,15 +1451,55 @@ function UserEventsTile({ store }) {
         + 'Выкл: не уходят никуда — для всех вкладок и сессий (Claude может сам запросить лог событий).'}>События в консоль</Tile>
   );
 }
+function FontPicker() {
+  const { scale, set } = useContext(FontCtx);
+  return (
+    <section className="ec-dsec ec-fontsec" aria-label="Шрифт">
+      <div className="ec-dsec-title"><span>Шрифт<b>{pctText(scale)}</b></span></div>
+      <div className="ec-fontrow" role="group" aria-label="Размер шрифта">
+        {FONT_STEPS.map((v) => {
+          const on = v === scale;
+          return (
+            <button key={v} type="button" className={'ec-fsz' + (on ? ' on' : '')} aria-pressed={on} data-font={v}
+              title={'Размер шрифта: ' + pctText(v) + (v === 1 ? ' (обычный)' : '') + (on ? ' (выбран)' : '')} aria-label={'Размер шрифта ' + pctText(v)}
+              onClick={() => { if (!on) set(v); }}>{pctText(v)}</button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+// the ⋮ menu's sub-tab «Тема»: a row that opens a flyout on hover (or click / →) with every look as a screenshot card
 function ThemePicker({ store }) {
   const [info, setInfo] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [fly, setFly] = useState(null);  // null = closed, else the flyout's place {right, bottom, maxH} in px
+  const [pv, setPv] = useState(null);  // name -> data URI of the screenshot, null = not asked yet
+  const rowRef = useRef(null);
+  const closeT = useRef(0);
   useEffect(() => {
     let live = true;
     store.themes().then((r) => { if (live) setInfo(r); }, (e) => { if (live) setMsg('темы недоступны (' + clip(String((e && e.message) || e), 60) + '): перезапусти сервер'); });
     return () => { live = false; };
   }, [store]);
+  useEffect(() => () => clearTimeout(closeT.current), []);
+  const openFly = () => {
+    clearTimeout(closeT.current); closeT.current = 0;
+    const row = rowRef.current;
+    if (!fly && row) {
+      const win = row.ownerDocument.defaultView || window;
+      const m = (row.closest('.ec-dotsmenu') || row).getBoundingClientRect();
+      const W = win.innerWidth, H = win.innerHeight;
+      // left of the menu when there is room (≥ 380px), else above it
+      setFly(m.left >= 380 ? { right: W - m.left + 6, bottom: Math.max(8, H - m.bottom), maxH: H - 16 }
+        : { right: Math.max(8, W - m.right), bottom: H - m.top + 6, maxH: Math.max(160, m.top - 14) });
+    }
+    if (pv === null) { setPv({}); store.themePreviews().then(setPv, () => setPv({})); }
+  };
+  const closeFly = () => { clearTimeout(closeT.current); closeT.current = setTimeout(() => { closeT.current = 0; setFly(null); }, 250); };
+  const hoverIn = (e) => { if (!e.pointerType || e.pointerType === 'mouse') openFly(); };
+  const hoverOut = (e) => { if (!e.pointerType || e.pointerType === 'mouse') closeFly(); };
   const pick = (t) => {
     setMsg(''); setBusy(true);
     store.setTheme(t).then((r) => { setBusy(false); setInfo({ theme: r.theme, themes: r.themes }); },
@@ -1184,28 +1510,46 @@ function ThemePicker({ store }) {
   const grouped = new Set(THEME_GROUPS.flatMap(([, ts]) => ts));
   const groups = THEME_GROUPS.map(([g, ts]) => [g, list.filter((t) => ts.includes(t))])
     .concat([['Другие', list.filter((t) => !grouped.has(t))]]).filter(([, ts]) => ts.length);
+  const cur = info ? (info.theme || '') : '';
   return (
-    <section className="ec-dsec ec-themes" aria-label="Тема">
-      <div className="ec-dsec-title"><span>Тема{info ? <b>{THEME_NAMES[info.theme || ''] || info.theme}</b> : null}</span></div>
-      {groups.map(([g, ts]) => (
-        <div key={g} className="ec-trow" role="group" aria-label={g}>
-          <span>{g}</span>
-          {ts.map((t) => {
-            const on = (info.theme || '') === t, name = THEME_NAMES[t] || t;
-            return (
-              <button key={t || 'claude'} className={'ec-tsw' + (on ? ' on' : '')} aria-pressed={on} aria-label={name} disabled={busy}
-                title={name + (on ? ' (выбрана)' : '')} style={{ background: THEME_SWATCH[t] || '#8b949e' }}
-                onClick={() => { if (!on) pick(t); }}>{on ? '✓' : ''}</button>
-            );
-          })}
-        </div>
-      ))}
+    <section className="ec-dsec ec-themes" aria-label="Тема" onPointerEnter={hoverIn} onPointerLeave={hoverOut}>
+      <button ref={rowRef} className="ec-themerow" aria-haspopup="menu" aria-expanded={!!fly} disabled={!info}
+        onClick={() => (fly ? setFly(null) : openFly())}
+        onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); openFly(); } }}>
+        <span className="ec-themerow-i" aria-hidden="true" style={{ background: THEME_SWATCH[cur] || '#8b949e' }} />
+        <span className="ec-themerow-t">Тема</span>
+        <b>{info ? THEME_NAMES[cur] || cur : '…'}</b>
+        <span className="ec-themerow-a" aria-hidden="true">◂</span>
+      </button>
       {msg ? <div className="ec-note" role="status">{msg}</div> : null}
+      {fly && info ? createPortal(
+        <div className="ec ec-dotsroot">
+          <div className="ec-themefly" role="menu" aria-label="Темы оформления" style={{ right: fly.right, bottom: fly.bottom, maxHeight: fly.maxH }}
+            onPointerEnter={hoverIn} onPointerLeave={hoverOut} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setFly(null); if (rowRef.current) rowRef.current.focus(); } }}>
+            {groups.map(([g, ts]) => (
+              <div key={g} className="ec-tfgroup" role="group" aria-label={g}>
+                <div className="ec-tfgroup-t">{g}</div>
+                <div className="ec-tfgrid">
+                  {ts.map((t) => {
+                    const on = cur === t, name = THEME_NAMES[t] || t, img = pv && pv[t || 'claude'];
+                    return (
+                      <button key={t || 'claude'} role="menuitemradio" aria-checked={on} className={'ec-tpv' + (on ? ' on' : '')} disabled={busy} title={name + (on ? ' (выбрана)' : '')}
+                        onClick={() => { if (!on) pick(t); }}>
+                        <span className="ec-tpv-img" style={img ? undefined : { background: THEME_SWATCH[t] || '#8b949e' }}>{img ? <img src={img} alt="" draggable="false" /> : null}</span>
+                        <span className="ec-tpv-n">{on ? '✓ ' : ''}{name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>, pageHost()) : null}
     </section>
   );
 }
 
-function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw }) {
+function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw, quake, onQuake }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const hoverOpen = useRef(false);  // opened by hovering ⋮ (not pinned by a click): closes when the pointer leaves ⋮ and the menu
@@ -1256,6 +1600,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
     if (!open) return undefined;
     const dn = (e) => {
       if ((panelRef.current && panelRef.current.contains(e.target)) || (btnRef.current && btnRef.current.contains(e.target))) return;
+      if (e.target && e.target.closest && e.target.closest('.ec-themefly')) return;  // the «Тема» flyout lives in a portal of its own
       hoverOpen.current = false; setOpen(false);
     };
     const k = (e) => {
@@ -1334,6 +1679,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           <span className="ec-cbtn"><Outline /><button className={'ec-open' + (shown !== false ? ' on' : '')} aria-pressed={shown !== false} title="Claude: открыть/скрыть консоль" aria-label="Claude: открыть/скрыть консоль"
             onClick={() => store.setShown(shown === false)}>✳</button></span>
         ) : null}
+        {document.documentElement.getAttribute('data-cb-tab') ? <TabBind s={s} store={store} mode="link" /> : null}
         <span className={'ec-cbtn' + (s.shared ? ' ec-shared' : '')}><Outline /><button ref={btnRef} className="ec-dots" data-state={dotState}
           title={'Claude и скрипты сайта' + (s.shared ? '\nВкладка раздана Claude' : '')} aria-label={'Claude и скрипты сайта' + (s.shared ? ' (вкладка раздана)' : '')}
           aria-haspopup="true" aria-expanded={open} aria-controls="ec-dotsmenu" onClick={dotsClick}
@@ -1349,6 +1695,8 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
               {open && s.connected ? <Tile ico="🎙️" className="ec-switch" pressed={!!s.rec} state={s.rec ? 'вкл' : 'выкл'} onClick={() => store.setAutoRec(!s.rec)}
                 title="Пока вкладка открыта и в фокусе, всё сказанное уходит Claude кусками «[голос] …»">Автозапись голоса</Tile> : null}
               {open ? <UserEventsTile store={store} /> : null}
+              {open && quake != null ? <Tile ico="⬇️" className="ec-switch" pressed={!!quake} state={quake ? 'вкл' : 'выкл'} onClick={onQuake}
+                title={'Консоль во всю ширину выезжает сверху, как в Quake 3: ` (ё) — выдвинуть / спрятать.\nСлева консоль, справа вкладки и кнопки. Высота — нижним краем.'}>Квейк-режим</Tile> : null}
             </div>
           </section>
         ) : null}
@@ -1357,6 +1705,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw 
           <div className="ec-dock" data-cb-badge-dock="" data-cb-scripts-dock="" />
         </section>
         {rest}
+        {open ? <FontPicker /> : null}
         {open ? <ThemePicker store={store} /> : null}
       </div>
     </div>,
@@ -1591,7 +1940,7 @@ function domPath(el) {
 }
 
 let CTX_DRAFT = '';  // text typed into the right-click menu: survives closing (the native browser menu, Escape) until it is sent
-function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
+function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
   const [text, setTextState] = useState(CTX_DRAFT);
   const setText = (v) => { const n = typeof v === 'function' ? v(CTX_DRAFT) : v; CTX_DRAFT = n; setTextState(n); };
   const [status, setStatus] = useState('');
@@ -1606,6 +1955,17 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- chat picker (any session; marked = the chat bound to THIS browser tab, else the one the console shows)
+  const chatTabs = sessionTabs(s);
+  const chatDef = (() => {
+    const w = s.watcher;
+    const byW = w ? chatTabs.find((t) => (t.kind === 'origin' ? (t.def ? w.id === '' : t.id === w.id) : false)) : null;
+    return (byW || chatTabs.find((t) => t.on) || chatTabs[0] || {}).key || '';
+  })();
+  const [chatKey, setChatKey] = useState(chatDef);
+  const chatSel = chatTabs.some((t) => t.key === chatKey) ? chatKey : chatDef;  // the picked chat vanished: back to the marked one
+  const chatTab = chatTabs.find((t) => t.key === chatSel);
+  const chatTarget = !chatTab ? undefined : chatTab.kind === 'origin' ? (chatTab.def ? { project: 'elitra' } : { origin: chatTab.id }) : chatTab.kind === 'project' ? { project: chatTab.id } : undefined;
   const [sending, setSending] = useState(false);
   const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
   const [micOn, setMicOn] = useState(false);
@@ -1648,10 +2008,11 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
     const t = text.trim();
     if (at.busy) { setStatus('⏳ фото ещё загружается…'); return; }
     if (!t && !at.ready) { if (inputRef.current) inputRef.current.focus(); return; }
+    if (chatTabs.length && !chatTarget) { setStatus('✗ у этого чата нет канала: выберите другой'); return; }  // never fall back silently to another chat
     setStatus('… отправка');
     inflight.current = true; setSending(true);
     try {
-      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + ctxFull(menu.ctx, levels[lvl]), at.items.filter((i) => i.state === 'ok').map((i) => i.file));
+      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + ctxFull(menu.ctx, levels[lvl]), at.items.filter((i) => i.state === 'ok').map((i) => i.file), chatTarget);
       at.take();
       micOffFn();
       CTX_DRAFT = '';
@@ -1693,6 +2054,14 @@ function Menu({ menu, draft, store, onClose, onNative, onDraft, elRef }) {
           <span className="ecm-scope-end">{levels[0].kind === 'word' ? 'слово' : 'элемент'}</span>
           <div className="ecm-scope-l">{scopeLabel(levels[lvl])}</div>
         </div>
+      ) : null}
+      {chatTabs.length > 0 ? (
+        <label className="ecm-chat" title="Чат Claude, которому уйдёт сообщение. Отмечен тот, что привязан к этой вкладке сайта">
+          <span>Чат</span>
+          <select value={chatSel} onChange={(e) => setChatKey(e.target.value)} aria-label="Чат Claude для этого сообщения">
+            {chatTabs.map((t) => <option key={t.key} value={t.key}>{(t.key === chatDef ? '● ' : '') + t.label + (t.live ? '' : ' (не запущена)')}</option>)}
+          </select>
+        </label>
       ) : null}
       <Thumbs at={at} />
       <textarea className="ecm-input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
@@ -1773,7 +2142,7 @@ function ContextMenuHost({ s, store }) {
   return (
     <>
       {menu ? (
-        <Menu key={menu.id} menu={menu} draft={s.draft} store={store} elRef={elRef} onClose={close}
+        <Menu key={menu.id} menu={menu} s={s} draft={s.draft} store={store} elRef={elRef} onClose={close}
           onNative={() => { close(); bypass.current = Date.now() + 8000; showToast('Нажмите правую кнопку ещё раз — откроется меню браузера'); }}
           onDraft={(keep) => { close(); store.siteDraft(keep).then(showToast); }} />
       ) : null}
@@ -1851,12 +2220,107 @@ function sessionTabs(s) {
   return tabs;
 }
 
+// the saved order of the tabs (prefs `order`, shared by every browser tab): a list of t.key; unknown keys are ignored, tabs not in it go last
+function applyOrder(tabs, order) {
+  if (!Array.isArray(order) || !order.length) return tabs;
+  const idx = new Map(order.map((k, i) => [k, i]));
+  return tabs.map((t, i) => ({ t, i })).sort((a, b) => {
+    const x = idx.has(a.t.key) ? idx.get(a.t.key) : Infinity, y = idx.has(b.t.key) ? idx.get(b.t.key) : Infinity;
+    return x === y ? a.i - b.i : x - y;
+  }).map((e) => e.t);
+}
+const ORDER_LS = 'elitra-tab-order';
+const orderLoad = () => { try { const v = JSON.parse(localStorage.getItem(ORDER_LS) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } };
+
 function SessionTabs({ s, store }) {
   const [adding, setAdding] = useState(false);
   const [seen, setSeen] = useState(seenLoad);
   const rowRef = useRef(null);
-  const tabs = sessionTabs(s);
+  // order: dropped here at once (ord), then it comes back through the shared prefs (every browser tab); without prefs: localStorage
+  const [ord, setOrd] = useState(null);
+  const [localOrd, setLocalOrd] = useState(orderLoad);
+  const ordPref = s.cprefs ? s.cprefs.order : undefined;
+  const ordSig = JSON.stringify(ordPref === undefined ? null : ordPref);
+  useEffect(() => { setOrd(null); }, [ordSig]);
+  const tabs = applyOrder(sessionTabs(s), ord || (Array.isArray(ordPref) ? ordPref : s.cprefs ? null : localOrd));
   const cur = tabs.find((t) => t.on);
+  const tabsRef = useRef(tabs); tabsRef.current = tabs;
+  const saveOrder = (keys) => {
+    const next = [...keys, ...tabsRef.current.map((t) => t.key).filter((k) => !keys.includes(k))];  // (all of them)
+    const known = Array.isArray(ordPref) ? ordPref : localOrd;
+    const full = [...next, ...known.filter((k) => !next.includes(k))].slice(0, 60);  // places of tabs that are away for now are kept
+    setOrd(full);
+    if (store.prefs) store.prefs.set({ order: full }); else { setLocalOrd(full); try { localStorage.setItem(ORDER_LS, JSON.stringify(full)); } catch (_) { /* storage off */ } }
+  };
+  const moveTab = (key, d) => {
+    const keys = tabsRef.current.map((t) => t.key), i = keys.indexOf(key), j = i + d;
+    if (i < 0 || j < 0 || j >= keys.length) return;
+    keys.splice(j, 0, keys.splice(i, 1)[0]);
+    refocus.current = key;
+    saveOrder(keys);
+  };
+  // dragging a tab sideways (pointer events, mouse / pen; touch keeps scrolling the row): after 5 px the tab follows the pointer and a
+  // marker shows where it lands; near the edges the row scrolls. The click / double click that ends the drag is swallowed.
+  const [dropMark, setDropMark] = useState(null);  // {key, side: 'l'|'r'}
+  const dragRef = useRef(null);
+  const swallow = useRef(false);
+  const dropAt = (d) => {  // index among the other tabs where the pointer is, and the marker for it
+    const row = rowRef.current;
+    const others = [...row.querySelectorAll(':scope > .ec-stab[data-tab]')].filter((b) => b.dataset.tab !== d.key);
+    let n = 0;
+    for (const b of others) { const r = b.getBoundingClientRect(); if (r.left + r.width / 2 < d.x) n++; else break; }
+    const keys = tabsRef.current.map((t) => t.key), from = keys.indexOf(d.key);
+    d.to = n;
+    if (n === from || !others.length) return null;
+    return n < others.length ? { key: others[n].dataset.tab, side: 'l' } : { key: others[others.length - 1].dataset.tab, side: 'r' };
+  };
+  const dragPaint = (d) => {
+    const row = rowRef.current;
+    d.el.style.transform = 'translateX(' + (d.x - d.x0 + row.scrollLeft - d.sl0) + 'px)';
+    const m = dropAt(d);
+    setDropMark((o) => (o && m && o.key === m.key && o.side === m.side) || (!o && !m) ? o : m);
+  };
+  const dragTick = () => {
+    const d = dragRef.current;
+    if (!d || !d.on) return;
+    const row = rowRef.current, r = row.getBoundingClientRect(), edge = 36;
+    const v = d.x < r.left + edge ? -Math.ceil((r.left + edge - d.x) / 4) : d.x > r.right - edge ? Math.ceil((d.x - (r.right - edge)) / 4) : 0;
+    if (v) { const b = row.scrollLeft; row.scrollLeft += v; if (row.scrollLeft !== b) dragPaint(d); }
+    d.raf = requestAnimationFrame(dragTick);
+  };
+  const dragEnd = (commit) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    cancelAnimationFrame(d.raf);
+    try { d.el.releasePointerCapture(d.id); } catch (_) { /* already released */ }
+    d.el.style.transform = ''; d.el.style.zIndex = ''; d.el.classList.remove('ec-dragging');
+    setDropMark(null);
+    if (!d.on) return;
+    swallow.current = true; setTimeout(() => { swallow.current = false; }, 0);
+    if (!commit) return;
+    const keys = tabsRef.current.map((t) => t.key).filter((k) => k !== d.key);
+    keys.splice(d.to, 0, d.key);
+    if (keys.join('|') !== tabsRef.current.map((t) => t.key).join('|')) saveOrder(keys);
+  };
+  const dragDown = (e, t) => {
+    if (e.button !== 0 || e.pointerType === 'touch' || e.target.closest('.ec-stab-s, .ec-tmode, .ec-stab-r, .ec-stab-x')) return;
+    dragRef.current = { key: t.key, el: e.currentTarget, id: e.pointerId, x0: e.clientX, x: e.clientX, sl0: rowRef.current.scrollLeft, on: false, to: 0, raf: 0 };
+  };
+  const dragMove = (e) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.id) return;
+    d.x = e.clientX;
+    if (!d.on) {
+      if (Math.abs(d.x - d.x0) < 5) return;
+      d.on = true;
+      try { d.el.setPointerCapture(d.id); } catch (_) { /* gone */ }
+      d.el.classList.add('ec-dragging'); d.el.style.zIndex = '5';
+      d.raf = requestAnimationFrame(dragTick);
+    }
+    dragPaint(d);
+  };
+  useEffect(() => () => { const d = dragRef.current; if (d) { cancelAnimationFrame(d.raf); dragRef.current = null; } }, []);
   // renaming (double click / F2 on a tab): Enter or leaving the field saves, Esc cancels, empty or the folder name = the folder name again.
   // The name lives on the server (data/tab_labels.json): every browser tab and the badge show it.
   const [edit, setEdit] = useState(null);  // {key, base, value}
@@ -1957,20 +2421,48 @@ function SessionTabs({ s, store }) {
             );
           }
           const wait = !!t.term && termKey(t.term) === 'waiting';
-          const mode = t.term && t.kind === 'origin' ? (termShown(t) ? '>_' : 'чат') : '';
+          const mode = t.term && t.kind === 'origin' ? (termShown(t) ? 'term' : 'chat') : '';
+          const modeTip = mode === 'term' ? 'Сейчас терминал — нажми, чтобы открыть чат' : 'Сейчас чат — нажми, чтобы открыть терминал';
           return (
-            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off') + (wait ? ' ec-stab-wait' : '')} data-tab={t.key}
-              title={t.tip + (unread ? '\nесть новое' : '') + (mode ? '\nсейчас: ' + (mode === 'чат' ? 'чат' : 'терминал') + (t.on ? ' (клик — переключить)' : '') : '')
-                + (t.kind === 'term' ? '' : '\nдвойной щелчок или F2 — переименовать')} onClick={() => pick(t)}
-              onDoubleClick={() => { if (t.kind !== 'term') startEdit(t); }} onKeyDown={(e) => { if (e.key === 'F2' && t.kind !== 'term') { e.preventDefault(); startEdit(t); } }}>
-              <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
-              {t.term ? <TermMark t={t.term} /> : null}
-              {t.on && t.term ? <span className={'ec-stab-r' + (restarting === t.key ? ' arm' : '')} role="button" aria-label="Перезапустить Claude (продолжит этот же разговор)"
-                title={restarting === t.key ? 'Нажми ещё раз: Claude остановится и запустится заново с этим же разговором' : 'Перезапустить Claude (продолжит этот же разговор)'}
-                onClick={(e) => restartClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>{restarting === t.key ? 'перезапуск?' : '⟳'}</span> : null}
-              {mode ? <span className="ec-tmode" aria-hidden="true" onClick={(e) => { if (!t.on) return; e.stopPropagation(); store.setTermChat(t.term.id, mode === '>_'); }}>{mode}</span> : null}
-              {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
-              {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
+            <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off') + (wait ? ' ec-stab-wait' : '') + (dropMark && dropMark.key === t.key ? ' ec-drop-' + dropMark.side : '')} data-tab={t.key}
+              title={t.tip + (unread ? '\nесть новое' : '') + (mode ? '\nсейчас: ' + (mode === 'chat' ? 'чат' : 'терминал') + (t.on ? ' (клик — переключить)' : '') : '')
+                + (t.kind === 'term' ? '' : '\nдвойной щелчок или F2 — переименовать') + '\nперетащить или Alt+Shift+←/→ — переставить'} onClick={() => { if (!swallow.current) pick(t); }}
+              onPointerDown={(e) => dragDown(e, t)} onPointerMove={dragMove} onPointerUp={() => dragEnd(true)} onPointerCancel={() => dragEnd(false)} onLostPointerCapture={() => { if (dragRef.current && dragRef.current.on) dragEnd(true); }}
+              onDoubleClick={() => { if (t.kind !== 'term' && !swallow.current) startEdit(t); }}
+              onKeyDown={(e) => {
+                if (e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); moveTab(t.key, e.key === 'ArrowLeft' ? -1 : 1); return; }
+                if (e.key === 'F2' && t.kind !== 'term') { e.preventDefault(); startEdit(t); }
+              }}>
+              <div className="ec-stab-top">
+                <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
+                {t.term ? <TermLight t={t.term} /> : null}
+                {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
+                {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
+              </div>
+              {t.term && t.kind === 'origin' ? (
+                <div className="ec-stab-ctl">
+                  {['dead', 'lost'].includes(termKey(t.term))
+                    ? <span className="ec-stab-s go" role="button" aria-label="Продолжить сессию с историей" title="Продолжить сессию с историей (claude --resume: тот же разговор)"
+                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); store.restartTerm(t.term.id); }} onDoubleClick={(e) => e.stopPropagation()}>
+                      <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 2l6 4-6 4z" /></svg></span>
+                    : <span className="ec-stab-s stop" role="button" aria-label="Остановить сессию" title="Остановить сессию (потом можно продолжить с историей)"
+                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); store.termAction(t.term.id, 'kill').catch((err) => store.flash && store.flash('не остановилась: ' + String((err && err.message) || err))); }} onDoubleClick={(e) => e.stopPropagation()}>
+                      <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3" y="3" width="6" height="6" rx="1" /></svg></span>}
+                  <span className="ec-tmode" role="button" data-mode={mode} title={modeTip} aria-label={modeTip}
+                    onClick={(e) => { if (!t.on) return; e.stopPropagation(); store.setTermChat(t.term.id, mode === 'term'); }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                      {mode === 'term'
+                        ? <><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></>
+                        : <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />}
+                    </svg>
+                  </span>
+                  <span className={'ec-stab-r' + (restarting === t.key ? ' arm' : '')} role="button" aria-label="Перезапустить Claude (продолжит этот же разговор)"
+                    title={restarting === t.key ? 'Нажми ещё раз: Claude остановится и запустится заново с этим же разговором' : 'Перезапустить Claude (продолжит этот же разговор)'}
+                    onClick={(e) => restartClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>
+                    {restarting === t.key ? 'перезапуск?' : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>}
+                  </span>
+                </div>
+              ) : null}
               {canClose(t) ? <span className={'ec-stab-x' + (closing === t.key ? ' arm' : '')} role="button" aria-label={closing === t.key ? 'Точно остановить сессию?' : 'Остановить сессию и убрать вкладку'}
                 title={closing === t.key ? 'Нажми ещё раз: сессия Claude остановится, вкладка уберётся' : 'Остановить сессию и убрать вкладку'}
                 onClick={(e) => closeClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>{closing === t.key ? 'стоп?' : '✕'}</span> : null}
@@ -1981,7 +2473,7 @@ function SessionTabs({ s, store }) {
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
       <TermNew s={s} store={store} />
-      {hasTab ? <TabBind s={s} store={store} /> : null}
+      {hasTab ? <TabBind s={s} store={store} mode="bell" /> : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
     </div>
   );
@@ -2004,7 +2496,7 @@ function boundInfo(s) {
   const id = o ? o.id : w.id;
   return { o, hue: o && Number.isInteger(o.hue) ? o.hue : agentHue(id), name: o ? originName(o) : (w.label || (w.id ? w.id.slice(0, 8) : 'главная')) };
 }
-function TabBind({ s, store }) {
+function TabBind({ s, store, mode }) {  // mode 'link': the 🔗 button of the bottom-right cluster (+ its menu); otherwise the 🔔 in the session-tabs row
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
   useEffect(() => {
@@ -2034,17 +2526,9 @@ function TabBind({ s, store }) {
         + (ev.on ? '' : '\nСейчас «События в консоль» выключены для всех вкладок (⋮)')
         + (s.shared ? '' : '\nВкладка не привязана: событий нет')
         + '\nКлик: ' + (ev.tabOn ? 'выключить' : 'включить');
-  return (
-    <div className="ec-tabbind" ref={boxRef}>
-      <button className={'ec-tb' + (b ? ' bound' : '')} style={b ? { '--bh': String(b.hue) } : undefined} aria-haspopup="true" aria-expanded={open}
-        title={bindTip} aria-label={b ? 'Привязка вкладки: ' + b.name : 'Привязать вкладку к сессии'} onClick={() => setOpen((v) => !v)}>
-        <Ico d={ICO_LINK} />
-      </button>
-      <button className={'ec-tb' + (evOn ? ' ev-on' : ' ev-off')} aria-pressed={evKnown ? !!ev.tabOn : undefined} disabled={!evKnown}
-        title={evTip} aria-label={'События этой вкладки: ' + (evKnown ? (ev.tabOn ? 'вкл' : 'выкл') : 'неизвестно')}
-        onClick={() => { if (evKnown) store.setTabEvents(!ev.tabOn); }}>
-        <Ico d={evKnown && !ev.tabOn ? ICO_BELL_OFF : ICO_BELL} />
-      </button>
+  const link = mode === 'link';
+  const pop = (
+    <>
       {s.bindNote && !open ? <div className="ec-bindnote" role="status">{s.bindNote}</div> : null}
       {open ? (
         <div className="ec-bindpop" role="menu" aria-label="Привязать вкладку к сессии" onKeyDown={(e) => e.stopPropagation()}>
@@ -2072,6 +2556,27 @@ function TabBind({ s, store }) {
           ) : null}
         </div>
       ) : null}
+    </>
+  );
+  if (link) {
+    return (
+      <span className={'ec-cbtn ec-bindbtn' + (b ? ' is-bound' : '') + (open ? ' is-open' : '')} ref={boxRef}>
+        <Outline />
+        <button className={'ec-bl' + (b ? ' bound' : '')} style={b ? { '--bh': String(b.hue) } : undefined} aria-haspopup="true" aria-expanded={open}
+          title={bindTip} aria-label={b ? 'Привязка вкладки: ' + b.name : 'Привязать вкладку к сессии'} onClick={() => setOpen((v) => !v)}>
+          <Ico d={ICO_LINK} px={16} />
+        </button>
+        {pop}
+      </span>
+    );
+  }
+  return (
+    <div className="ec-tabbind" ref={boxRef}>
+      <button className={'ec-tb' + (evOn ? ' ev-on' : ' ev-off')} aria-pressed={evKnown ? !!ev.tabOn : undefined} disabled={!evKnown}
+        title={evTip} aria-label={'События этой вкладки: ' + (evKnown ? (ev.tabOn ? 'вкл' : 'выкл') : 'неизвестно')}
+        onClick={() => { if (evKnown) store.setTabEvents(!ev.tabOn); }}>
+        <Ico d={evKnown && !ev.tabOn ? ICO_BELL_OFF : ICO_BELL} />
+      </button>
     </div>
   );
 }
@@ -2132,7 +2637,10 @@ function ProjectAdd({ s, store, onClose }) {
   );
 }
 // ------------------------------------------------------------------ window
-const Ico = ({ d }) => <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={d} /></svg>;
+const Ico = ({ d, vb, px }) => <svg width={px || 12} height={px || 12} viewBox={vb || '0 0 12 12'} fill="none" stroke="currentColor" strokeWidth={vb ? 3 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={d} /></svg>;
+// Lucide `pin` (pinned: the console stays open on an outside click) / `pin-off` (it hides), 24x24 grid
+const ICO_PIN = 'M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z';
+const ICO_PIN_OFF = 'M12 17v5 M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89 M2 2l20 20 M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11';
 const ICO_BACK = 'M2.5 2.5h7v7h-7z M8.5 3.5L5 7 M5 4.5V7h2.5';
 const ICO_POP = 'M5 2.5H2.5v7h7V7 M7 2h3v3 M10 2L5.5 6.5';
 const ICO_MAX = 'M1.5 4.5v-3h3 M7.5 1.5h3v3 M10.5 7.5v3h-3 M4.5 10.5h-3v-3';
@@ -2146,6 +2654,10 @@ export default function App({ store }) {
   const rootRef = useRef(null);
   // full screen is one setting of the one console (store.prefs: every tab and site) with a userscript 3.25+, else per site
   const [full, setFullState] = useState(() => (store.prefs && typeof store.prefs.get('full') === 'boolean' ? store.prefs.get('full') : ls('elitra-full:' + host) === '1'));
+  // the reading-text size (prefs `font`: 1 | 1.15 | 1.3 | 1.5 | 1.75): the feed, the input and the terminal; per tab like `full`
+  const [fontLocal, setFontLocal] = useState(() => normFont(ls('elitra-font:' + host)));
+  const fontScale = store.prefs ? normFont(s.cprefs && s.cprefs.font) : fontLocal;
+  const fontCtx = useMemo(() => ({ scale: fontScale, set(v) { const n = normFont(v); if (store.prefs) store.prefs.set({ font: n === 1 ? null : n }); else { setFontLocal(n); ls('elitra-font:' + host, n === 1 ? null : String(n)); } } }), [fontScale, store, host]);
   const [draw, setDraw] = useState(false);  // the pen-drawing overlay (ui/Draw.jsx)
   const [peek, setPeek] = useState(false);  // XS «Claude» button without ctx.expand: the console opens over the whole window
   const isFull = full || peek;
@@ -2157,6 +2669,16 @@ export default function App({ store }) {
   const setFull = useCallback((v) => { setFullState(v); setPeek(false); if (store.prefs) store.prefs.set({ full: !!v }); else ls('elitra-full:' + host, v ? '1' : '0'); }, [host, store]);
   const fullPref = s.cprefs && typeof s.cprefs.full === 'boolean' ? s.cprefs.full : null;
   useEffect(() => { if (fullPref !== null && !store.poppedOut) setFullState(fullPref); }, [fullPref, store]);  // another tab switched it
+  // «hide the console on a click outside it» (prefs `autohide`; the click listener itself lives in browser/mount.js)
+  const [autohide, setAutohideState] = useState(() => !!(store.autohide && store.autohide.get()));
+  const autohidePref = s.cprefs ? s.cprefs.autohide === true : null;
+  useEffect(() => { if (autohidePref !== null) setAutohideState(autohidePref); }, [autohidePref]);  // another tab switched it
+  const toggleAutohide = useCallback(() => { const v = !autohide; setAutohideState(v); if (store.autohide) store.autohide.set(v); }, [autohide, store]);
+  // quake mode (prefs `quake`; the drop-down window itself is browser/mount.js): the console on the left, its controls in a column on the right
+  const [quake, setQuakeState] = useState(() => !!(store.quake && store.quake.get()));
+  const quakePref = s.cprefs ? s.cprefs.quake === true : null;
+  useEffect(() => { if (quakePref !== null && store.quake) setQuakeState(quakePref); }, [quakePref, store]);  // another tab switched it
+  const toggleQuake = useCallback(() => { const v = !quake; setQuakeState(v); if (store.quake) store.quake.set(v); }, [quake, store]);
   useEffect(() => {  // Escape leaves the full-window mode (unless a menu, the ⋮ panel or the picture viewer is open)
     if (!isFull) return undefined;
     const k = (e) => {  // (Esc typed into a terminal is Claude's)
@@ -2247,15 +2769,16 @@ export default function App({ store }) {
   const curTab = sessionTabs(s).find((t) => t.on);
   const termTab = curTab && curTab.term && (curTab.kind === 'term' || !(s.termChat || []).includes(curTab.term.id)) ? curTab : null;
   return (
+    <FontCtx.Provider value={fontCtx}>
     <div ref={rootRef} data-size={size}
-      className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '') + (bound ? ' ec-bound' : '')}
-      style={{ visibility: s.ready ? 'visible' : 'hidden', '--h': height, ...(bound ? { '--bh': String(bound.hue) } : {}) }}>
+      className={'ec ec-bare' + (isFull ? ' ec-full' : '') + (sized ? ' ec-fill' : '') + (bound ? ' ec-bound' : '') + (quake && store.quake && !isFull ? ' ec-quake' : '')}
+      style={{ visibility: s.ready ? 'visible' : 'hidden', '--h': height, '--fz': fontScale, ...(bound ? { '--bh': String(bound.hue) } : {}) }}>
+      <Relight rootRef={rootRef} store={store} />
       <div className={'ec-grip' + (store.startMove || store.setWindowHeight ? ' ec-grip-drag' : '')} title={store.startMove || store.setWindowHeight ? 'потяни, чтобы переместить консоль' : undefined}>
         {store.poppedOut
           ? (store.popBack ? <button className="ec-pop ec-back" onClick={store.popBack} title="Вернуть на страницу" aria-label="Вернуть на страницу"><Ico d={ICO_BACK} /></button> : null)
           : (store.popOut ? <button className="ec-pop" onClick={store.popOut} title="В отдельное окно" aria-label="В отдельное окно"><Ico d={ICO_POP} /></button> : null)}
         {store.poppedOut ? null : <button className="ec-fs" onClick={() => setFull(!isFull)} title={isFull ? 'Обычный размер' : 'На весь экран'} aria-label={isFull ? 'Обычный размер' : 'На весь экран'}><Ico d={isFull ? ICO_MIN : ICO_MAX} /></button>}
-        {store.minimize && !store.poppedOut ? <button className="ec-pop ec-min" onClick={store.minimize} title="Свернуть в кнопку" aria-label="Свернуть консоль в кнопку">{'—'}</button> : null}
         {store.setShown ? <button className="ec-x" title="Закрыть консоль" aria-label="Закрыть консоль" onClick={() => store.setShown(false)}>✕</button> : null}
       </div>
       <SessionTabs s={s} store={store} />
@@ -2284,11 +2807,12 @@ export default function App({ store }) {
         {live.length ? <span className="ec-bar ec-mini-bar"><i style={{ width: avg + '%' }} /></span> : null}
       </button>
       {draw ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDraw(false)} /> : null}
-      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull} onDraw={() => setDraw(true)}
+      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull} onDraw={() => setDraw(true)} quake={store.quake ? quake : null} onQuake={toggleQuake}
         onChat={(t) => setChat(t.key || t.id)} dotState={dotState} sub={sub} />
       <Toasts s={s} store={store} />
       <Pills s={s} store={store} onOpen={(k) => { setChat(k); if (store.setShown) store.setShown(true); }} />
       <ContextMenuHost s={s} store={store} />
     </div>
+    </FontCtx.Provider>
   );
 }

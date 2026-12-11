@@ -1,0 +1,38 @@
+/*VARS*/
+  --bg: #120c08; --panel: #1b120b; --panel2: #24170d; --line: #ff9a3c40; --line2: #ff9a3c99;
+  --fg: #f0e2d0; --fg-strong: #fff4e6; --muted: #b8946a; --accent: #ff9a3c; --accent-bg: #ff9a3c22;
+  --name: #ffb066; --gt: #ffb066; --ok: #8fd08a; --warn: #ffb066; --err: #ff5a4a;
+  --ui: "Cascadia Mono", Consolas, "Lucida Console", monospace; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #ff9a3c; --a-sel-fg: #120c08;
+  --a-rad: 0; --a-win-bg: linear-gradient(135deg, #ffb066, #ff7a1c 40%, #b85a14 70%, #ff9a3c); --a-win-bd: 4px solid transparent; --a-win-sh: none;
+  --a-body-bg: transparent;
+  --a-th: 26px; --a-title-bg: transparent; --a-title-bd: 0; --a-title-fg: #ffb066; --a-title: "Claude"; --a-title-font: 700 12px/1 var(--ui); --a-title-ls: .18em; --a-title-tt: uppercase; --a-title-ts: 0 0 8px #ff9a3c88;
+  --a-ico-c: #ff9a3c; --a-ico-s: 14px; --a-ico-ts: 0 0 8px #ff9a3c; --a-tl: 34px;
+  --a-wb-fg: #ffb066; --a-wb-bd: 0; --a-wb-w: 24px; --a-wb-h: 18px; --a-wb-hover: #ff9a3c33; --a-x-hover: #ff5a4a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 4px 10px 0; --a-tabs-gap: 6px;
+  --a-tab-bg: #24170d; --a-tab-fg: #c8a47a; --a-tab-bd: 1px solid #ff9a3caa; --a-tab-r: 0; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-hover: #34200f; --a-tab-on-bg: #ff9a3c26; --a-tab-on-fg: #fff4e6; --a-tab-on-bd: 1px solid #ff9a3c; --a-tab-on-sh: 0 0 10px #ff9a3c55, inset 0 0 8px #ff9a3c33; --a-dot-r: 50%;
+  --a-btn-bg: #1b120b; --a-btn-fg: #ffb066; --a-btn-bd: 1px solid #ff9a3caa; --a-btn-r: 0; --a-btn-hover: #ff9a3c30; --a-btn-hover-fg: #fff4e6; --a-btn-hover-sh: 0 0 10px #ff9a3c66; --a-prim-bg: #ff9a3c; --a-prim-fg: #120c08;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #ffb066;
+  --a-term-bg: transparent; --a-term-fg: #f0e2d0; --a-term-dim: #b8946a; --a-cur: #ff9a3c; --a-cur-sh: 0 0 10px #ff9a3c; --a-term-pad: 10px 196px 6px 14px; --a-scroll: #ff9a3c88;
+  --a-post-bg: #1b120b; --a-post-bd: 1px solid #ff9a3c66; --a-post-r: 0; --a-mine-bg: #ff9a3c1c; --a-input-bg: #0c0805; --a-input-bd: 1px solid #ff9a3caa;
+  --a-menu-bg: #140d08; --a-menu-bd: 1px solid #ff9a3c; --a-menu-r: 0; --a-menu-sh: 0 0 22px #ff9a3c44, 0 10px 30px #000c; --a-cl-r: 0; --a-cl-bg: #140d08; --a-cl-bd: 1px solid #ff9a3c; --a-cl-fg: #ff9a3c; --a-bar-fill: #ff9a3c; --a-form-bg: #140d08;
+/*EXTRA*/
+/* chamfered outline: the window is a bright polygon, the console a slightly smaller dark one inside it */
+#elitra-root .elitra-win { clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 22px, 100% calc(100% - 22px), calc(100% - 22px) 100%, 22px 100%, 0 calc(100% - 22px), 0 22px) !important; filter: drop-shadow(0 0 8px #ff7a1c66) !important; }
+#elitra-root .elitra-win > #elitra-console { clip-path: polygon(20px 0, calc(100% - 20px) 0, 100% 20px, 100% calc(100% - 20px), calc(100% - 20px) 100%, 20px 100%, 0 calc(100% - 20px), 0 20px) !important;
+  background: radial-gradient(ellipse at 30% 20%, #2a1a0e, #120c08 70%) !important; border-radius: 0 !important; }
+.ec .ec-grip { padding-right: 24px; }
+.ec .ec-grip::before { left: 26px; }
+.ec .ec-grip::after { left: 50px; }
+.ec-main { margin: 0 12px 12px; position: relative; }
+.ec-stabs-wrap { margin: 0 12px; }
+.ec-term { background: #140d08e6; border: 1px solid #ff9a3c; box-shadow: inset 0 0 22px #ff7a1c22, 0 0 12px #ff7a1c33; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+.ec-term-box::after { content: ""; position: absolute; right: 8px; top: 8px; bottom: 8px; width: 176px; pointer-events: none; background: url(@cyber-hud-side.svg) center top / 176px auto no-repeat; }
+.ec .ec-stab { clip-path: polygon(0 8px, 8px 0, 100% 0, 100% 100%, 0 100%); }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #ff9a3c; color: #120c08; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #ffb066; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #ff9a3c; text-transform: uppercase; letter-spacing: .1em; }
+.ec .ec-tile-s { color: #ffb066; }
+/* a slow scan: a thin bright line walks down the console */
+.ec-term::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; z-index: 4; background: linear-gradient(90deg, transparent, #ff9a3c88, transparent); animation: ec-hud-scan 5s linear infinite; }
+@keyframes ec-hud-scan { from { transform: translateY(0); } to { transform: translateY(420px); } }

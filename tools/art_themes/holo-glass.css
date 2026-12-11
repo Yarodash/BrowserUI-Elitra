@@ -1,0 +1,35 @@
+/*VARS*/
+  --bg: #1c1410; --panel: #ffffff14; --panel2: #ffffff1e; --line: #ffe0b840; --line2: #ffe0b86a;
+  --fg: #fbeedb; --fg-strong: #fffaf0; --muted: #cdb08a; --accent: #ffb866; --accent-bg: #ffb86628;
+  --name: #ffd9a0; --gt: #ffd9a0; --ok: #9fe0a0; --warn: #ffb866; --err: #ff7a6a;
+  --ui: "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 13px/1.4 var(--ui); --a-sel: #ffb866; --a-sel-fg: #1c1410;
+  --a-rad: 22px; --a-win-bg: linear-gradient(145deg, #ffe4c42e, #ff9a3c14 45%, #ffe4c41c); --a-win-bd: 1px solid #ffe0b88c;
+  --a-win-sh: inset 0 1px 0 #ffffff55, 0 26px 60px -14px #ff9a3c88, 0 0 40px #ff9a3c33, 0 12px 30px #000a;
+  --a-body-bg: transparent;
+  --a-th: 30px; --a-title-bg: transparent; --a-title-bd: 0; --a-title-fg: #fbeedb; --a-title: ""; --a-ico-c: #ffb866; --a-ico-l: 14px; --a-ico-s: 15px;
+  --a-wb-fg: #fbeedb; --a-wb-bd: 0; --a-wb-r: 8px; --a-wb-w: 28px; --a-wb-h: 22px; --a-wb-hover: #ffffff2a; --a-x-hover: #ff7a6a; --a-x-hover-fg: #fff;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 0 14px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: #ffffff12; --a-tab-fg: #d8bf9c; --a-tab-bd: 1px solid #ffe0b855; --a-tab-r: 10px 10px 0 0; --a-tab-font: 600 12.5px/1.3 var(--ui); --a-tab-hover: #ffffff22; --a-tab-on-bg: #ffffff26; --a-tab-on-fg: #fffaf0; --a-tab-on-bd: 1px solid #ffe0b8aa; --a-tab-on-sh: inset 0 1px 0 #ffffff44;
+  --a-btn-bg: #ffffff14; --a-btn-fg: #fbeedb; --a-btn-bd: 1px solid #ffe0b866; --a-btn-r: 10px; --a-btn-sh: inset 0 1px 0 #ffffff33; --a-btn-hover: #ffffff2a; --a-btn-hover-fg: #fff; --a-prim-bg: linear-gradient(180deg, #ffcf8a, #ff9a3c); --a-prim-fg: #2a1608;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #ffd9a0;
+  --a-term-bg: transparent; --a-term-fg: #fbeedb; --a-term-dim: #cdb08a; --a-cur: #ffd9a0; --a-cur-sh: 0 0 10px #ffb866; --a-term-pad: 10px 196px 6px 18px; --a-scroll: #ffe0b866;
+  --a-post-bg: #ffffff14; --a-post-bd: 1px solid #ffe0b844; --a-post-r: 12px; --a-mine-bg: #ffb86626; --a-input-bg: #00000040; --a-input-bd: 1px solid #ffe0b866;
+  --a-menu-bg: #2a1c12d9; --a-menu-bd: 1px solid #ffe0b88c; --a-menu-r: 18px; --a-menu-sh: 0 16px 40px #000a, 0 0 30px #ff9a3c33; --a-cl-bg: #2a1c12d9; --a-cl-bd: 1px solid #ffe0b88c; --a-cl-fg: #ffd9a0; --a-bar-fill: linear-gradient(90deg, #ffcf8a, #ff9a3c); --a-form-bg: transparent;
+/*EXTRA*/
+#elitra-root .elitra-win { backdrop-filter: blur(18px) saturate(1.3) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; background-color: #2a1a10cc !important; }
+#elitra-root .elitra-win > #elitra-console { position: relative !important; border-radius: 20px !important; }
+/* a soft light sweeping across the glass */
+#elitra-root .elitra-win > #elitra-console::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 120px; left: -160px; pointer-events: none; z-index: 40;
+  background: linear-gradient(100deg, transparent, #ffffff14, transparent); transform: skewX(-18deg); animation: ec-holo-sweep 9s ease-in-out infinite; }
+@keyframes ec-holo-sweep { 0%, 55% { left: -160px; } 100% { left: 110%; } }
+.ec .ec-grip { margin: 0; }
+.ec-main { margin: 0 12px 14px; position: relative; }
+.ec-stabs-wrap { margin: 0 0; }
+.ec-term { background: #00000030; border: 1px solid #ffe0b855; border-radius: 14px; overflow: hidden; box-shadow: inset 0 1px 0 #ffffff22; }
+.ec-tbar { background: transparent; }
+.ec-term-box::after { content: ""; position: absolute; right: 8px; top: 8px; bottom: 8px; width: 176px; pointer-events: none; background: url(@holo-glass-side.svg) center top / 176px auto no-repeat; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: #ffb86644; }
+.ec .ec-dotsmenu, .ec .ec-themefly { backdrop-filter: blur(16px); }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #ffd9a0; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #ffd9a0; }

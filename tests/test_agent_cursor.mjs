@@ -97,7 +97,7 @@ test('trail: head first, then back along the path, never before the start', () =
   assert.deepEqual(start[start.length - 1], H.acPoint(a, c, b, 0));
 });
 
-test('phases: busy → active; quiet 1.5 s → particle; quiet 75 s → gone', () => {
+test('phases: busy → active; quiet IDLE_MS → particle; quiet 75 s → gone', () => {
   const t = 1_000_000;
   assert.equal(H.acPhase(t + 999999, { busy: true, endAt: t }), 'active');
   assert.equal(H.acPhase(t + 100, { busy: false, endAt: t }), 'active');
@@ -106,7 +106,7 @@ test('phases: busy → active; quiet 1.5 s → particle; quiet 75 s → gone', (
   assert.equal(H.acPhase(t + 60_000, { endAt: t }), 'idle');
   assert.equal(H.acPhase(t + AC.FADE_MS, { endAt: t }), 'gone');
   // a change shown later keeps the frame up: quiet counts from the later of the two
-  assert.equal(H.acPhase(t + 2000, { endAt: t, changeAt: t + 1200 }), 'active');
+  assert.equal(H.acPhase(t + 1200 + AC.IDLE_MS - 1, { endAt: t, changeAt: t + 1200 }), 'active');
   assert.ok(AC.FADE_MS >= 60_000 && AC.FADE_MS <= 90_000);
 });
 
@@ -246,7 +246,7 @@ test('phases with the turn signal: busy keeps the particle, done shows «гот�
   assert.equal(H.acPhase(t + AC.BUSY_MAX + 10, { endAt: t, turn: 'busy' }), 'gone');
   assert.equal(H.acPhase(t + 5000, { endAt: t, turn: 'done', doneAt: t + 4000 }), 'done');
   assert.equal(H.acPhase(t + 4000 + AC.DONE_MS, { endAt: t, turn: 'done', doneAt: t + 4000 }), 'gone');
-  assert.equal(H.acPhase(t + 500, { endAt: t, turn: 'done', doneAt: t + 100 }), 'active');  // the frame first
+  assert.equal(H.acPhase(t + AC.IDLE_MS - 50, { endAt: t, turn: 'done', doneAt: t + 100 }), 'active');  // the frame first
   assert.equal(H.acPhase(t + 5000, { busy: true, endAt: t, turn: 'done', doneAt: t }), 'active');
   assert.equal(H.acPhase(t + 5000, { endAt: t, turn: '' }), 'idle');
 });

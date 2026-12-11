@@ -1,0 +1,43 @@
+/*VARS*/
+  --bg: #2a2018; --panel: #33271c; --panel2: #3d2f22; --line: #e9b87233; --line2: #e9b87266;
+  --fg: #f2e2c0; --fg-strong: #fff3d6; --muted: #b9a07a; --accent: #e9b872; --accent-bg: #e9b87224;
+  --name: #ffe2a0; --gt: #e9b872; --ok: #f4d58d; --warn: #ff9a00; --err: #ff6a3a;
+  --ui: "Cascadia Mono", Consolas, "Lucida Console", monospace; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #ffb000; --a-sel-fg: #1c1206;
+  --a-rad: 26px; --a-win-bg: linear-gradient(160deg, #d4a672 0%, #a87a48 18%, #6b4727 45%, #4a2f19 70%, #a97c4c 100%);
+  --a-win-bd: 18px solid transparent;
+  --a-win-sh: inset 0 0 0 1px #f0cf9c, inset 0 0 0 2px #3a2412, inset 0 0 0 4px #8d643a, inset 0 0 10px 6px #00000099, 0 0 0 1px #1a0f06, 0 12px 34px #000d;
+  --a-body-bg: transparent;
+  --a-th: 24px; --a-title-bg: transparent; --a-title-bd: 1px solid #e9b87244; --a-title-fg: #f2e2c0; --a-title: "Claude"; --a-tl: 30px;
+  --a-title-font: 700 12px/1 var(--ui); --a-title-ls: .04em; --a-title-ts: 0 0 6px #e9b87288; --a-ico-c: #e9b872; --a-ico-s: 14px; --a-ico-ts: 0 0 8px #e9b872;
+  --a-wb-fg: #e9b872; --a-wb-bd: 1px solid #e9b87266; --a-wb-r: 3px; --a-wb-gap: 4px; --a-wb-w: 24px; --a-wb-h: 17px; --a-x-hover: #d9775a; --a-x-hover-fg: #2a1208; --a-wb-hover: #e9b87233;
+  --a-tabs-bg: transparent; --a-tabs-bd: 1px solid #e9b87244; --a-tab-fg: #b9a07a; --a-tab-font: 600 12px/1.3 var(--ui); --a-tab-r: 3px 3px 0 0; --a-tab-bd: 1px solid #e9b87233;
+  --a-tab-hover: #e9b87218; --a-tab-on-bg: #e9b87226; --a-tab-on-fg: #fff3d6; --a-tab-on-bd: 1px solid #e9b872aa; --a-tab-on-ts: 0 0 6px #e9b87288; --a-dot-r: 0;
+  --a-btn-bg: transparent; --a-btn-fg: #f2e2c0; --a-btn-bd: 1px solid #e9b87277; --a-btn-r: 3px; --a-btn-hover: #e9b87230; --a-btn-hover-fg: #fff3d6; --a-btn-hover-sh: 0 0 8px #e9b87266;
+  --a-prim-bg: #e9b872; --a-prim-fg: #2a1208;
+  --a-bar-bg: transparent; --a-bar-bd: 1px solid #e9b87233; --a-bar-fg: #e9b872;
+  --a-term-bg: transparent; --a-term-fg: #f2e2c0; --a-term-dim: #b9a07a; --a-term-ts: 0 0 3px #ffd89a99, 0 0 9px #e9a45a66, 0 0 18px #e9a45a33; --a-cur: #f2e2c0; --a-cur-sh: 0 0 10px #ffd89a;
+  --a-term-pad: 14px 16px 8px 24px;
+  --a-post-bg: #e9b8721a; --a-post-r: 4px; --a-mine-bg: #e9b87230; --a-input-bg: #1e1610;
+  --a-menu-bg: #2a2018; --a-menu-bd: 2px solid #a87a48; --a-menu-r: 12px; --a-menu-sh: 0 10px 30px #000c;
+  --a-cl-bg: #2a2018; --a-cl-bd: 2px solid #a87a48; --a-cl-fg: #e9b872; --a-bar-fill: #e9b872; --a-scroll: #e9b87266;
+/*EXTRA*/
+/* the screen: rounded glass, a warm vignette, a faint phosphor tint */
+#elitra-root .elitra-win > #elitra-console { position: relative !important; border-radius: 20px !important; overflow: hidden !important;
+  background: radial-gradient(ellipse at 50% 42%, #54402c 0%, #3b2b1e 42%, #21160e 78%, #0f0905 100%) !important; box-shadow: inset 0 0 30px 8px #0009 !important; }
+/* scanlines + vignette + a slow rolling band (the CRT refresh), over everything but the pointer */
+#elitra-root .elitra-win > #elitra-console::after { content: ""; position: absolute; inset: 0; z-index: 50; pointer-events: none;
+  background: repeating-linear-gradient(0deg, #0000004a 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 60%, #00000088 100%); mix-blend-mode: multiply; }
+#elitra-root .elitra-win > #elitra-console::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 90px; z-index: 49; pointer-events: none;
+  background: linear-gradient(180deg, transparent, #ffe2b010 45%, #ffe2b018 50%, #ffe2b010 55%, transparent); animation: ec-crt-roll 7s linear infinite; }
+@keyframes ec-crt-roll { from { transform: translateY(-100px); } to { transform: translateY(640px); } }
+.ec .ec-main { animation: ec-crt-flick 5.3s steps(1, end) infinite; }
+@keyframes ec-crt-flick { 0%, 100% { opacity: 1; } 11% { opacity: .96; } 12% { opacity: 1; } 47% { opacity: .97; } 48% { opacity: 1; } 71% { opacity: .95; } 72% { opacity: 1; } }
+.ec .ec-grip::after { animation: ec-crt-blink 1.1s steps(1, end) infinite; }
+.ec .ec-grip::after { text-decoration: none; }
+@keyframes ec-crt-blink { 0%, 100% { opacity: 1; } 50% { opacity: .85; } }
+/* a block cursor mark after the title, like a prompt */
+.ec-stab-t::after { content: ""; }
+
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { text-shadow: none; }
+.ec .ec-ts[data-ts="idle"], .ec .ec-stab.live i { background: #f4d58d; box-shadow: 0 0 6px #e9b872; }

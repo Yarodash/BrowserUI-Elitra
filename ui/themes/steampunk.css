@@ -1,0 +1,183 @@
+/* shared structure of the 16 art looks (tools/gen_art_themes.py): every look = tokens (--a-*) + its own extra rules */
+#elitra-root { /* the window frame (mount.js) is an ancestor of .ec: it needs the tokens too */
+  --bg: #0e0b08; --panel: #3a2812; --panel2: #4a331a; --line: #d9b46a40; --line2: #d9b46a80;
+  --fg: #efe6cf; --fg-strong: #fff8e6; --muted: #b59b6a; --accent: #e6c57c; --accent-bg: #e6c57c26;
+  --name: #f1d58f; --gt: #cfe08a; --ok: #8fc65a; --warn: #e0a030; --err: #d94a3a;
+  --ui: Georgia, "Palatino Linotype", "Book Antiqua", serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #e6c57c; --a-sel-fg: #1a1006;
+  --a-rad: 16px;
+  --a-win-bg: radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) 4px 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px top 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) left 4px bottom 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px bottom 4px / 13px 13px no-repeat,
+    linear-gradient(135deg, #e9cd8c 0%, #b98a3c 25%, #7a5220 55%, #c79a4c 80%, #8a6126 100%);
+  --a-win-bd: 15px solid transparent;
+  --a-win-sh: inset 0 0 0 1px #f7e3ae, inset 0 0 0 2px #3a2410, inset 0 0 0 4px #a8793a, 0 0 0 2px #1a1006, 0 12px 30px #000d;
+  --a-body-bg: transparent;
+  --a-th: 40px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-ico-l: 12px;
+  --a-title-fg: #3a2410; --a-title-font: 700 16px/1 var(--ui); --a-ico-c: #e6c57c; --a-ico-s: 16px;
+  --a-wb-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-wb-fg: #2a1a08; --a-wb-bd: 1px solid #2a1a08; --a-wb-r: 50%; --a-wb-w: 22px; --a-wb-h: 22px; --a-wb-gap: 5px;
+  --a-wb-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-wb-hover-fg: #1a1006; --a-x-bg: linear-gradient(180deg, #e08a6a, #8a2a1a); --a-x-fg: #fff2e0; --a-x-hover: #d94a3a;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 8px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-tab-fg: #2a1a08; --a-tab-bd: 2px solid #4a2f10; --a-tab-bb: 0; --a-tab-r: 9px 9px 0 0; --a-tab-font: 700 12px/1.3 var(--ui);
+  --a-tab-sh: inset 0 1px 0 #fbe9b8; --a-tab-hover: linear-gradient(180deg, #f3d891, #b98a3c); --a-tab-on-bg: linear-gradient(180deg, #f7e3ae, #cfa55a); --a-tab-on-fg: #1a1006;
+  --a-tab-on-bd: 2px solid #3a2410; --a-tab-on-sh: inset 0 1px 0 #fff4cc; --a-dot-r: 50%;
+  --a-btn-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-btn-fg: #2a1a08; --a-btn-bd: 2px solid #4a2f10; --a-btn-r: 7px; --a-btn-sh: inset 0 1px 0 #fbe9b8;
+  --a-btn-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-btn-hover-fg: #1a1006; --a-btn-press-sh: inset 0 2px 4px #0007; --a-prim-bg: linear-gradient(180deg, #f1d58f, #b98a3c); --a-prim-fg: #1a1006;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #e6c57c; --a-bar-pad: 3px 8px;
+  --a-term-bg: transparent; --a-term-fg: #efe6cf; --a-term-dim: #a8957a; --a-cur: #efe6cf; --a-term-pad: 10px 190px 6px 12px; --a-scroll: #b98a3c;
+  --a-post-bg: #2a1d10; --a-post-bd: 1px solid #b98a3c88; --a-mine-bg: #4a331a; --a-input-bg: #120d08; --a-input-bd: 2px solid #6a4a1c;
+  --a-menu-bg: linear-gradient(180deg, #4a331a, #2a1c0e); --a-menu-bd: 3px solid #a8793a; --a-menu-r: 12px; --a-menu-sh: 0 12px 30px #000c, inset 0 0 0 1px #f1d58f55;
+  --a-cl-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-cl-bd: 2px solid #3a2410; --a-cl-fg: #2a1a08; --a-bar-fill: #cfa55a; --a-form-bg: #3a2812;
+}
+.ec, .ecm, .ecm-toast, .ecm-light {
+  --bg: #0e0b08; --panel: #3a2812; --panel2: #4a331a; --line: #d9b46a40; --line2: #d9b46a80;
+  --fg: #efe6cf; --fg-strong: #fff8e6; --muted: #b59b6a; --accent: #e6c57c; --accent-bg: #e6c57c26;
+  --name: #f1d58f; --gt: #cfe08a; --ok: #8fc65a; --warn: #e0a030; --err: #d94a3a;
+  --ui: Georgia, "Palatino Linotype", "Book Antiqua", serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark;
+  --a-font: 12.5px/1.4 var(--ui); --a-sel: #e6c57c; --a-sel-fg: #1a1006;
+  --a-rad: 16px;
+  --a-win-bg: radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) 4px 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px top 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) left 4px bottom 4px / 13px 13px no-repeat,
+    radial-gradient(circle, #f7e3ae 0 1.5px, #7a5220 2px 4.5px, transparent 5px) right 4px bottom 4px / 13px 13px no-repeat,
+    linear-gradient(135deg, #e9cd8c 0%, #b98a3c 25%, #7a5220 55%, #c79a4c 80%, #8a6126 100%);
+  --a-win-bd: 15px solid transparent;
+  --a-win-sh: inset 0 0 0 1px #f7e3ae, inset 0 0 0 2px #3a2410, inset 0 0 0 4px #a8793a, 0 0 0 2px #1a1006, 0 12px 30px #000d;
+  --a-body-bg: transparent;
+  --a-th: 40px; --a-title-bg: transparent; --a-title-bd: 0; --a-tl: 50%; --a-tj: center; --a-title: "Claude"; --a-ico-l: 12px;
+  --a-title-fg: #3a2410; --a-title-font: 700 16px/1 var(--ui); --a-ico-c: #e6c57c; --a-ico-s: 16px;
+  --a-wb-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-wb-fg: #2a1a08; --a-wb-bd: 1px solid #2a1a08; --a-wb-r: 50%; --a-wb-w: 22px; --a-wb-h: 22px; --a-wb-gap: 5px;
+  --a-wb-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-wb-hover-fg: #1a1006; --a-x-bg: linear-gradient(180deg, #e08a6a, #8a2a1a); --a-x-fg: #fff2e0; --a-x-hover: #d94a3a;
+  --a-tabs-bg: transparent; --a-tabs-bd: 0; --a-tabs-pad: 2px 8px 0; --a-tabs-gap: 4px;
+  --a-tab-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-tab-fg: #2a1a08; --a-tab-bd: 2px solid #4a2f10; --a-tab-bb: 0; --a-tab-r: 9px 9px 0 0; --a-tab-font: 700 12px/1.3 var(--ui);
+  --a-tab-sh: inset 0 1px 0 #fbe9b8; --a-tab-hover: linear-gradient(180deg, #f3d891, #b98a3c); --a-tab-on-bg: linear-gradient(180deg, #f7e3ae, #cfa55a); --a-tab-on-fg: #1a1006;
+  --a-tab-on-bd: 2px solid #3a2410; --a-tab-on-sh: inset 0 1px 0 #fff4cc; --a-dot-r: 50%;
+  --a-btn-bg: linear-gradient(180deg, #e6c57c, #a47a34); --a-btn-fg: #2a1a08; --a-btn-bd: 2px solid #4a2f10; --a-btn-r: 7px; --a-btn-sh: inset 0 1px 0 #fbe9b8;
+  --a-btn-hover: linear-gradient(180deg, #f6dd9a, #b98a3c); --a-btn-hover-fg: #1a1006; --a-btn-press-sh: inset 0 2px 4px #0007; --a-prim-bg: linear-gradient(180deg, #f1d58f, #b98a3c); --a-prim-fg: #1a1006;
+  --a-bar-bg: transparent; --a-bar-bd: 0; --a-bar-fg: #e6c57c; --a-bar-pad: 3px 8px;
+  --a-term-bg: transparent; --a-term-fg: #efe6cf; --a-term-dim: #a8957a; --a-cur: #efe6cf; --a-term-pad: 10px 190px 6px 12px; --a-scroll: #b98a3c;
+  --a-post-bg: #2a1d10; --a-post-bd: 1px solid #b98a3c88; --a-mine-bg: #4a331a; --a-input-bg: #120d08; --a-input-bd: 2px solid #6a4a1c;
+  --a-menu-bg: linear-gradient(180deg, #4a331a, #2a1c0e); --a-menu-bd: 3px solid #a8793a; --a-menu-r: 12px; --a-menu-sh: 0 12px 30px #000c, inset 0 0 0 1px #f1d58f55;
+  --a-cl-bg: linear-gradient(180deg, #e6c57c, #9a6e2c); --a-cl-bd: 2px solid #3a2410; --a-cl-fg: #2a1a08; --a-bar-fill: #cfa55a; --a-form-bg: #3a2812;
+  font: var(--a-font, 12.5px/1.4 var(--ui)); color: var(--fg);
+}
+.ec ::selection, .ecm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+
+/* ---- the window (mount.js draws it as .elitra-win: frame, radius and shadow are set here) ---- */
+#elitra-root .elitra-win { background: var(--a-win-bg, var(--bg)) !important; border: var(--a-win-bd, 1px solid var(--line2)) !important; border-radius: var(--a-rad, 4px) !important;
+  box-shadow: var(--a-win-sh, 0 8px 28px #000a) !important; outline: var(--a-win-ol, 0) !important; outline-offset: var(--a-win-olo, 0) !important; }
+#elitra-root .elitra-win > #elitra-console { background: transparent !important; }
+.ec { background: var(--a-body-bg, var(--bg)); color: var(--fg); padding: var(--a-pad, 0); }
+
+/* ---- title bar ---- */
+.ec .ec-grip { height: var(--a-th, 28px); margin: var(--a-title-m, 0); padding: 0 var(--a-title-pr, 6px) 0 0; gap: 3px; align-items: center; background: var(--a-title-bg, var(--panel));
+  border: 0; border-bottom: var(--a-title-bd, 1px solid var(--line)); border-radius: var(--a-title-r, 0); box-shadow: var(--a-title-sh, none); }
+.ec .ec-grip::before { content: "✳"; left: var(--a-ico-l, 9px); top: 0; bottom: 0; width: auto; height: auto; margin: 0; display: flex; align-items: center; border-radius: 0; background: none;
+  color: var(--a-ico-c, var(--accent)); font: 700 var(--a-ico-s, 15px)/1 var(--ui); text-shadow: var(--a-ico-ts, none); }
+.ec .ec-grip::after { content: var(--a-title, "Claude"); position: absolute; left: var(--a-tl, 32px); right: var(--a-tr, auto); top: 0; bottom: 0; display: flex; align-items: center; justify-content: var(--a-tj, flex-start);
+  pointer-events: none; color: var(--a-title-fg, var(--fg-strong)); font: var(--a-title-font, 700 13px/1 var(--ui)); letter-spacing: var(--a-title-ls, 0); text-shadow: var(--a-title-ts, none); text-transform: var(--a-title-tt, none); }
+.ec .ec-grip-drag:hover { background: var(--a-title-bg, var(--panel)); filter: brightness(1.08); }
+.ec .ec-grip-drag:hover::before { background: none; }
+.ec .ec-grip button.ec-pop, .ec .ec-grip button.ec-fs, .ec .ec-grip button.ec-x { position: relative; z-index: 1; width: var(--a-wb-w, 24px); height: var(--a-wb-h, 20px); margin: 0 0 0 var(--a-wb-gap, 0); padding: 0; opacity: 1;
+  display: flex; align-items: center; justify-content: center; background: var(--a-wb-bg, transparent); color: var(--a-wb-fg, var(--fg)); border: var(--a-wb-bd, 0); border-radius: var(--a-wb-r, 0);
+  box-shadow: var(--a-wb-sh, none); font: 700 13px/1 var(--ui); order: var(--a-wb-o, 0); }
+.ec .ec-grip button.ec-x { color: var(--a-x-fg, var(--a-wb-fg, var(--fg))); background: var(--a-x-bg, var(--a-wb-bg, transparent)); }
+.ec .ec-grip button.ec-pop:hover:not(:disabled), .ec .ec-grip button.ec-fs:hover:not(:disabled) { background: var(--a-wb-hover, #ffffff22); color: var(--a-wb-hover-fg, var(--fg-strong)); border: var(--a-wb-bd, 0); filter: none; }
+.ec .ec-grip button.ec-x:hover:not(:disabled) { background: var(--a-x-hover, #c0392b); color: var(--a-x-hover-fg, #fff); border: var(--a-wb-bd, 0); opacity: 1; }
+.ec .ec-grip svg { width: 13px; height: 13px; stroke-width: 2; }
+.ec .ec-grip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- session tabs ---- */
+.ec-stabs-wrap { background: var(--a-tabs-bg, var(--panel)); border-bottom: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec-stabs, .ec-stabs:hover { scrollbar-width: none; }
+.ec-stabs { padding: var(--a-tabs-pad, 4px 6px 0); gap: var(--a-tabs-gap, 2px); }
+.ec .ec-stab { flex-direction: row; gap: 5px; padding: var(--a-tab-pad, 3px 9px 4px); margin: 0; color: var(--a-tab-fg, var(--muted)); background: var(--a-tab-bg, transparent);
+  border: var(--a-tab-bd, 1px solid transparent); border-bottom: var(--a-tab-bb, 0); border-radius: var(--a-tab-r, 4px 4px 0 0); box-shadow: var(--a-tab-sh, none);
+  font: var(--a-tab-font, 600 12px/1.3 var(--ui)); text-transform: var(--a-tab-tt, none); letter-spacing: var(--a-tab-ls, 0); text-shadow: var(--a-tab-ts, none); }
+.ec .ec-stab:hover:not(.on) { background: var(--a-tab-hover, #ffffff10); color: var(--fg-strong); }
+.ec .ec-stab.on, .ec .ec-stab.on:hover { background: var(--a-tab-on-bg, var(--bg)); color: var(--a-tab-on-fg, var(--fg-strong)); border: var(--a-tab-on-bd, 1px solid var(--line2)); border-bottom: var(--a-tab-on-bb, 0);
+  box-shadow: var(--a-tab-on-sh, none); text-shadow: var(--a-tab-on-ts, none); }
+.ec .ec-stab.off { opacity: .75; }
+.ec .ec-stab i { border-radius: var(--a-dot-r, 50%); }
+.ec .ec-stab-add { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-tab-r, 4px); }
+.ec .ec-tb { color: var(--a-tab-fg, var(--muted)); border-radius: var(--a-btn-r, 4px); background: transparent; border-color: transparent; box-shadow: none; }
+.ec .ec-tb:hover:not(:disabled), .ec .ec-tb[aria-expanded="true"] { background: var(--a-btn-hover, #ffffff14); color: var(--fg-strong); }
+
+/* ---- buttons ---- */
+.ec button, .ecm button { font-family: var(--ui); color: var(--a-btn-fg, var(--fg)); background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px);
+  box-shadow: var(--a-btn-sh, none); text-transform: var(--a-btn-tt, none); letter-spacing: var(--a-btn-ls, 0); transition: background-color .12s, color .12s, box-shadow .12s, filter .12s, transform .08s; }
+.ec button:hover:not(:disabled), .ecm button:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); color: var(--a-btn-hover-fg, var(--fg-strong)); border: var(--a-btn-bd, 1px solid var(--line2)); box-shadow: var(--a-btn-hover-sh, var(--a-btn-sh, none)); }
+.ec button:active:not(:disabled), .ecm button:active:not(:disabled) { transform: var(--a-btn-press, translateY(1px)); box-shadow: var(--a-btn-press-sh, none); filter: brightness(.9); }
+.ec button.ec-primary, .ecm button.ecm-primary { background: var(--a-prim-bg, var(--accent)); color: var(--a-prim-fg, #000); border: var(--a-prim-bd, 1px solid transparent); }
+.ec a, .ecm a { color: var(--a-link, var(--accent)); }
+.ec button:focus-visible, .ecm button:focus-visible, .ec a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- the terminal ---- */
+.ec-tbar { background: var(--a-bar-bg, var(--panel)); border-bottom: var(--a-bar-bd, 1px solid var(--line)); color: var(--muted); font: var(--a-bar-font, 11.5px/1.3 var(--ui)); padding: var(--a-bar-pad, 3px 6px); text-transform: var(--a-bar-tt, none); }
+.ec-tstate { color: var(--a-bar-fg, var(--muted)); }
+.ec .ec-tbar button { padding: 1px 8px; font: var(--a-bar-btn-font, 600 11.5px/16px var(--ui)); }
+.ec .ec-tbar button.ec-tdanger { color: var(--err); }
+.ec-tbar[data-ts="waiting"] { background: var(--a-wait-bg, #4a2a10); }
+.ec-term { background: var(--a-term-bg, var(--bg)); }
+.ec-term-box { position: relative; padding: var(--a-term-pad, 6px 6px 4px 8px); background: var(--a-term-bg2, transparent); }
+.ec .xterm .xterm-scrollable-element, .ec .xterm .xterm-viewport, .ec .xterm .xterm-screen { background: transparent !important; }
+.ec .xterm .xterm-rows { color: var(--a-term-fg, var(--fg)) !important; text-shadow: var(--a-term-ts, none); filter: var(--a-term-filter, none); font-weight: var(--a-term-fw, normal); }
+.ec .xterm .xterm-rows .xterm-dim { color: var(--a-term-dim, var(--muted)) !important; }
+.ec .xterm .xterm-rows .xterm-cursor.xterm-cursor-block { background-color: var(--a-cur, var(--accent)) !important; color: var(--a-term-bg, #000) !important; box-shadow: var(--a-cur-sh, none); }
+.ec .xterm ::selection { background: var(--a-sel, var(--accent)); color: var(--a-sel-fg, #000); }
+.ec .xterm .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--a-scroll, var(--line2)) transparent; }
+
+/* ---- the chat view (a tab without a terminal) ---- */
+.ec-body { background: var(--a-body-bg, var(--bg)); padding: 10px; }
+.ec-post { background: var(--a-post-bg, var(--panel)); border: var(--a-post-bd, 1px solid var(--line)); border-radius: var(--a-post-r, 6px); box-shadow: var(--a-post-sh, none); }
+.ec-post.ec-mine { background: var(--a-mine-bg, var(--accent-bg)); border-color: var(--a-mine-bd, var(--accent)); }
+.ec-form { background: var(--a-form-bg, var(--panel)); border-top: var(--a-tabs-bd, 1px solid var(--line)); }
+.ec-input, .ecm-input, .ec-field { background: var(--a-input-bg, var(--bg)); color: var(--fg-strong); border: var(--a-input-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); font-family: var(--ui); }
+.ec-input:focus, .ec-field:focus { border-color: var(--accent); box-shadow: var(--a-focus-sh, 0 0 0 2px var(--accent-bg)); }
+.ec-name { color: var(--name); }
+.ec-bar { background: var(--a-bar-track, #ffffff14); border-radius: var(--a-btn-r, 3px); }
+.ec-bar > i { background: var(--a-bar-fill, var(--accent)); border-radius: var(--a-btn-r, 3px); }
+.ec .ec-vgrip { background: transparent; }
+
+/* ---- the ⋮ menu, its tiles and the «Тема» flyout ---- */
+.ec .ec-dotsmenu, .ec .ec-themefly { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); box-shadow: var(--a-menu-sh, 0 10px 30px #000a); color: var(--fg); font-family: var(--ui); }
+.ec .ec-dlist button, .ec .ec-themes .ec-themerow, .ec .ec-tfgrid button.ec-tpv { background: var(--a-btn-bg, #ffffff0d); border: var(--a-btn-bd, 1px solid var(--line2)); border-radius: var(--a-btn-r, 4px); box-shadow: var(--a-btn-sh, none); color: var(--a-btn-fg, var(--fg-strong)); }
+.ec .ec-dlist button:hover:not(:disabled), .ec .ec-themes .ec-themerow:hover:not(:disabled), .ec .ec-tfgrid button.ec-tpv:hover:not(:disabled) { background: var(--a-btn-hover, #ffffff1c); border-color: var(--accent); transform: none; }
+.ec .ec-dlist button[aria-pressed="true"], .ec .ec-tfgrid button.ec-tpv.on { background: var(--accent-bg); border-color: var(--accent); color: var(--fg-strong); box-shadow: 0 0 0 1px var(--accent); }
+.ec .ec-tile-s { background: var(--a-chip-bg, #ffffff18); border-radius: var(--a-btn-r, 999px); }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: var(--muted); }
+.ec .ec-themes .ec-themerow b { color: var(--accent); }
+.ec .ec-tpv-img { border-radius: var(--a-btn-r, 4px); }
+.ec .ec-cluster .ec-cbtn > button { border-radius: var(--a-cl-r, 50%); background: var(--a-cl-bg, var(--panel)); border: var(--a-cl-bd, 1px solid var(--line2)); color: var(--a-cl-fg, var(--accent)); box-shadow: var(--a-cl-sh, 0 2px 8px #0008); }
+.ec .ec-cluster .ec-cbtn > button:hover:not(:disabled), .ec .ec-cluster .ec-dots[aria-expanded="true"] { background: var(--a-cl-hover, var(--panel2)); transform: none; color: var(--fg-strong); }
+.ec .ec-cbtn .ec-outline rect { stroke: var(--accent); rx: var(--a-cl-rr, 17px); }
+.ec .ec-toast, .ec .ec-pill { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+.ecm { background: var(--a-menu-bg, var(--panel)); border: var(--a-menu-bd, 1px solid var(--line2)); border-radius: var(--a-menu-r, 6px); }
+.ecm button.ecm-item:hover { background: var(--accent); color: #000; }
+
+/* the dark-wood inside the brass frame; the screen sits in a brass bezel */
+#elitra-root .elitra-win > #elitra-console { border-radius: 8px !important; background: linear-gradient(180deg, #2b1d12, #1c130c) !important; box-shadow: inset 0 0 0 2px #1a1006, inset 0 0 14px #000 !important; }
+.ec .ec-grip { margin: 0 -2px; background: none; }
+.ec .ec-grip::after { left: 50%; right: auto; transform: translateX(-50%); padding: 7px 30px 8px; top: 4px; bottom: auto; height: 31px; background: linear-gradient(180deg, #f1d58f, #b98a3c 55%, #8a6126);
+  border: 2px solid #3a2410; border-radius: 9px; box-shadow: inset 0 1px 0 #fff4cc, inset 0 -2px 0 #6a4618, 0 3px 6px #0008; }
+.ec .ec-grip::before { z-index: 2; left: 18px; text-shadow: 0 0 6px #e6c57c88; }
+.ec-main { margin: 0 8px 8px; }
+.ec-stabs-wrap { margin: 0 4px; }
+.ec .ec-stab i, .ec .ec-ts { box-shadow: 0 0 0 1.5px #2a1a08; }
+.ec .ec-stab.live i { background: radial-gradient(circle at 35% 30%, #d7f5a8, #4f9a28 70%); }
+.ec-term { background: #0e0b08; border: 3px solid #a8793a; border-radius: 8px; box-shadow: inset 0 0 0 1px #3a2410, inset 0 0 18px #000, 0 0 0 1px #2a1a08, 0 1px 0 #f1d58f66; overflow: hidden; }
+.ec-tbar { background: linear-gradient(180deg, #4a331a, #33220f); border-bottom: 2px solid #a8793a; }
+.ec-term-box { background: radial-gradient(ellipse at 40% 35%, #181410, #0b0907 80%); }
+/* the right panel: gauge, plate, dials, slider and gears (animated SVG) */
+.ec-term-box::after { content: ""; position: absolute; right: 6px; top: 6px; bottom: 6px; width: 176px; pointer-events: none; z-index: 2;
+  background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22176%22 height=%22300%22 viewBox=%220 0 176 300%22%3E %3Cdefs%3E %3ClinearGradient id=%22br%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23f1d58f%22/%3E%3Cstop offset=%22.45%22 stop-color=%22%23b98a3c%22/%3E%3Cstop offset=%221%22 stop-color=%22%236a4618%22/%3E%3C/linearGradient%3E %3ClinearGradient id=%22br2%22 x1=%220%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23e6c57c%22/%3E%3Cstop offset=%221%22 stop-color=%22%238a6126%22/%3E%3C/linearGradient%3E %3CradialGradient id=%22face%22 cx=%22.5%22 cy=%22.4%22 r=%22.7%22%3E%3Cstop offset=%220%22 stop-color=%22%23fbf0cc%22/%3E%3Cstop offset=%221%22 stop-color=%22%23cdb27a%22/%3E%3C/radialGradient%3E %3CradialGradient id=%22knob%22 cx=%22.35%22 cy=%22.3%22 r=%22.8%22%3E%3Cstop offset=%220%22 stop-color=%22%23d8c9a4%22/%3E%3Cstop offset=%221%22 stop-color=%22%235a4a30%22/%3E%3C/radialGradient%3E %3CradialGradient id=%22lamp%22 cx=%22.35%22 cy=%22.3%22 r=%22.8%22%3E%3Cstop offset=%220%22 stop-color=%22%23ff9a80%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23b8261a%22/%3E%3Cstop offset=%221%22 stop-color=%22%234a0d08%22/%3E%3C/radialGradient%3E %3Cpath id=%22gear%22 d=%22M0-18l4 0 1.5-6 5 2-1 6 5 3 5-4 4 4-4 5 3 5 6-1 2 5-6 1.500 0 4 6 1.500-2 5-6-1-3 5 4 5-4 4-5-4-5 3 1 6-5 2-1.500-6-4 0-1.500 6-5-2 1-6-5-3-5 4-4-4 4-5-3-5-6 1-2-5 6-1.500 0-4-6-1.500 2-5 6 1 3-5-4-5 4-4 5 4 5-3-1-6 5-2z%22/%3E %3C/defs%3E %3Cg opacity=%22.55%22%3E%3Cuse href=%22%23gear%22 transform=%22translate(32 26) scale(.9)%22 fill=%22url(%23br)%22 stroke=%22%233a2410%22 stroke-width=%221%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 additive=%22sum%22 from=%220%22 to=%22360%22 dur=%2224s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E %3Cuse href=%22%23gear%22 transform=%22translate(150 22) scale(.7)%22 fill=%22url(%23br2)%22 stroke=%22%233a2410%22 stroke-width=%221%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 additive=%22sum%22 from=%22360%22 to=%220%22 dur=%2218s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E%3C/g%3E %3Ccircle cx=%2288%22 cy=%2292%22 r=%2266%22 fill=%22url(%23br)%22 stroke=%22%232a1a08%22 stroke-width=%222%22/%3E%3Ccircle cx=%2288%22 cy=%2292%22 r=%2257%22 fill=%22%233a2812%22 stroke=%22%23e6c57c%22 stroke-width=%221%22/%3E%3Ccircle cx=%2288%22 cy=%2292%22 r=%2252%22 fill=%22url(%23face)%22/%3E %3Cg stroke=%22%233a2812%22 stroke-width=%221.5%22%3E%3Cpath d=%22M88 46v7M54 58l5 5M122 58l-5 5M42 92h7M127 92h7%22/%3E%3C/g%3E %3Cpath d=%22M112 130a52 52 0 0 0 20-38%22 fill=%22none%22 stroke=%22%23b8261a%22 stroke-width=%226%22/%3E %3Ctext x=%2288%22 y=%2278%22 font-family=%22Georgia,serif%22 font-size=%229%22 text-anchor=%22middle%22 fill=%22%235a3a14%22%3EPSI%3C/text%3E %3Cg%3E%3Cpath d=%22M88 96L88 52%22 stroke=%22%232a1a08%22 stroke-width=%223%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M88 96L88 70%22 stroke=%22%237a1d12%22 stroke-width=%222%22/%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 values=%22-50 88 92;38 88 92;22 88 92;48 88 92;-20 88 92;-50 88 92%22 keyTimes=%220;.28;.4;.62;.85;1%22 dur=%229s%22 repeatCount=%22indefinite%22 calcMode=%22spline%22 keySplines=%22.4 0 .2 1;.4 0 .2 1;.4 0 .2 1;.4 0 .2 1;.4 0 .2 1%22/%3E%3C/g%3E %3Ccircle cx=%2288%22 cy=%2292%22 r=%226%22 fill=%22url(%23knob)%22 stroke=%22%232a1a08%22/%3E %3Crect x=%2230%22 y=%22168%22 width=%22116%22 height=%2234%22 rx=%2210%22 fill=%22url(%23br2)%22 stroke=%22%232a1a08%22 stroke-width=%222%22/%3E%3Crect x=%2234%22 y=%22172%22 width=%22108%22 height=%2226%22 rx=%228%22 fill=%22none%22 stroke=%22%23f1d58f%22 stroke-opacity=%22.6%22/%3E %3Ctext x=%2288%22 y=%22190%22 font-family=%22Georgia,serif%22 font-weight=%22700%22 font-size=%2213%22 text-anchor=%22middle%22 fill=%22%233a2410%22%3EReady%3C/text%3E %3Crect x=%226%22 y=%22214%22 width=%22164%22 height=%2280%22 rx=%2212%22 fill=%22%233a2812%22 stroke=%22%23b98a3c%22 stroke-width=%222%22/%3E %3Ccircle cx=%2238%22 cy=%22240%22 r=%2215%22 fill=%22url(%23br)%22 stroke=%22%232a1a08%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%2238%22 cy=%22240%22 r=%2210%22 fill=%22url(%23knob)%22/%3E%3Cpath d=%22M38 240l5-7%22 stroke=%22%231a1006%22 stroke-width=%222%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 values=%220 38 240;80 38 240;30 38 240;0 38 240%22 dur=%227s%22 repeatCount=%22indefinite%22/%3E%3C/path%3E %3Ccircle cx=%2288%22 cy=%22240%22 r=%2215%22 fill=%22url(%23br)%22 stroke=%22%232a1a08%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%2288%22 cy=%22240%22 r=%2210%22 fill=%22url(%23knob)%22/%3E%3Cpath d=%22M88 240l-4-7%22 stroke=%22%231a1006%22 stroke-width=%222%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 values=%220 88 240;-70 88 240;-20 88 240;0 88 240%22 dur=%228s%22 repeatCount=%22indefinite%22/%3E%3C/path%3E %3Ccircle cx=%22138%22 cy=%22240%22 r=%2215%22 fill=%22url(%23br)%22 stroke=%22%232a1a08%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%22138%22 cy=%22240%22 r=%2210%22 fill=%22url(%23lamp)%22%3E%3Canimate attributeName=%22opacity%22 values=%221;.55;1%22 dur=%222.4s%22 repeatCount=%22indefinite%22/%3E%3C/circle%3E %3Cuse href=%22%23gear%22 transform=%22translate(30 276) scale(.55)%22 fill=%22url(%23br2)%22 stroke=%22%232a1a08%22 stroke-width=%221.2%22%3E%3CanimateTransform attributeName=%22transform%22 type=%22rotate%22 additive=%22sum%22 from=%220%22 to=%22360%22 dur=%2212s%22 repeatCount=%22indefinite%22/%3E%3C/use%3E %3Crect x=%2256%22 y=%22272%22 width=%2296%22 height=%228%22 rx=%224%22 fill=%22%231a1006%22 stroke=%22%238a6126%22/%3E%3Crect x=%22100%22 y=%22267%22 width=%2214%22 height=%2218%22 rx=%224%22 fill=%22url(%23br)%22 stroke=%22%232a1a08%22%3E%3Canimate attributeName=%22x%22 values=%2264;132;64%22 dur=%2211s%22 repeatCount=%22indefinite%22/%3E%3C/rect%3E %3C/svg%3E") center top / 176px auto no-repeat; }
+.ec-term-box::before { content: ""; position: absolute; right: 186px; top: 8px; bottom: 8px; width: 6px; border-radius: 4px; background: linear-gradient(90deg, #6a4618, #e6c57c 50%, #6a4618); box-shadow: 0 0 0 1px #2a1a08; opacity: .85; }
+.ec .ec-dotsmenu, .ec .ec-themefly { font-family: Georgia, serif; }
+.ec .ec-dsec-title, .ec .ec-tfgroup-t { color: #e6c57c; }
+.ec .ec-dlist button, .ec .ec-themes .ec-themerow, .ec .ec-tfgrid button.ec-tpv { color: #2a1a08; }
+.ec .ec-themes .ec-themerow b, .ec .ec-themerow-a { color: #5a1d12; }
+.ec .ec-tfgrid button.ec-tpv.on, .ec .ec-dlist button[aria-pressed="true"] { background: linear-gradient(180deg, #f7e3ae, #cfa55a); color: #1a1006; }
+.ec .ec-tile-s { color: #2a1a08; background: #fff4cc88; }
+.ec .ec-cluster .ec-cbtn > button { text-shadow: 0 1px 0 #fff4cc; }
+@media (prefers-reduced-motion: reduce) { .ec *, .ec *::before, .ec *::after { animation: none !important; } }

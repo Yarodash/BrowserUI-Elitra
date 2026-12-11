@@ -1,0 +1,19 @@
+{
+  "title": "Бамбуковый терминал: рамка из бамбука, мох и живые растения вокруг экрана (Gemini: основа -> высота, альбедо, нормали, металл, шероховатость, AO)",
+  "maps": {
+    "albedo": "data/concepts/bamboo/albedo.png",
+    "height": "data/concepts/bamboo/height.png",
+    "normal": "data/concepts/bamboo/normal.png",
+    "metal": "data/concepts/bamboo/metal.png",
+    "rough": "data/concepts/bamboo/rough.png",
+    "ao": "data/concepts/bamboo/ao.png"
+  },
+  "bg": "auto",
+  "bg_tol": 30,
+  "screen_src": [492, 486, 1556, 1430],
+  "screen_r": [4, 5],
+  "grip": [14, 24],
+  "tokens": "--bg: #070b07; --panel: #2a2216; --panel2: #3a2f1e; --line: #b9e08a2e; --line2: #b9e08a66; --fg: #d9f5c0; --fg-strong: #f4ffe8; --muted: #9cbf86; --accent: #e6c27a; --accent-bg: #e6c27a26; --name: #f0d08a; --gt: #b6ff8a; --ok: #8fe07a; --warn: #f0c060; --err: #ff7a5a; --ui: \"Cascadia Mono\", Consolas, monospace; --mono: \"Cascadia Mono\", Consolas, monospace; color-scheme: dark;",
+  "hs": 0.05,
+  "lampz": 260
+}
