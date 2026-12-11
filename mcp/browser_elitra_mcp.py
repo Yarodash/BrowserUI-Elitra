@@ -22,10 +22,6 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
 
-# appended to INSTRUCTIONS (kept apart from it): the cheap path for site mods
-CHEAP_HINT = """
-CHEAP SITE MODS: Read D:/BrowserUI-Elitra/docs/CHEAP_SCRIPTS.md; then `look` (DOM facts + small image) and `mod(file)` (save + run + facts + cropped shot in ONE call; no undo fn, no MutationObserver: the panel kit does it)."""
-
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bridge"))
 import elitra_bridge as bb  # noqa: E402
@@ -35,16 +31,16 @@ import chain as chain_mod  # noqa: E402  (chains / queued jobs of page ops)
 INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Elitra: раздать доступ к вкладке») + his browser console.
 GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
 RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
-LOOK: `tabs` (ids tXXXX, `default` = your tab) → `screenshot` (a PNG path: Read it; crop with PIL, don't re-read it) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click → look again. `hover` points without clicking.
-MANY OPS: `chain(steps)` = a known op sequence in ONE call (wait=false: queued, `jobs` collects); docs/CHEAP_SCRIPTS.md «Chains».
+LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
+MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
 BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
-«чекни вкладку tXXXX»: `tabs`, `snapshot`/`text`, `watch_tab(tab)` (live `#tab …` events); «отпусти вкладку»: stop. `events(since)` = what Yarik did; a `selection` event = look at that text.
-SITE MODS = page scripts: `script_save` (id, name, match, auto, file=D:/BrowserUI-Elitra/data/page-scripts/x.js, css: omitted keeps old CSS, else pass ALL of it; scene=true: docs/SCENES.md). Body = `async function (panel)`. Also `script_run`, `scripts`, `script_get`, `script_remove`; re-save hot-swaps. Prefer it to `eval_js` (on GitHub/Gmail eval_js works once per page: a temp script or `look`). No flash effects (data-fx, fx()).
-CONSOLE: «используй browser elitra» / «подключись к браузеру» → `connect_browser` at once. <channel via="browser_console"> = the user's message: answer in plain text. `[фото: path]` = image: Read it. `[исполнитель: новый подагент haiku|sonnet]` = start that new subagent.
+«чекни вкладку tXXXX»: `tabs`, `text`/`snapshot`, `watch_tab(tab)`; «отпусти вкладку»: stop. `events(since)` = what Yarik did; `selection` = look at that text.
+SITE MODS = page scripts, cheap path first: docs/CHEAP_SCRIPTS.md + `mod(file)` (save+run+facts+cropped shot in one call; header // @name @match @auto, panel kit: no undo fn / observers). Else `script_save` (file=D:/BrowserUI-Elitra/data/page-scripts/x.js), `script_run`, `script_remove`. On GitHub/Gmail eval_js works once per page: use a temp script or `look`. No flash effects.
+CONSOLE: «используй browser elitra» → `connect_browser`. <channel via="browser_console"> = the user's message: answer in plain text. `[фото: path]` = image: Read it. `[исполнитель: новый подагент haiku|sonnet]` = start that new subagent.
 In screenshots the console terminal shows your own agent «running»: not another agent. Don't search old transcripts unless asked.
-More (project_* task_* pin_* terminal_*, UI edits, paths, debugging): the guide."""
+More (chains, scenes, project_* task_* pin_* terminal_*, paths, debugging): the guide."""
 
-mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS + CHEAP_HINT)
+mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
 
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
