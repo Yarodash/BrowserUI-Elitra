@@ -197,6 +197,16 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-pstatus { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
 .ec .ec-ctxq { margin-top: 6px; padding: 2px 0 2px 10px; border-left: 2px solid var(--line2); color: var(--muted); font-size: 11.5px; word-break: break-word; }
 .ec-sys { text-align: center; color: var(--muted); font-size: 12px; margin: 4px 0 10px; }
+/* a subagent's output: indented, a coloured edge (its own hue), collapsible */
+.ec-sub { margin: 0 0 8px 26px; padding: 4px 0 4px 10px; border-left: 3px solid var(--sc, var(--line2)); font-size: 12.5px; }
+.ec .ec-subh { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; cursor: pointer; user-select: none; color: var(--muted); }
+.ec-subh .ec-subn { color: var(--name); font-weight: 650; }
+.ec-subh .ec-subm { font-size: 11px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
+.ec-subh .ec-subp { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.ec-subh .ec-subrun { color: var(--ok); }
+.ec-sub .ec-pb { margin: 4px 0; color: var(--fg); }
+.ec-sub .ec-subt { margin: 3px 0; font: 11.5px/1.45 var(--mono); color: var(--muted); }
+.ec-sub .ec-subt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ec-down { position: absolute; right: 22px; bottom: 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .ec .ec-down { background: #4c7bd9; border-color: transparent; color: #fff; padding: 6px 14px; }
 .ec .ec-down:hover { background: #5f8ae6; color: #fff; }
@@ -260,8 +270,19 @@ const CSS = /* css */ `/*@elitra-css*/
 .ecm button.ecm-item { text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 7px 10px; background: transparent; border-color: transparent; }
 .ecm button.ecm-item:hover { background: #ffffff14; }
 .ecm-top { display: flex; align-items: stretch; gap: 4px; }
+.ecm-title { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; font-weight: 600; cursor: grab; user-select: none; }
+.ecm-title:active { cursor: grabbing; }
+.ecm.ecm-drawing { width: 440px; cursor: grab; }
+.ecm.ecm-wait { visibility: hidden; pointer-events: none; }
+.ecm.ecm-away { animation: ecm-close .22s cubic-bezier(.5,0,.9,.4) both; pointer-events: none; }  /* back: ecm-in plays the open again */
+.ecm.ecm-drawing:active { cursor: grabbing; }
+.ecm.ecm-drawing :is(button, select, input, textarea, label) { cursor: pointer; }
+.ecm.ecm-drawing textarea { cursor: text; }
+.ecm-draw:empty { display: none; }
 .ecm-top > button.ecm-item { flex: 1; min-width: 0; }
 .ecm button.ecm-close { flex: none; width: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); font-size: 14px; line-height: 1; }
+.ecm button.ecm-clear { flex: none; padding: 0 10px; background: transparent; border-color: var(--line2); color: var(--muted); font-size: 12px; }
+.ecm button.ecm-clear:hover { color: var(--name); border-color: var(--muted); }
 .ecm button.ecm-close:hover { background: #e5484d; border-color: #e5484d; color: #fff; }
 .ecm-hint { color: var(--muted); font-size: 11px; font-weight: 400; }
 .ec .ec-stab .ec-stab-x { position: absolute; top: 2px; right: 3px; padding: 0 4px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--muted); opacity: .55; cursor: pointer; }
@@ -315,6 +336,62 @@ const CSS = /* css */ `/*@elitra-css*/
 .ecm-status { min-height: 16px; font-size: 12px; color: var(--muted); padding: 0 6px 2px; }
 .ecm-toast { position: fixed; z-index: 2147483600; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--panel2);
   border: 1px solid var(--line2); border-radius: 10px; padding: 9px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); color: var(--fg-strong); }
+.ecr { position: fixed; z-index: 2147483600; width: 0; height: 0; }
+.ecr svg.ecr-ring { position: absolute; overflow: visible; pointer-events: none; }
+.ecr .ecr-seg, .ecr .ecr-mid { pointer-events: auto; }
+@property --vx { syntax: '<length>'; inherits: false; initial-value: 50vw; }
+@property --vy { syntax: '<length>'; inherits: false; initial-value: 50vh; }
+.ecv { position: fixed; inset: 0; z-index: 2147483598; pointer-events: none;
+  background: radial-gradient(circle at var(--vx) var(--vy), rgba(6,3,10,0) 0, rgba(6,3,10,0) 140px, rgba(6,3,10,.22) 480px, rgba(6,3,10,.36) 900px, rgba(6,3,10,.42) 100%);
+  animation: ecv-in .32s ease-out both; transition: --vx .34s cubic-bezier(.22,.9,.24,1), --vy .34s cubic-bezier(.22,.9,.24,1); }
+.ecv.ecv-out { animation: ecv-out .19s ease-in both; }
+.ecv.ecv-block { pointer-events: auto; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, not-allowed; }
+.ecv.ecv-block.ecv-press { animation: ecv-out .36s ease-in both, ecv-lock .7s linear both; }
+@keyframes ecv-lock { 0% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 17 17, not-allowed; } 20% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 16 16, not-allowed; } 40% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 15 15, not-allowed; } 60% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='29' height='29' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 14 14, not-allowed; } 80% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='27' height='27' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, not-allowed; } 100% { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23000' stroke-width='4.4' stroke-linecap='round'/%3E%3Cpath d='M7.5 11V8a4.5 4.5 0 0 1 9 0v3' fill='none' stroke='%23e9edf5' stroke-width='2.2' stroke-linecap='round'/%3E%3Crect x='4.5' y='10.5' width='15' height='11' rx='2.4' fill='%23f5c542' stroke='%23000' stroke-width='1.3'/%3E%3Crect x='5.6' y='11.4' width='12.8' height='3.6' rx='1.6' fill='%23fff' opacity='.45'/%3E%3Ccircle cx='12' cy='15.6' r='1.7' fill='%23412b00'/%3E%3Cpath d='M12 16.6v2.2' stroke='%23412b00' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 13 13, not-allowed; } }
+@keyframes ecv-in { from { opacity: 0; } }
+.ecz > div { position: fixed; z-index: 2147483599; box-sizing: border-box; border-radius: 3px; }
+.ecz .ecz-up { outline: 1.5px dashed rgba(120,170,255,.9); outline-offset: 2px; background: rgba(110,160,255,.05); cursor: zoom-out; transition: background .15s; }
+.ecz .ecz-up:hover { background: rgba(110,160,255,.12); }
+.ecz .ecz-on { outline: 2px solid #3d8bff; box-shadow: 0 0 0 4px rgba(61,139,255,.22), 0 0 26px 6px rgba(61,139,255,.45); background: rgba(61,139,255,.07); animation: ecz-glow 1.8s ease-in-out infinite; }
+.ecz .ecz-kid { outline: 1px dashed rgba(150,150,150,.95); outline-offset: -1px; cursor: zoom-in; animation: ecv-in .25s ease-out backwards; transition: background .12s, outline-color .12s; }
+.ecz .ecz-kid:hover { background: rgba(61,139,255,.14); outline: 1.5px solid #3d8bff; }
+.ecz .ecz-tag { position: absolute; left: -1px; top: -19px; padding: 1px 7px; border-radius: 5px 5px 0 0; font: 600 11px/16px ui-monospace, Consolas, monospace; white-space: nowrap; pointer-events: none; }
+.ecz .ecz-on .ecz-tag { background: #3d8bff; color: #fff; }
+.ecz .ecz-up .ecz-tag { background: rgba(40,60,100,.9); color: #cfe0ff; }
+@keyframes ecz-glow { 50% { box-shadow: 0 0 0 4px rgba(61,139,255,.3), 0 0 34px 9px rgba(61,139,255,.6); } }
+@media (prefers-reduced-motion: reduce) { .ecz .ecz-on, .ecz .ecz-kid { animation: none; } }
+@keyframes ecv-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ecv { animation-duration: .01s; transition: none; } }
+.ecr .ecr-seg { cursor: pointer; outline: none; animation: ecr-in .18s cubic-bezier(.2,.9,.3,1.3) backwards; animation-delay: calc(var(--i, 0) * 30ms); transform-box: view-box; transform-origin: 0 0; }
+.ecr.ecr-leave { pointer-events: none; }
+.ecr.ecr-leave .ecr-seg, .ecr.ecr-leave .ecr-mid { pointer-events: none; animation: ecr-out .2s cubic-bezier(.5,0,.9,.4) both; animation-delay: calc((3 - var(--i, 1.5)) * 25ms); }
+.ecr.ecr-leave .ecr-mid { transform-box: view-box; transform-origin: 0 0; animation-delay: 70ms; }
+.ecr.ecr-leave .ecr-seg.ecr-popped { animation: none; }
+.ecr .ecr-popped .ecr-orb-in { animation: ecr-pop .3s cubic-bezier(.2,.7,.3,1) forwards; }
+.ecr .ecr-popped .ecr-txt { animation: ecr-out .15s ease-in both; }
+.ecr .ecr-ring2 { fill: none; stroke-width: 4; animation: ecr-ring .34s cubic-bezier(.1,.7,.3,1) forwards; }
+.ecr .ecr-spark { animation: ecr-spark .36s cubic-bezier(.1,.7,.3,1) forwards; }
+@keyframes ecr-out { to { opacity: 0; transform: scale(.35); } }
+@keyframes ecr-pop { 0% { transform: scale(1.12); filter: brightness(1.25); } 40% { transform: scale(1.42); opacity: .95; filter: brightness(1.7); } 100% { transform: scale(1.85); opacity: 0; filter: brightness(2) blur(3px); } }
+@keyframes ecr-ring { from { r: 28px; opacity: .95; stroke-width: 5px; } to { r: 62px; opacity: 0; stroke-width: .5px; } }
+@keyframes ecr-spark { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
+.ecr .ecr-orb-in { transition: transform .14s cubic-bezier(.2,.9,.3,1.4), filter .14s; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
+.ecr .ecr-face { stroke-width: 1; }
+.ecr .ecr-glyph { filter: drop-shadow(0 1px 1.2px rgba(0,0,0,.55)); }
+.ecr .ecr-seg:focus-visible .ecr-orb-in {  /* keyboard only: no hover effects (asked) */ transform: scale(1.1); filter: drop-shadow(0 0 7px rgba(255,255,255,.9)) drop-shadow(0 3px 6px rgba(0,0,0,.4)) brightness(1.08); }
+.ecr .ecr-seg:active .ecr-orb-in { transform: scale(.96); filter: brightness(.9) drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.ecr .ecr-txt { pointer-events: none; font: 600 12px 'Segoe UI', system-ui, sans-serif; fill: #fff; paint-order: stroke; stroke: rgba(20,12,24,.78); stroke-width: 3.5px; stroke-linejoin: round; }
+.ecr .ecr-mid { cursor: pointer; }
+.ecr .ecr-mid circle { fill: rgba(30,22,36,.82); stroke: rgba(255,255,255,.5); stroke-width: 1; transition: fill .12s; }
+.ecr .ecr-mid path { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; pointer-events: none; }
+@keyframes ecr-in { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ecr .ecr-seg, .ecr.ecr-leave .ecr-seg, .ecr .ecr-popped .ecr-orb-in, .ecr .ecr-ring2, .ecr .ecr-spark { animation-duration: .01s; } .ecr .ecr-orb-in { transition: none; } }
+.ecm.ecm-in { transform-origin: var(--eo-x, 50%) var(--eo-y, 50%); animation: ecm-open .3s cubic-bezier(.16,1,.3,1) both; }
+.ecm.ecm-glide { transition: left .45s cubic-bezier(.22,1,.36,1), top .45s cubic-bezier(.22,1,.36,1); }
+.ecm.ecm-leave { animation: ecm-close .19s cubic-bezier(.5,0,.9,.4) both; pointer-events: none; }
+@keyframes ecm-open { from { opacity: 0; transform: scale(.42); filter: blur(3px); } 60% { opacity: 1; filter: none; } to { opacity: 1; transform: none; filter: none; } }
+@keyframes ecm-close { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.42); filter: blur(2px); } }
+@media (prefers-reduced-motion: reduce) { .ecm.ecm-in, .ecm.ecm-leave { animation-duration: .01s; } .ecm.ecm-glide { transition: none; } }
 .ecm-light { position: fixed; z-index: 2147483600; left: 0; top: 0; right: 0; bottom: 0; background: rgba(5,7,10,.85);
   display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .ecm-light img { max-width: 95vw; max-height: 95vh; border-radius: 8px; background: #fff; }
@@ -466,6 +543,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-pop:focus-visible { outline-offset: -2px; }
 .ec .ec-fs:hover { opacity: 1; background: #ffffff14; color: var(--fg-strong); border: 0; }
 .ec .ec-fs:focus-visible { outline-offset: -2px; }
+.ec button.ec-pin.on { color: var(--accent, #4c7bd9); opacity: 1; }
 .ec .ec-x:hover { opacity: 1; background: #5a2a2f; color: #ffd0cc; border: 0; }
 .ec .ec-x:focus-visible { opacity: 1; outline-offset: -2px; }
 .ec .ec-agent-bar { display: flex; align-items: center; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -971,6 +1049,7 @@ function buildPosts(entries, session) {
   const out = [];
   for (const e of entries) {
     if (e.kind === 'system') { out.push({ key: e.key, system: true, text: e.text }); continue; }
+    if (e.kind === 'sub') { out.push({ key: e.key, system: true, sub: e }); continue; }  // a subagent's card: no post number, no threads
     const parts = e.kind === 'user' ? [{ name: 'Аноним', text: e.text }] : e.kind === 'agent' ? [{ name: e.name, text: e.text || '' }] : splitItem(e.text || '');
     parts.forEach((p, k) => out.push({
       key: e.key + '.' + k, no: e.no != null ? e.no : 100000 + e.i * 10 + k, name: p.name, id: idOf(p.name, session), color: colorOf(p.name),
@@ -1004,6 +1083,39 @@ const Post = memo(function Post({ post, reply, onNo, onThread }) {
         {post.images ? post.images.map((u) => <Pic key={u} src={u} />) : null}
         {status ? <div className="ec-pstatus" style={sc ? { color: sc } : undefined}>{status}</div> : null}
       </div>
+    </div>
+  );
+});
+
+// A subagent's run in the feed: consecutive steps of one agent (texts + short tool lines). Short ones open, long ones folded.
+const SubCard = memo(function SubCard({ sub }) {
+  const [open, setOpen] = useState(null);  // null = by length
+  const chars = sub.steps.reduce((n, x) => n + (x.kind === 'text' ? x.text.length : 0), 0);
+  const isOpen = open == null ? chars <= 700 && sub.steps.length <= 12 : open;
+  const lastText = [...sub.steps].reverse().find((x) => x.kind === 'text');
+  const last = lastText || sub.steps[sub.steps.length - 1];
+  const body = [];  // texts as they are, consecutive tool lines as one block (the newest 5 of a long run)
+  for (let k = 0; k < sub.steps.length; k++) {
+    const x = sub.steps[k];
+    if (x.kind === 'text') { body.push(<div key={x.key} className="ec-pb"><Rich text={x.text} /></div>); continue; }
+    const run = [x];
+    while (k + 1 < sub.steps.length && sub.steps[k + 1].kind === 'tool') run.push(sub.steps[++k]);
+    body.push(<div key={x.key} className="ec-subt">
+      {run.length > 5 ? <div>{'… ещё ' + (run.length - 5) + ' шагов'}</div> : null}
+      {run.slice(-5).map((t) => <div key={t.key} title={t.text}>{'▸ ' + t.text}</div>)}
+    </div>);
+  }
+  return (
+    <div className="ec-sub" style={{ '--sc': colorOf(sub.agent) }}>
+      <div className="ec-subh" onClick={() => setOpen(!isOpen)} title={isOpen ? 'свернуть' : 'развернуть'}>
+        <span>{isOpen ? '▾' : '▸'}</span>
+        <span className="ec-subn">{'подагент · ' + sub.desc}</span>
+        {sub.model ? <span className="ec-subm">{sub.model}</span> : null}
+        {sub.running ? <span className="ec-subrun">{'● работает'}</span> : null}
+        <span className="ec-time">{fmtTime(sub.ts)}</span>
+        {isOpen ? null : <span className="ec-subp">{(last.kind === 'tool' ? '▸ ' : '') + clip(last.text.replace(/\s+/g, ' '), 140) + ' · ' + sub.steps.length + ' шаг.'}</span>}
+      </div>
+      {isOpen ? body : null}
     </div>
   );
 });
@@ -1076,7 +1188,7 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
         <div className="ec-body" ref={bodyRef} onScroll={onScroll} style={height ? { '--h': height } : undefined}>
           <div className="ec-zoom" style={fscale !== 1 ? { zoom: fscale } : undefined}>
             {(limit ? posts.slice(-limit) : posts).map((p, i) => (p.system
-              ? <div key={p.key} className="ec-sys">{p.text}</div>
+              ? (p.sub ? <SubCard key={p.key} sub={p.sub} /> : <div key={p.key} className="ec-sys">{p.text}</div>)
               : <Fragment key={p.key}>
                 <Post post={p} reply={i > 0} onNo={onQuoteNo} onThread={setOpenThread} />
                 {p.thread || openThread === p.no
@@ -1842,6 +1954,106 @@ function ctxFull(ctx, l) {
 // an element (a sticky header, a picture, a popup) covers its highlight too. Tag labels float in an overlay and show only
 // while the corner they sit on is really visible (elementFromPoint). «Вся страница» is a frame around the viewport.
 const OUTLINE_MAX = 7;
+// The zones of the prompt window: the active zone (blue, glowing), its parent (dashed, a click makes it active) and the active zone's
+// sub-zones (grey dashed along their borders, a click makes one active). Sub-zones = the visible child blocks; display: contents and
+// a child with the same box as its parent (a wrapper: one visual whole) are looked through.
+// the part of a block one can see: its box cut by the scrolling / clipping containers around it and by the window
+function visRect(el, own) {
+  const vw = DOC.documentElement.clientWidth, vh = DOC.documentElement.clientHeight, view = DOC.defaultView || window;
+  if (!el) return { left: 0, top: 0, right: vw, bottom: vh, width: vw, height: vh };
+  const r = own || el.getBoundingClientRect();
+  let L = r.left, T = r.top, R = r.right, B = r.bottom;
+  for (let e = el.parentElement; e && e !== DOC.body && e !== DOC.documentElement; e = e.parentElement) {
+    const cs = view.getComputedStyle(e);
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const q = e.getBoundingClientRect();
+    L = Math.max(L, q.left); T = Math.max(T, q.top); R = Math.min(R, q.right); B = Math.min(B, q.bottom);
+  }
+  L = Math.max(L, 0); T = Math.max(T, 0); R = Math.min(R, vw); B = Math.min(B, vh);
+  return { left: L, top: T, right: Math.max(L, R), bottom: Math.max(T, B), width: Math.max(0, R - L), height: Math.max(0, B - T) };
+}
+const levelVis = (l) => (!l || l.kind === 'page' ? visRect(null) : l.kind === 'word' ? visRect(l.range.startContainer.parentElement, l.range.getBoundingClientRect()) : visRect(l.el));
+// «up» from a level: the next one that LOOKS different (a block taller than the window, clipped by its scroller, has parents that
+// show exactly the same visible box: they are skipped, else a click «up» seems to do nothing)
+function nextUp(levels, sel) {
+  const cur = levelVis(levels[sel]);
+  for (let j = sel + 1; j < levels.length; j++) if (levels[j].kind === 'page' || !sameBox(levelVis(levels[j]), cur)) return j;
+  return Math.min(sel + 1, levels.length - 1);
+}
+function zoneKids(el) {
+  const view = DOC.defaultView || window, out = [];
+  const walk = (p, box, depth) => {
+    for (const c of p.children) {
+      if (out.length >= 80) return;
+      if (c.closest('.ec-pagehost, #elitra-root, #elitra-console')) continue;
+      const cs = view.getComputedStyle(c);
+      if (cs.display === 'contents') { walk(c, box, depth); continue; }
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      const r = c.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6) continue;
+      if (box && sameBox(r, box) && depth < 15) { walk(c, box, depth + 1); continue; }
+      out.push(c);
+    }
+  };
+  walk(el, el === DOC.body ? null : el.getBoundingClientRect(), 0);
+  return out;
+}
+function ZonePicker({ levels, sel, onLevel, onChild }) {
+  const upAt = levels[sel + 1] ? nextUp(levels, sel) : -1;
+  const l = levels[sel], up = upAt > sel ? levels[upAt] : null;
+  const host = !l ? null : l.kind === 'page' ? DOC.body : l.kind === 'el' ? l.el : null;
+  const kids = useMemo(() => (host ? zoneKids(host) : []), [host]);
+  const root = useRef(null);
+  const cb = useRef({});
+  cb.current = { onLevel, onChild, sel, kids, upAt };
+  useEffect(() => {
+    const vw = () => DOC.documentElement.clientWidth, vh = () => DOC.documentElement.clientHeight;
+    const rectOf = (x) => (!x ? null : levelVis(x));  // the visible part: a block taller than the window is shown as far as one sees it
+    const put = (d, r) => { if (!d) return; if (!r || r.width < 2 || r.height < 2) { d.style.display = 'none'; return; } d.style.display = ''; d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px'; d.style.height = r.height + 'px'; };
+    let raf = 0;
+    const tick = () => {
+      const z = root.current;
+      if (z) {
+        put(z.querySelector('.ecz-up'), rectOf(up));
+        put(z.querySelector('.ecz-on'), rectOf(l));
+        z.querySelectorAll('.ecz-kid').forEach((d, i) => put(d, kids[i] ? visRect(kids[i]) : null));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    // clicks on the zones never reach the site (its own mousedown / click handlers): window capture, before everyone else
+    const W = DOC.defaultView || window;
+    // a click on a zone picks it; a click anywhere else on the page (outside the active zone) = up to its container
+    const zoneOf = (e) => { const t = e.target; return t && t.closest ? t.closest('.ecz [data-z]') : null; };
+    const ours = (e) => (e.composedPath ? e.composedPath() : [e.target]).some((n) => n && n.nodeType === 1 && n.matches
+      && n.matches('.ecm, .ecr, .ecm-toast, .ecm-light, #elitra-root, #elitra-console, [data-ec-draw], .ec-term-box'));
+    const hit = (e) => e.button === 0 && !ours(e) && (zoneOf(e) || true);
+    const eat = (e) => { if (hit(e)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    const onClick = (e) => {
+      if (!hit(e)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const z = zoneOf(e), c = cb.current;
+      if (!z) { if (c.upAt > c.sel) c.onLevel(c.upAt); return; }
+      const v = z.getAttribute('data-z');
+      if (v === 'up') { if (c.upAt > c.sel) c.onLevel(c.upAt); }
+      else if (v.startsWith('k')) { const k = c.kids[Number(v.slice(1))]; if (k) c.onChild(k); }
+    };
+    for (const t of ['pointerdown', 'mousedown', 'mouseup', 'pointerup']) W.addEventListener(t, eat, true);
+    W.addEventListener('click', onClick, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      for (const t of ['pointerdown', 'mousedown', 'mouseup', 'pointerup']) W.removeEventListener(t, eat, true);
+      W.removeEventListener('click', onClick, true);
+    };
+  }, [l, up, kids]);
+  if (!l) return null;
+  return createPortal(
+    <div className="ecz" ref={root}>
+      {up ? <div className="ecz-up" data-z="up" title={'Сделать активной: ' + scopeLabel(up)}><span className="ecz-tag">↑ {scopeLabel(up)}</span></div> : null}
+      <div className="ecz-on" data-z="on"><span className="ecz-tag">{scopeLabel(l)}</span></div>
+      {kids.map((k, i) => <div key={i} className="ecz-kid" data-z={'k' + i} title={'Сделать активной: <' + outlineName(k) + '>'} style={{ animationDelay: Math.min(i, 20) * 12 + 'ms' }} />)}
+    </div>, pageHost());
+}
 function ElementHighlight({ levels, sel }) {
   const shown = useMemo(() => {
     const out = [];
@@ -1939,13 +2151,18 @@ function domPath(el) {
   return out.join(' < ');
 }
 
-let CTX_DRAFT = '';  // text typed into the right-click menu: survives closing (the native browser menu, Escape) until it is sent
-function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
+// text typed into the right-click menu: survives closing (the native browser menu, Escape) and a page reload (a console update
+// reloads open pages; sessionStorage = this tab) until it is sent
+const CTX_KEY = 'elitra-ctx-draft';
+let CTX_DRAFT = (() => { try { return sessionStorage.getItem(CTX_KEY) || ''; } catch (_) { return ''; } })();
+const ctxDraftSave = (v) => { CTX_DRAFT = v; try { if (v) sessionStorage.setItem(CTX_KEY, v); else sessionStorage.removeItem(CTX_KEY); } catch (_) { /* storage off */ } };
+function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef, onCenter, onDrawing }) {
   const [text, setTextState] = useState(CTX_DRAFT);
-  const setText = (v) => { const n = typeof v === 'function' ? v(CTX_DRAFT) : v; CTX_DRAFT = n; setTextState(n); };
+  const setText = (v) => { const n = typeof v === 'function' ? v(CTX_DRAFT) : v; ctxDraftSave(n); setTextState(n); };
   const [status, setStatus] = useState('');
-  const levels = menu.ctx.levels;
-  const [lvl, setLvlState] = useState(menu.ctx.def);  // the scope: 0 = the word / the clicked element … last = the whole page (the slider shows it mirrored: page on the left)
+  const [ctx, setCtx] = useState(menu.ctx || { levels: [], def: 0, parts: [], short: '' });  // a click on a sub-zone (ZonePicker) re-describes the page from that element
+  const levels = ctx.levels;
+  const [lvl, setLvlState] = useState(menu.ctx ? menu.ctx.def : 0);  // the scope: 0 = the word / the clicked element … last = the whole page (the slider shows it mirrored: page on the left)
   const setLvl = (v) => setLvlState((cur) => Math.max(0, Math.min(levels.length - 1, typeof v === 'function' ? v(cur) : v)));
   const scopeRef = useRef(null);
   useEffect(() => {  // the wheel over the slider row moves the slider, not the page (React's onWheel is passive: no preventDefault)
@@ -1966,6 +2183,8 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
   const chatSel = chatTabs.some((t) => t.key === chatKey) ? chatKey : chatDef;  // the picked chat vanished: back to the marked one
   const chatTab = chatTabs.find((t) => t.key === chatSel);
   const chatTarget = !chatTab ? undefined : chatTab.kind === 'origin' ? (chatTab.def ? { project: 'elitra' } : { origin: chatTab.id }) : chatTab.kind === 'project' ? { project: chatTab.id } : undefined;
+  const [exec, setExecState] = useState(() => { try { const v = localStorage.getItem('elitra-exec'); return v === 'haiku' || v === 'sonnet' ? v : ''; } catch (_) { return ''; } });  // who does the task: '' = the session itself, else a NEW subagent of that model
+  const setExec = (v) => { setExecState(v); try { localStorage.setItem('elitra-exec', v); } catch (_) { /* storage off */ } };
   const [sending, setSending] = useState(false);
   const inflight = useRef(false);  // one action = one message (Enter + click, key repeat)
   const [micOn, setMicOn] = useState(false);
@@ -1973,7 +2192,32 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const inputRef = useRef(null);
   const at = useAttach(store);
-  const [drawing, setDrawing] = useState(false);  // the pen overlay is open over the page; this window is hidden meanwhile (not in the screenshot)
+  // drawing: the window itself is the drawing tool (its tools in .ecm-draw, the sheet over the page under it); no region then: the message
+  // is the text + the picture (screenshot + drawing + labels). Opened by the radial's «Рисовать», right Alt, or «Рисовать» here.
+  const [drawing, setDrawingState] = useState(!!menu.draw);
+  const setDrawing = (v) => { setDrawingState(v); if (onDrawing) onDrawing(v); };
+  const [barEl, setBarEl] = useState(null);
+  const drawApi = useRef(null);
+  const [waitRegion, setWaitRegion] = useState(!!menu.pickFirst);  // «Регион» orb: hidden until the rectangle is drawn
+  const [regionFull, setRegionFull] = useState(false);  // the region is blown up to the whole screen: this window steps aside (fades out)
+  const [regionRect, setRegionRect] = useState(() => {  // the chosen region on the screen: the window goes beside it (menu.rect: the object's box, chosen from the start)
+    const r = menu.rect;
+    return r ? { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h, width: r.w, height: r.h } : null;
+  });
+  const dragged = useRef(false);  // the user moved the window by its top bar: no more automatic placement
+  const [dragging, setDragging] = useState(false);
+  const dragDown = (e) => {
+    // the whole window drags (its title strip, the frame, empty spots), not its controls
+    if (e.button !== 0 || (e.target.closest && e.target.closest('button,select,input,textarea,label,a,[contenteditable],.ec-thumbs,.ecm-status'))) return;
+    e.preventDefault();
+    const el = elRef.current, sx = e.clientX, sy = e.clientY, l0 = pos.left, t0 = pos.top;
+    const W = DOC.defaultView || window;
+    setDragging(true);
+    const mv = (ev) => { dragged.current = true; setPos({ left: l0 + ev.clientX - sx, top: t0 + ev.clientY - sy }); };
+    const up = () => { setDragging(false); W.removeEventListener('pointermove', mv, true); W.removeEventListener('pointerup', up, true); };
+    W.addEventListener('pointermove', mv, true); W.addEventListener('pointerup', up, true);
+    if (el) el.style.setProperty('--eo-x', '50%');
+  };
   const stopMic = useRef(null);
   const micOnFn = () => {
     if (stopMic.current) return;
@@ -1988,15 +2232,43 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
     if (stopMic.current) { stopMic.current(); stopMic.current = null; }
     setMicOn(false); setStatus('');
   };
+  const [glide, setGlide] = useState(false);  // after the first placement the window glides (CSS transition) when the region changes
   useLayoutEffect(() => {
     const el = elRef.current;
-    if (!el) return;
-    // the centre of the prompt field lands on the cursor (then the menu is kept inside the window)
-    const box = el.getBoundingClientRect(), field = inputRef.current ? inputRef.current.getBoundingClientRect() : null;
-    const dx = field ? field.left + field.width / 2 - box.left : 0, dy = field ? field.top + field.height / 2 - box.top : 0;
-    const x = Math.min(menu.x - dx, innerWidth - el.offsetWidth - 8), y = Math.min(menu.y - dy, innerHeight - el.offsetHeight - 8);
-    setPos({ left: Math.max(8, x), top: Math.max(8, y) });
-  }, [menu, elRef]);
+    if (!el || dragged.current) return;
+    const w = el.offsetWidth, h = el.offsetHeight, vw = DOC.documentElement.clientWidth, vh = DOC.documentElement.clientHeight, G = 12, M = 8;
+    const clampX = (x) => Math.max(M, Math.min(x, vw - w - M)), clampY = (y) => Math.max(M, Math.min(y, vh - h - M));
+    // beside the selected region (the slider's level): right, left, below or above it, the side with the most room that fits
+    const l = levels[lvl];
+    // drawing: beside the clicked point (a 120 px box around it), so the window does not cover where you draw
+    const r = drawing && regionRect ? regionRect
+      : drawing ? { left: menu.x - 60, top: menu.y - 60, right: menu.x + 60, bottom: menu.y + 60, width: 120, height: 120 }
+      : !l || l.kind === 'page' ? null : levelVis(l);
+    let p = null;
+    if (r && r.width && r.height) {
+      const cy = clampY(r.top + r.height / 2 - h / 2), cx = clampX(r.left + r.width / 2 - w / 2);
+      const sides = [
+        { room: vw - r.right, fits: r.right + G + w + M <= vw, at: { left: r.right + G, top: cy } },
+        { room: r.left, fits: r.left - G - w >= M, at: { left: r.left - G - w, top: cy } },
+        { room: vh - r.bottom, fits: r.bottom + G + h + M <= vh, at: { left: cx, top: r.bottom + G } },
+        { room: r.top, fits: r.top - G - h >= M, at: { left: cx, top: r.top - G - h } },
+      ].filter((x) => x.fits).sort((a, b) => b.room - a.room);
+      if (sides.length) p = sides[0].at;
+    }
+    if (!p) {  // the whole page or no room around the region: the centre of the prompt field lands on the cursor
+      const box = el.getBoundingClientRect(), field = inputRef.current ? inputRef.current.getBoundingClientRect() : null;
+      const dx = field ? field.left + field.width / 2 - box.left : 0, dy = field ? field.top + field.height / 2 - box.top : 0;
+      p = { left: menu.x - dx, top: menu.y - dy };
+    }
+    const left = Math.round(clampX(p.left)), top = Math.round(clampY(p.top));
+    const ox = regionRect ? regionRect.right : menu.x, oy = regionRect ? regionRect.bottom : menu.y;
+    el.style.setProperty('--eo-x', (ox - left) + 'px');  // the macOS-like zoom grows out of the clicked point (or the region's corner)
+    el.style.setProperty('--eo-y', (oy - top) + 'px');
+    setPos({ left, top });
+    if (onCenter) onCenter(left + w / 2, top + h / 2);  // the host's vignette glides to the window's centre
+  }, [menu, elRef, lvl, ctx, drawing, barEl, regionRect, waitRegion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(() => setGlide(true), 60); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (menu.draw && onDrawing) onDrawing(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     store.recHold(true);  // the always-listening mode pauses while this menu is open (the menu's own mic may dictate into its field)
     if (inputRef.current) inputRef.current.focus({ preventScroll: true });
@@ -2006,47 +2278,76 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
   const sendIt = async () => {
     if (inflight.current) return;
     const t = text.trim();
+    const da = () => drawApi.current;
+    const pic = drawing && da() && (!da().isEmpty() || da().hasRegion());  // a region alone (nothing drawn) still sends the pictures
     if (at.busy) { setStatus('⏳ фото ещё загружается…'); return; }
-    if (!t && !at.ready) { if (inputRef.current) inputRef.current.focus(); return; }
+    if (!t && !at.ready && !pic) { if (inputRef.current) inputRef.current.focus(); return; }
     if (chatTabs.length && !chatTarget) { setStatus('✗ у этого чата нет канала: выберите другой'); return; }  // never fall back silently to another chat
-    setStatus('… отправка');
+    setStatus(pic ? '… снимаю страницу с рисунком' : '… отправка');
     inflight.current = true; setSending(true);
     try {
-      await store.sendContext(t + '\n\n[ПКМ на ' + location.href + ']\n' + ctxFull(menu.ctx, levels[lvl]), at.items.filter((i) => i.state === 'ok').map((i) => i.file), chatTarget);
+      const files = at.items.filter((i) => i.state === 'ok').map((i) => i.file);
+      let body;
+      if (drawing) {  // only the picture, no region
+        let said = '';
+        if (pic) {
+          // the region's screenshot is taken in the background: wait for it (up to 20 s), compose() reads it
+          for (let i = 0; i < 200 && da() && da().regionPending(); i++) { setStatus('… жду снимок региона'); await new Promise((r) => setTimeout(r, 100)); }
+          if (da() && da().regionPending()) throw new Error('снимок региона ещё не готов: повторите отправку');
+          setStatus('… снимаю страницу с рисунком');
+          const hadRegion = da().hasRegion();  // after the wait: compose() below sees the same render
+          const p = await da().compose();
+          if (!p || !p.file) throw new Error('рисунок не получился');
+          if (hadRegion && !p.overview) throw new Error('картинка 2 (вся страница с регионом) не получилась: очистите регион и выберите заново');
+          setStatus('… отправка');
+          const up = await store.upload(p.file);
+          if (!up || !up.file) throw new Error((up && up.error) || 'рисунок не загрузился');
+          files.push(up.file);
+          said = p.text;
+          if (p.overview) {  // a region: picture 2 = the whole page with the region marked and an arrow at it
+            const up2 = await store.upload(p.overview);
+            if (!up2 || !up2.file) throw new Error((up2 && up2.error) || 'картинка 2 не загрузилась');
+            files.push(up2.file); said += '\n(картинка 2: вся страница, регион закрашен красным и показан стрелкой — где он находится на странице)';
+          }
+        }
+        body = [t, said, menu.label ? '[предмет: ' + menu.label + ']' : ''].filter(Boolean).join('\n') + '\n\n[рисунок на ' + location.href + ']';
+      } else body = t + '\n\n[ПКМ на ' + location.href + ']\n' + ctxFull(ctx, levels[lvl]);
+      if (exec) body = '[исполнитель: новый подагент ' + exec + ']\n' + body;  // the receiving session starts a new subagent (PROTOCOL.md)
+      await store.sendContext(body, files, chatTarget);
       at.take();
       micOffFn();
-      CTX_DRAFT = '';
+      ctxDraftSave('');
       setStatus('✓ отправлено Claude');
       setTimeout(() => onClose(menu.id), 700);
     } catch (e) { inflight.current = false; setSending(false); setStatus('✗ не отправлено: ' + String((e && e.message) || e)); }  // after success it stays locked until the menu closes
   };
-  const drawDone = ({ file, text: said }) => {  // the picture becomes an attachment, the spoken captions go into the text
-    at.add([file]);
-    if (said) setText((v) => (v.trim() ? v.replace(/\s+$/, '') + '\n' : '') + said);
-    setDrawing(false);
-    setTimeout(() => { if (inputRef.current) inputRef.current.focus({ preventScroll: true }); }, 0);
-  };
   return (<>
     {createPortal(
-    <div className="ecm" ref={elRef} style={drawing ? { ...pos, visibility: 'hidden' } : pos} onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}
+    <div className={'ecm' + (waitRegion ? ' ecm-wait' : regionFull ? '' : ' ecm-in') + (glide && !dragging && !waitRegion ? ' ecm-glide' : '') + (drawing ? ' ecm-drawing' : '') + (regionFull ? ' ecm-away' : '') + (menu.leaving ? ' ecm-leave' : '')} ref={elRef} style={pos} onPointerDown={drawing ? dragDown : undefined} onPaste={at.onPaste} onDragOver={at.onDragOver} onDrop={at.onDrop}
       onKeyDown={(e) => {
         e.stopPropagation();  // keep the site's keyboard shortcuts out
         if (e.key === 'Escape') onClose(menu.id);
         else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendIt(); }
       }}>
       <div className="ecm-top">
-        <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ рядом · Shift+ПКМ</span></button>
+        {drawing ? <div className="ecm-title" title="Тянуть окно за эту полосу">🖌 Рисунок<span className="ecm-hint">рисуй и пиши прямо на странице</span></div>
+          : <button className="ecm-item" onClick={onNative}>🖱 Меню браузера<span className="ecm-hint">ПКМ рядом · Shift+ПКМ</span></button>}
+        {drawing ? <button className="ecm-clear" title="Очистить: текст, рисунок, надписи и регион" onClick={() => {
+          setText(''); at.take(); if (drawApi.current) drawApi.current.clear(); setStatus('');
+          if (inputRef.current) inputRef.current.focus({ preventScroll: true });
+        }}>Очистить</button> : null}
         <button className="ecm-close" title="Закрыть (Esc) — набранный текст сохранится" aria-label="Закрыть" onClick={() => onClose(menu.id)}>✕</button>
       </div>
-      {draft ? (
+      {drawing ? <div className="ecm-draw" ref={setBarEl} /> : null}
+      {draft && !drawing ? (
         <>
           <button className="ecm-item" onClick={() => onDraft(true)}>💾 Сохранить навсегда<span className="ecm-hint">правку вида сайта</span></button>
           <button className="ecm-item" onClick={() => onDraft(false)}>↩ Отменить правку</button>
         </>
       ) : null}
       <div className="ecm-sep" />
-      {menu.ctx.short ? <div className="ecm-ctx" title={menu.ctx.parts.join('\n')}>{menu.ctx.short}</div> : null}
-      {levels.length > 1 ? (
+      {ctx.short && !drawing ? <div className="ecm-ctx" title={ctx.parts.join('\n')}>{ctx.short}</div> : null}
+      {levels.length > 1 && !drawing ? (
         <div className="ecm-scope" ref={scopeRef} title="О чём сообщение: колесо мыши или стрелки ← → на ползунке">
           <span className="ecm-scope-end">страница</span>
           <input type="range" className="ecm-range" min={0} max={levels.length - 1} step={1} value={levels.length - 1 - lvl}
@@ -2063,9 +2364,17 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
           </select>
         </label>
       ) : null}
+      <label className="ecm-chat" title="Кто выполнит задачу: сама сессия или новый подагент нужной модели">
+        <span>Исполнитель</span>
+        <select value={exec} onChange={(e) => setExec(e.target.value)} aria-label="Исполнитель задачи">
+          <option value="">Сам</option>
+          <option value="haiku">Агент Haiku</option>
+          <option value="sonnet">Агент Sonnet</option>
+        </select>
+      </label>
       <Thumbs at={at} />
       <textarea className="ecm-input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
-        placeholder="Что сделать с этим? Enter — отправить Claude" />
+        placeholder={drawing ? 'Что сделать по рисунку? Enter — отправить Claude' : 'Что сделать с этим? Enter — отправить Claude'} />
       <div className="ecm-row">
         <button className={'ecm-mic' + (micOn ? ' on' : '')} title="Микрофон: диктовка через D:/claude_voice_record"
           onClick={() => (micOn ? micOffFn() : micOnFn())}>{micOn ? '🎙 Микрофон: выключить' : '🎙 Микрофон'}</button>
@@ -2079,7 +2388,7 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
         </label>
         <span className="ecm-grow" />
         <IconBtn icon="photo" label="Фото" title="Фото: прикрепить картинку" onClick={at.pick} />
-        <IconBtn icon="draw" label="Рисовать" title="Нарисовать поверх страницы: рисунок прикрепится к сообщению" onClick={() => { micOffFn(); setDrawing(true); }} />
+        {drawing ? null : <IconBtn icon="draw" label="Рисовать" title="Рисовать прямо здесь: окно станет рисовалкой, уйдёт текст + картинка (без региона)" onClick={() => setDrawing(true)} />}
         <IconBtn icon="send" label="Отправить" title="Отправить Claude (Enter)" className="ecm-primary" onClick={sendIt} disabled={at.busy || sending} />
         <input ref={at.inputRef} type="file" accept="image/*" multiple hidden onChange={at.onPick} />
       </div>
@@ -2087,8 +2396,23 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef }) {
     </div>,
     pageHost(),
     )}
-    {levels.length && !drawing ? <ElementHighlight levels={levels} sel={lvl} /> : null}
-    {drawing ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDrawing(false)} onDone={drawDone} /> : null}
+    {levels.length && !drawing && !menu.leaving ? (
+      <ZonePicker levels={levels} sel={lvl} onLevel={setLvl}
+        onChild={(k) => {
+          const r = k.getBoundingClientRect(), c = describe(k, r.left + r.width / 2, r.top + r.height / 2);
+          const i = c.levels.findIndex((x) => x.kind === 'el' && x.el === k);
+          setCtx(c); setLvlState(i >= 0 ? i : c.def);
+        }} />
+    ) : null}
+    {drawing && barEl ? <DrawOverlay embedded barHost={barEl} apiRef={drawApi} store={store} host={pageHost()} onClose={() => onClose(menu.id)} startPicking={!!menu.pickFirst} startRect={menu.rect || undefined} onFull={setRegionFull}
+      onEsc={() => { if (!text.trim() && !at.items.length && (!drawApi.current || drawApi.current.isEmpty())) onClose(menu.id); }}
+      onPicked={(r) => {
+        if (r) {
+          if (waitRegion) { setGlide(false); setTimeout(() => setGlide(true), 400); }  // revealed: it pops up beside the region, no flight from its hidden spot
+          setRegionRect({ left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h, width: r.w, height: r.h }); setWaitRegion(false);
+        }
+        else if (waitRegion) onClose(menu.id);  // Esc before any region: nothing to draw on, the whole thing goes
+      }} /> : null}
   </>);
 }
 
@@ -2105,14 +2429,25 @@ function ContextMenuHost({ s, store }) {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(''), 2600);
   }, []);
+  const [vc, setVc] = useState({ x: 0, y: 0, drawing: false });  // the prompt window's centre (the vignette's), its pen overlay is open
+  const popKey = useRef('');  // the radial button that was pressed: it pops while the menu folds
   const close = useCallback((id) => {
     if (id != null && (!cur.current || cur.current.id !== id)) return;
+    const m = cur.current;
     cur.current = null;
-    setMenu(null);
+    if (m) guardClicks(700);
+    if (m) {  // the prompt window shrinks back into the clicked point (macOS-like); the radial menu folds back in, its pressed button pops
+      const pop = popKey.current; popKey.current = '';
+      setMenu({ ...m, leaving: true, pop });
+      // an outside press keeps the padlock layer 0.7 s (it deflates, the site's hover effects stay off until then = the click guard)
+      setTimeout(() => setMenu((x) => (x && x.id === m.id && x.leaving ? null : x)), m.radial ? (pop ? 360 : 700) : 190);
+    } else setMenu(null);
   }, []);
   useEffect(() => {
     const inside = (t) => !!(elRef.current && elRef.current.contains(t));
     const onContext = (e) => {
+      // a page object with its own menu (ElitraMenu, page script elitra-menu): data-elitra-nomenu on it or an ancestor = not ours
+      if ((e.composedPath ? e.composedPath() : [e.target]).some((n) => n && n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-elitra-nomenu'))) return;
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
       if (e.target && e.target.closest && e.target.closest('.ec-term-box')) return;  // a terminal: the browser's menu (copy / paste)
       if (!store.getState().connected) return;  // writing to Claude works from every tab, bound or not (the binding is only about the tab's events)
@@ -2120,35 +2455,225 @@ function ContextMenuHost({ s, store }) {
       if (cur.current) {
         // right-click again within 100 px of the last one (or Shift+right-click): the browser's menu opens and ours goes away
         // (the typed text stays as a draft); farther away: ours reopens at the new spot
+        // right-click again: near (or on ours) only closes ours, the browser's menu stays shut (asked); Shift+right-click = the browser's menu
         const far = !inside(e.target) && Math.hypot(e.clientX - cur.current.x, e.clientY - cur.current.y) > 100;
-        if (!far || e.shiftKey) { close(); return; }
+        if (e.shiftKey) { close(); return; }
+        if (!far) { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
       } else if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
       e.preventDefault();
-      cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target, e.clientX, e.clientY) };
+      e.stopImmediatePropagation();  // the site's own right-click menu (Gmail rows…) must not open under ours
+      // first the 4-petal radial menu (ui Radial below); its bottom petal opens the prompt menu at the same spot
+      cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target, e.clientX, e.clientY), radial: true };
       setMenu(cur.current);
     };
-    const onDown = (e) => { if (cur.current && !inside(e.target) && !(e.target.closest && e.target.closest('[data-ec-draw]')) && e.button === 0) close(); };
+    const onDown = (e) => {
+      if (!cur.current || inside(e.target) || (e.target.closest && e.target.closest('[data-ec-draw], .ecz')) || e.button !== 0) return;
+      if (!cur.current.radial) return;  // the prompt window: an outside click = up to the container (ZonePicker); it closes by ✕ / Esc / right-click
+      e.preventDefault(); e.stopImmediatePropagation();  // anywhere but the 4 buttons closes the radial menu (close() guards the clicks after it)
+      close();
+    };
     const onKey = (e) => { if (cur.current && e.key === 'Escape') close(); };
-    DOC.addEventListener('contextmenu', onContext, true);
+    // right Alt, the console's «Рисовать» (App: elitra-draw-window): the drawing window at the pointer; again = close it
+    const last = { x: innerWidth / 2, y: innerHeight / 2 };
+    const onMove = (e) => { last.x = e.clientX; last.y = e.clientY; };
+    const onDrawWin = (e) => {
+      if (cur.current && cur.current.draw) { close(); return; }
+      if (!store.getState().connected) return;
+      const pickFirst = !!(e && e.detail && e.detail.region === true);  // right Alt: choose a region first
+      // detail.rect {x, y, w, h}: a page object's box (ElitraMenu «Промпт»): the region is already chosen, no mouse; detail.label: «[предмет: …]» in the message
+      const d = (e && e.detail) || {}, rc = d.rect && d.rect.w > 0 && d.rect.h > 0 ? { x: +d.rect.x, y: +d.rect.y, w: +d.rect.w, h: +d.rect.h } : null;
+      cur.current = { id: ++idSeq.current, x: rc ? rc.x + rc.w / 2 : last.x, y: rc ? rc.y + rc.h / 2 : last.y, ctx: null, radial: false, draw: true, pickFirst: pickFirst && !rc, rect: rc, label: String(d.label || '').slice(0, 80) };
+      setVc((v) => ({ ...v, drawing: true }));
+      setMenu(cur.current);
+    };
+    document.addEventListener('elitra-draw-window', onDrawWin);
+    const WIN = DOC.defaultView || window;  // window capture runs before the site's own document / element listeners
+    WIN.addEventListener('contextmenu', onContext, true);
+    WIN.addEventListener('pointermove', onMove, { capture: true, passive: true });
     DOC.addEventListener('mousedown', onDown, true);
     DOC.addEventListener('keydown', onKey, true);
     return () => {
-      DOC.removeEventListener('contextmenu', onContext, true);
+      WIN.removeEventListener('contextmenu', onContext, true);
+      WIN.removeEventListener('pointermove', onMove, { capture: true, passive: true });
+      document.removeEventListener('elitra-draw-window', onDrawWin);
       DOC.removeEventListener('mousedown', onDown, true);
       DOC.removeEventListener('keydown', onKey, true);
       clearTimeout(toastTimer.current);
     };
   }, [close]);
+  const pick = useCallback((k) => {
+    const m = cur.current;
+    if (!m) return;
+    if (k === 'prompt') { const a = radialAt(m); setVc({ x: a.x, y: a.y, drawing: false }); cur.current = { ...m, id: ++idSeq.current, radial: false }; setMenu(cur.current); return; }
+    if (k === 'draw' || k === 'region') {  // region: the rectangle first, the window shows up beside it after
+      setVc((v) => ({ ...v, drawing: true })); cur.current = { ...m, id: ++idSeq.current, radial: false, draw: true, pickFirst: k === 'region' }; setMenu(cur.current); return;
+    }
+    popKey.current = k;
+    close();
+    // the actions live elsewhere: the console window in browser/mount.js, the mover page script
+    document.dispatchEvent(new CustomEvent(k === 'move' ? 'elitra-mover' : 'elitra-console-toggle'));
+  }, [close]);
   return (
     <>
-      {menu ? (
+      {menu && !(menu.radial ? false : vc.drawing) ? (
+        <Vignette x={menu.radial ? radialAt(menu).x : vc.x} y={menu.radial ? radialAt(menu).y : vc.y} block={!!menu.radial}
+          leaving={menu.leaving} press={menu.radial && menu.leaving && !menu.pop} />
+      ) : null}
+      {menu && menu.radial ? <Radial key={menu.id} menu={menu} elRef={elRef} onPick={pick} onClose={() => close()}
+        consoleOpen={!!(store.isShown ? store.isShown() : false)} /> : menu ? (
         <Menu key={menu.id} menu={menu} s={s} draft={s.draft} store={store} elRef={elRef} onClose={close}
+          onCenter={(x, y) => setVc((v) => (v.x === x && v.y === y ? v : { ...v, x, y }))} onDrawing={(d) => setVc((v) => ({ ...v, drawing: d }))}
           onNative={() => { close(); bypass.current = Date.now() + 8000; showToast('Нажмите правую кнопку ещё раз — откроется меню браузера'); }}
           onDraft={(keep) => { close(); store.siteDraft(keep).then(showToast); }} />
       ) : null}
       {toast ? createPortal(<div className="ecm-toast">{toast}</div>, pageHost()) : null}
     </>
   );
+}
+
+// After a right-click menu closes, 0.7 s of page clicks (double click included) go nowhere: the click that closed it, or a second
+// one right after, must not open a mail / follow a link underneath. Our own console / menus stay clickable.
+let CLICK_GUARD = 0;
+function guardClicks(ms = 700) {
+  const W = DOC.defaultView || window;
+  const until = Date.now() + ms;
+  if (CLICK_GUARD > Date.now()) { CLICK_GUARD = until; return; }  // already guarding: just extend
+  CLICK_GUARD = until;
+  const ours = (e) => (e.composedPath ? e.composedPath() : [e.target]).some((n) => n && n.nodeType === 1 && n.matches
+    && n.matches('.ecm, .ecr, .ecz, .ecm-toast, .ecm-light, #elitra-root, #elitra-console, [data-ec-draw]'));
+  const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick'];
+  const eat = (e) => { if (Date.now() < CLICK_GUARD && e.button === 0 && !ours(e)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  for (const t of types) W.addEventListener(t, eat, true);
+  const stop = () => { if (Date.now() < CLICK_GUARD) { setTimeout(stop, CLICK_GUARD - Date.now() + 5); return; } for (const t of types) W.removeEventListener(t, eat, true); };
+  setTimeout(stop, ms + 5);
+}
+
+// The dim around an open menu: transparent next to it, darker farther away (not much), fades in / out; follows the window's centre.
+// block: it also covers the page (radial menu): no hover effects of the site underneath, a padlock cursor; a click on it closes the menu
+function Vignette({ x, y, leaving, block, press }) {
+  return createPortal(<div className={'ecv' + (block ? ' ecv-block' : '') + (press ? ' ecv-press' : '') + (leaving ? ' ecv-out' : '')} style={{ '--vx': Math.round(x) + 'px', '--vy': Math.round(y) + 'px' }} />, pageHost());
+}
+
+// The right-click radial menu: 4 round Windows 7 (Aero) style buttons in a cross around the cursor (arrow keys pick them too, Esc and
+// the centre close).
+// the orbs' glyphs: small filled pictures on a 24x24 grid (drawn 30 px wide on the orb)
+const W = '#fff';
+const GLYPH = {
+  move: (  // four arrows
+    <g>
+      <path d="M12 6v12 M6 12h12" stroke={W} strokeWidth="2.6" strokeLinecap="round" fill="none" />
+      <path d="M12 1.2l4.1 4.6H7.9z M12 22.8l4.1-4.6H7.9z M1.2 12l4.6-4.1v8.2z M22.8 12l-4.6-4.1v8.2z" fill={W} stroke={W} strokeWidth=".8" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="2.2" fill={W} />
+    </g>
+  ),
+  draw: (  // a paintbrush with a wet tip
+    <g>
+      <path d="M13.6 10.4L20.6 3.4" stroke="#ffe0a8" strokeWidth="3.6" strokeLinecap="round" />
+      <path d="M13.6 10.4L20.6 3.4" stroke="#b86a2a" strokeWidth="1" strokeLinecap="round" opacity=".55" />
+      <path d="M11 13l3-3" stroke="#e4e7f0" strokeWidth="4.8" />
+      <path d="M11 13l3-3" stroke="#8d93a6" strokeWidth="1.2" />
+      <path d="M11.6 12.4c-2.6-1.6-6-.2-6.6 3.4-.3 1.9-1.2 3-2.6 3.9 3.6.9 7.8.3 9.6-2.6.9-1.5 1-3.2-.4-4.7z" fill={W} stroke="#6e0d50" strokeWidth=".9" strokeLinejoin="round" />
+      <path d="M5.6 17.2c.9-.2 1.9-.8 2.6-1.8" stroke="#ff7ad0" strokeWidth="1.4" strokeLinecap="round" fill="none" />
+    </g>
+  ),
+  prompt: (  // a talking head
+    <g>
+      <path d="M9.4 2.6C5.4 2.6 2.6 5.6 2.6 9.3c0 2 .7 3.3 1.3 4.4.5 1 .4 2 .1 3.1L3.2 21h6.9v-2.8h1.7c1.3 0 2.2-1 2.2-2.2v-2.3l1.7-.5c.5-.1.6-.6.3-1L14.2 9.6C14 5.4 12.4 2.6 9.4 2.6z" fill={W} />
+      <circle cx="9.6" cy="8.6" r="1.2" fill="#1c6e1c" />
+      <path d="M17.2 8.6a4.6 4.6 0 0 1 0 6.6 M20 5.8a8.6 8.6 0 0 1 0 12.2" stroke={W} strokeWidth="2.2" strokeLinecap="round" fill="none" />
+    </g>
+  ),
+  region: (  // a crop frame over a picture: choose a region first
+    <g>
+      <rect x="5.6" y="5.6" width="12.8" height="12.8" rx="1.2" fill="#ffffff2e" stroke={W} strokeWidth="1.6" strokeDasharray="2.6 2" />
+      <path d="M2 6.4V2h4.4 M17.6 2H22v4.4 M22 17.6V22h-4.4 M6.4 22H2v-4.4" stroke={W} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M8 16l2.8-3.4 2 2.2 1.6-1.8L17 16z" fill={W} />
+      <circle cx="14.4" cy="9.4" r="1.4" fill={W} />
+    </g>
+  ),
+  console: (  // a terminal window: title bar, dark screen, green prompt
+    <g>
+      <rect x="2.2" y="3.6" width="19.6" height="16.8" rx="2.6" fill="#141a26" stroke={W} strokeWidth="1.6" />
+      <path d="M3 7.6h18" stroke={W} strokeWidth="1.2" />
+      <circle cx="5.4" cy="5.7" r=".9" fill="#ff5f57" /><circle cx="8" cy="5.7" r=".9" fill="#febc2e" /><circle cx="10.6" cy="5.7" r=".9" fill="#28c840" />
+      <path d="M5.6 11l3 2.6-3 2.6" stroke="#5dff7a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M11 16.6h6" stroke="#5dff7a" strokeWidth="2" strokeLinecap="round" />
+    </g>
+  ),
+};
+const CONSOLE_OFF = ['#d5dde8', '#6a7a92', '#36404f'];  // the console orb while the console is closed: slate (open = bright blue)
+const PETALS = [  // c: the orb's light / dark / rim colour; no captions: draw on top, move right, region below, console left
+  { k: 'draw', label: 'Рисовать', tip: 'Рисовать, писать на странице и отправить Claude (правый Alt)', a: -90, key: 'ArrowUp', c: ['#ff9be4', '#d1239f', '#86105f'] },
+  { k: 'move', label: 'Двигать', tip: 'Двигать куски страницы (F2)', a: 0, key: 'ArrowRight', c: ['#ffd27a', '#f07c00', '#a85400'] },
+  { k: 'region', label: 'Регион', tip: 'Сначала обвести регион, потом окно рисования', a: 90, key: 'ArrowDown', c: ['#a3f08f', '#2a9d2a', '#16641a'] },
+  { k: 'console', label: 'Консоль', tip: 'Открыть / свернуть консоль (правый Ctrl)', a: 180, key: 'ArrowLeft', c: ['#9fd8ff', '#1f6fd1', '#123f80'] },
+];
+const ORB_R = 28, ORB_GAP = 3, ORB_D = Math.round((2 * ORB_R + ORB_GAP) / Math.SQRT2), ORB_S = ORB_D + ORB_R + 34;  // orb radius, gap between neighbours, centre distance, half box
+const radialAt = (m) => ({ x: Math.min(Math.max(m.x, ORB_S), innerWidth - ORB_S), y: Math.min(Math.max(m.y, ORB_S), innerHeight - ORB_S) });  // all on screen
+function Radial({ menu, elRef, onPick, onClose, consoleOpen }) {
+  // 4 glossy Aero orbs in a cross (top / right / bottom / left) on one radius around the cursor, 3 px between neighbours; the centre closes
+  const { x: cx, y: cy } = radialAt(menu);
+  useEffect(() => {
+    if (menu.leaving) return undefined;
+    const onKey = (e) => {
+      const p = PETALS.find((x) => x.key === e.key);
+      if (!p) return;
+      e.preventDefault(); e.stopPropagation();
+      onPick(p.k);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onPick, menu.leaving]);
+  const S = ORB_S;
+  const petals = PETALS.map((p) => (p.k !== 'console' ? p : consoleOpen
+    ? { ...p, label: 'Свернуть', tip: 'Консоль открыта: свернуть её (правый Ctrl)' }
+    : { ...p, c: CONSOLE_OFF, label: 'Консоль', tip: 'Консоль закрыта: открыть её (правый Ctrl)' }));
+  return (<>
+    {createPortal(
+    <div className={'ecr' + (menu.leaving ? ' ecr-leave' : '')} ref={elRef} style={{ left: cx, top: cy }} onContextMenu={(e) => e.preventDefault()}>
+      <svg className="ecr-ring" data-con={consoleOpen ? 'on' : 'off'} width={S * 2} height={S * 2} viewBox={`${-S} ${-S} ${S * 2} ${S * 2}`} style={{ left: -S, top: -S }}>
+        <defs>
+          {petals.map((p) => (
+            <radialGradient key={p.k} id={'ecr-b-' + p.k} cx=".5" cy=".28" r=".8">
+              <stop offset="0" stopColor={p.c[0]} /><stop offset=".55" stopColor={p.c[1]} /><stop offset="1" stopColor={p.c[2]} />
+            </radialGradient>
+          ))}
+          <linearGradient id="ecr-gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".75" /><stop offset="1" stopColor="#fff" stopOpacity=".05" /></linearGradient>
+        </defs>
+        <g className="ecr-mid" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+          <circle r={ORB_D - ORB_R - 1.5} />
+          <path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" />
+        </g>
+        {petals.map((p, i) => {
+          const t = (p.a * Math.PI) / 180, x = Math.round(ORB_D * Math.cos(t)), y = Math.round(ORB_D * Math.sin(t));
+          return (
+            <g key={p.k} className={'ecr-seg' + (menu.pop === p.k ? ' ecr-popped' : '')} role="button" tabIndex={0} aria-label={p.label} style={{ '--i': i }}
+              onClick={(e) => { e.stopPropagation(); onPick(p.k); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(p.k); } }}>
+              <g className="ecr-orb" transform={`translate(${x} ${y})`}>
+                <g className="ecr-orb-in">
+                  <circle className="ecr-face" r={ORB_R} fill={`url(#ecr-b-${p.k})`} stroke={p.c[2]} />
+                  <circle r={ORB_R - 1.5} fill="none" stroke="rgba(255,255,255,.55)" />
+                  <ellipse cx="0" cy={-ORB_R * 0.45} rx={ORB_R * 0.72} ry={ORB_R * 0.42} fill="url(#ecr-gl)" />
+                  <g className="ecr-glyph" transform="translate(-15.6 -15.6) scale(1.3)">{GLYPH[p.k]}</g>
+                </g>
+                {menu.pop === p.k ? (  // the pop: a ring and sparks flying out
+                  <g className="ecr-burst">
+                    <circle className="ecr-ring2" r={ORB_R} stroke={p.c[1]} />
+                    {Array.from({ length: 10 }, (_, j) => {
+                      const t2 = (j / 10) * Math.PI * 2, d = ORB_R + 22 + (j % 3) * 7;
+                      return <circle key={j} className="ecr-spark" r={j % 2 ? 2.6 : 3.6} fill={j % 3 ? p.c[0] : p.c[1]}
+                        style={{ '--dx': (Math.cos(t2) * d).toFixed(1) + 'px', '--dy': (Math.sin(t2) * d).toFixed(1) + 'px' }} />;
+                    })}
+                  </g>
+                ) : null}
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+    </div>, pageHost())}
+  </>);
 }
 
 // ------------------------------------------------------------------ session tabs
@@ -2658,7 +3183,35 @@ export default function App({ store }) {
   const [fontLocal, setFontLocal] = useState(() => normFont(ls('elitra-font:' + host)));
   const fontScale = store.prefs ? normFont(s.cprefs && s.cprefs.font) : fontLocal;
   const fontCtx = useMemo(() => ({ scale: fontScale, set(v) { const n = normFont(v); if (store.prefs) store.prefs.set({ font: n === 1 ? null : n }); else { setFontLocal(n); ls('elitra-font:' + host, n === 1 ? null : String(n)); } } }), [fontScale, store, host]);
-  const [draw, setDraw] = useState(false);  // the pen-drawing overlay (ui/Draw.jsx)
+  const [draw, setDraw] = useState(false);  // the old full-screen pen overlay: only where the right-click window is not (no page)
+  // drawing = the right-click window in drawing mode (ContextMenuHost), at the pointer
+  const openDraw = (region) => document.dispatchEvent(new CustomEvent('elitra-draw-window', { detail: { region: region === true } }));
+  useEffect(() => {  // right Alt tapped alone (no other key / click in between) toggles the pen overlay; AltGr+key characters stay as they were
+    let armed = false;
+    const down = (e) => {
+      if (e.code !== 'AltRight') { armed = false; return; }  // AltGr layouts (Polish...): Windows sends ControlLeft first, then AltRight with ctrlKey
+      if (e.repeat) return;
+      armed = !e.shiftKey && !e.metaKey;
+      e.preventDefault();  // with the keyup one: no browser menu focus on the Alt release
+    };
+    const up = (e) => {
+      if (e.code !== 'AltRight' || !armed) return;
+      armed = false;
+      e.preventDefault();
+      openDraw(true);  // right Alt: the region first, then the drawing window beside it
+    };
+    const cancel = () => { armed = false; };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('pointerdown', cancel, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+      window.removeEventListener('pointerdown', cancel, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, []);
   const [peek, setPeek] = useState(false);  // XS «Claude» button without ctx.expand: the console opens over the whole window
   const isFull = full || peek;
   const sized = !!(store.onCollapse || store.sized);  // the parent gives the console a fixed box
@@ -2671,7 +3224,7 @@ export default function App({ store }) {
   useEffect(() => { if (fullPref !== null && !store.poppedOut) setFullState(fullPref); }, [fullPref, store]);  // another tab switched it
   // «hide the console on a click outside it» (prefs `autohide`; the click listener itself lives in browser/mount.js)
   const [autohide, setAutohideState] = useState(() => !!(store.autohide && store.autohide.get()));
-  const autohidePref = s.cprefs ? s.cprefs.autohide === true : null;
+  const autohidePref = s.cprefs ? s.cprefs.pinned !== true : null;  // pinned (📌) = no autohide
   useEffect(() => { if (autohidePref !== null) setAutohideState(autohidePref); }, [autohidePref]);  // another tab switched it
   const toggleAutohide = useCallback(() => { const v = !autohide; setAutohideState(v); if (store.autohide) store.autohide.set(v); }, [autohide, store]);
   // quake mode (prefs `quake`; the drop-down window itself is browser/mount.js): the console on the left, its controls in a column on the right
@@ -2745,9 +3298,21 @@ export default function App({ store }) {
         status: m.id <= s.delivered ? 'delivered' : '⏳ ждёт Claude', color: '#d29922',
       } });
     }
+    for (const x of s.subs || []) {  // the subagents' steps (kept apart from the transcript's own numbering)
+      const t = Date.parse(x.ts);
+      rows.push({ t: isNaN(t) ? last : t, sub: x });
+    }
     rows.sort((a, b) => a.t - b.t);
-    return rows.map((x) => x.e).concat(s.local);
-  }, [s.feed, s.inbox, s.local, s.delivered]);
+    const out = [];  // consecutive steps of one agent become one card
+    for (const r of rows) {
+      if (!r.sub) { out.push(r.e); continue; }
+      const m = (s.subMeta || {})[r.sub.agent] || {};
+      const prev = out[out.length - 1];
+      if (prev && prev.kind === 'sub' && prev.agent === r.sub.agent) { prev.steps.push(r.sub); prev.running = !!m.running; continue; }
+      out.push({ key: 'sub-' + r.sub.key, kind: 'sub', agent: r.sub.agent, desc: m.desc || 'агент', model: m.model || '', running: !!m.running, ts: r.sub.ts, steps: [r.sub] });
+    }
+    return out.concat(s.local);
+  }, [s.feed, s.inbox, s.local, s.delivered, s.subs, s.subMeta]);
   const [chat, setChat] = useState('');  // key of the agent whose chat replaces the console (a temporary view), '' = the console
   const agents = s.tasks.filter((t) => t.kind === 'agent').map((t) => ({ ...t, akey: t.key || t.id }));
   useEffect(() => () => releasePageHost(store.doc || document), [store]);  // unmount: take the page-level host away
@@ -2778,6 +3343,9 @@ export default function App({ store }) {
         {store.poppedOut
           ? (store.popBack ? <button className="ec-pop ec-back" onClick={store.popBack} title="Вернуть на страницу" aria-label="Вернуть на страницу"><Ico d={ICO_BACK} /></button> : null)
           : (store.popOut ? <button className="ec-pop" onClick={store.popOut} title="В отдельное окно" aria-label="В отдельное окно"><Ico d={ICO_POP} /></button> : null)}
+        {store.poppedOut || !store.autohide ? null : <button className={'ec-fs ec-pin' + (autohide ? '' : ' on')} onClick={toggleAutohide}
+          title={autohide ? 'Закрепить: не прятать консоль по клику мимо неё' : 'Открепить: прятать консоль по клику мимо неё'} aria-label={autohide ? 'Закрепить' : 'Открепить'} aria-pressed={!autohide}>
+          <Ico d={autohide ? ICO_PIN_OFF : ICO_PIN} vb="0 0 24 24" /></button>}
         {store.poppedOut ? null : <button className="ec-fs" onClick={() => setFull(!isFull)} title={isFull ? 'Обычный размер' : 'На весь экран'} aria-label={isFull ? 'Обычный размер' : 'На весь экран'}><Ico d={isFull ? ICO_MIN : ICO_MAX} /></button>}
         {store.setShown ? <button className="ec-x" title="Закрыть консоль" aria-label="Закрыть консоль" onClick={() => store.setShown(false)}>✕</button> : null}
       </div>
@@ -2794,7 +3362,7 @@ export default function App({ store }) {
           <div className="ec-pane" hidden={!!termTab}>
             <Feed entries={consoleEntries} session={s.session} seq={s.sendSeq + '/' + qn + '/' + s.bump} height={height} limit={compact ? 6 : 0} store={store} onQuoteNo={quote}
               tail={<Questions s={s} store={store} />} />
-            <Composer store={store} text={text} setText={setText} onSend={store.send} onDraw={() => setDraw(true)}
+            <Composer store={store} text={text} setText={setText} onSend={store.send} onDraw={openDraw}
               placeholder={s.listening === false ? 'Claude не слушает: подождёт в очереди' : 'Написать Claude…'} />
           </div>
         )}
@@ -2807,7 +3375,7 @@ export default function App({ store }) {
         {live.length ? <span className="ec-bar ec-mini-bar"><i style={{ width: avg + '%' }} /></span> : null}
       </button>
       {draw ? <DrawOverlay store={store} host={pageHost()} onClose={() => setDraw(false)} /> : null}
-      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull} onDraw={() => setDraw(true)} quake={store.quake ? quake : null} onQuake={toggleQuake}
+      <Dots s={s} store={store} tasks={s.tasks} isFull={isFull} setFull={setFull} onDraw={openDraw} quake={store.quake ? quake : null} onQuake={toggleQuake}
         onChat={(t) => setChat(t.key || t.id)} dotState={dotState} sub={sub} />
       <Toasts s={s} store={store} />
       <Pills s={s} store={store} onOpen={(k) => { setChat(k); if (store.setShown) store.setShown(true); }} />

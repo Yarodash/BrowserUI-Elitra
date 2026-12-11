@@ -219,6 +219,10 @@ test('WebSocket: a page of another site cannot open it; this page and a program 
   page.ws.close();
   const prog = await wsOpen(s.id);
   prog.ws.close();
+  // the BrowserUI Elitra extension's service worker (the console's fast terminal): a page cannot send this Origin
+  const ext = await wsOpen(s.id, { Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' });
+  ext.ws.close();
+  await assert.rejects(wsOpen(s.id, { Origin: 'chrome-extension://' }), (e) => e.status === 403);
   await post(`/api/sessions/${s.id}/kill`);
 });
 
@@ -235,9 +239,11 @@ test('WebSocket: snapshot first, then live output; input and resize go to the pt
   await until(() => msgs.some((m) => m.t === 'out' && m.data.includes('IN:"\\t"')), 'key over ws');
   ws.send(JSON.stringify({ t: 'resize', cols: 110, rows: 33 }));
   await until(() => msgs.some((m) => m.t === 'resize' && m.cols === 110 && m.rows === 33), 'resize event');
+  ws.send(JSON.stringify({ t: 'ping' }));  // the extension's keepalive: no answer
   ws.send('not json');
   ws.send(JSON.stringify({ t: 'resize', cols: 1, rows: 1 }));
   await until(() => msgs.filter((m) => m.t === 'error').length >= 2, 'errors reported');
+  assert.ok(!msgs.some((m) => m.t === 'error' && m.error === 'unknown message'), 'ping is not an unknown message');
   // the cursors of the out messages continue the snapshot without a gap
   const outs = msgs.filter((m) => m.t === 'out');
   assert.ok(outs[0].cursor > snap.cursor);

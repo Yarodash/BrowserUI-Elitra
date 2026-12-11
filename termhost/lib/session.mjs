@@ -19,6 +19,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 
 export const LIMITS = { minCols: 20, maxCols: 500, minRows: 5, maxRows: 200 };
 const DEAD_KEPT = 30;
+const TYPING_MS = 1000;  // output this soon after input is the echo of a key: waitOutput answers without its settle
 /**
  * Private modes (DECSET / DECRST) the serialize addon does not restore but Claude Code sets: cursor visibility (25), the mouse report
  * encodings (1006 SGR, 1015, 1016: without them a reattached xterm reports the mouse in the X10 form Claude does not read), alternate
@@ -80,6 +81,7 @@ export class Session extends EventEmitter {
   constructor(o) {
     super();
     this.setMaxListeners(0);
+    this.typedAt = 0;  // when input was last written (waitOutput)
     this.id = o.id;
     this.folder = o.folder;
     this.title = o.title || path.basename(o.folder) || o.folder;
@@ -203,6 +205,7 @@ export class Session extends EventEmitter {
 
   write(data) {
     if (!this.alive) throw new HttpError(409, 'the session has ended');
+    this.typedAt = Date.now();
     this.pty.write(data);
   }
 
@@ -271,7 +274,8 @@ export class Session extends EventEmitter {
 
   /**
    * Waits until there is output after `cursor`, the session ends, `ms` pass or `signal` aborts. A short settle after the first chunk
-   * lets a burst arrive as one answer (fewer polls through panel.fetch).
+   * lets a burst arrive as one answer (fewer polls through panel.fetch); within TYPING_MS of input the answer goes at once instead
+   * (the echo of a key: a 20 ms timer is ~31 ms on Windows, half of the host's whole key-to-screen time).
    */
   waitOutput(cursor, ms, signal, settleMs = 20) {
     if (this.log.end > cursor || !this.alive || ms <= 0) return Promise.resolve();
@@ -287,7 +291,8 @@ export class Session extends EventEmitter {
       const onData = () => {
         clearTimeout(timer);
         this.off('data', onData);
-        timer = setTimeout(done, settleMs);
+        if (Date.now() - this.typedAt < TYPING_MS) setImmediate(done);  // the chunks of this same read still join it
+        else timer = setTimeout(done, settleMs);
       };
       timer = setTimeout(done, ms);
       this.on('data', onData);

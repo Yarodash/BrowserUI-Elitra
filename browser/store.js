@@ -4,9 +4,11 @@
 // Looks: the server extracts `const CSS` from ui/App.jsx (GET /api/style); the store applies it as a constructable
 // stylesheet and swaps it live, so a CSS edit never reloads the page.
 // Terminal sessions (termhost, 127.0.0.1:8791): their list and state come with /api/console (`terms`, `termhost`, origin rows
-// carry `term`); the terminal itself talks to the host through ctx.termFetch (panel.fetch; browser/term.js). The view: an origin
+// carry `term`); the terminal itself talks to the host through its WebSocket via the extension, else ctx.termFetch (panel.fetch;
+// browser/term.js). The view: an origin
 // run by the host shows its terminal or its chat (termChat: the term ids switched to the chat), a host session without an origin
 // yet (it asks its start questions) is a tab of its own (termView). Both are shared by all tabs like the viewed session.
+import { extSocket } from './term.js';
 
 const DRAFT_KEY = 'elitra-draft';
 const MAX_PHOTO = 10 * 1024 * 1024;
@@ -113,6 +115,8 @@ export function createStore(ctx) {
     inbox: [],           // [{id, ts, text}] the user's own messages from the server
     feed: [],            // [{key, kind: 'user'|'assistant'|'system', i, ts, text, mine?, lid?, status?, color?}]
     local: [],           // own messages not yet picked up by Claude (shown below the feed)
+    subs: [],            // [{key, agent, kind: 'text'|'tool', text, ts}] what the session's subagents wrote (shown in the feed, by time)
+    subMeta: {},         // agent id -> {desc, model, running}
     toasts: [],          // [{i, text, ts}] unread assistant messages to pop up while the console is closed (max 3)
     bump: 0,             // grows when a toast opens the console: the feed jumps to the bottom
     sendSeq: 0,          // grows with every message sent from here: the feed scrolls down
@@ -209,7 +213,8 @@ export function createStore(ctx) {
     polling = true;
     try {
       const sentAfter = after;
-      const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + pq());
+      const subTs = sessionId && after >= 0 ? state.subs.reduce((m, x) => (x.ts && x.ts > m ? x.ts : m), '') : '';  // subagent items newer than the ones held
+      const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + (subTs ? '&sa=' + encodeURIComponent(subTs) : '') + pq());
       if (g !== gen) return;  // the project was switched meanwhile: a new poll loop is running
       if (!d || d.error || !d.ui) throw new Error((d && d.error) || 'HTTP 404');
       if (sentAfter >= 0 && sessionId && d.session !== sessionId) {  // the cursor belonged to another transcript (a cached view, /clear): ask again from the end
@@ -255,6 +260,14 @@ export function createStore(ctx) {
       }
       if (moved.length) local = local.filter((l) => !moved.some((m) => m.lid === l.lid));
       if (incoming.length || sys.length || moved.length || first) feed = [...feed, ...incoming, ...sys, ...moved];
+      let subs = first ? [] : state.subs;
+      const freshSubs = (d.subs || []).map((x) => ({ key: 'a' + x.agent + '-' + x.n, agent: x.agent, kind: x.kind, text: x.text, ts: x.ts }));
+      if (freshSubs.length) {
+        const haveSub = new Set(subs.map((x) => x.key));
+        const add = freshSubs.filter((x) => !haveSub.has(x.key));
+        if (add.length) subs = subs.concat(add).slice(-600);
+      }
+      const subMeta = d.subagents ? { ...(first ? {} : state.subMeta), ...d.subagents } : (first ? {} : state.subMeta);
       if (originNotice && !originId) { feed = [...feed, { key: 'on' + Date.now(), kind: 'system', text: originNotice }]; originNotice = ''; }
       const aIn = incoming.filter((x) => x.kind === 'assistant');
       if (aIn.length) newestA = Math.max(newestA, ...aIn.map((x) => x.i));
@@ -273,7 +286,7 @@ export function createStore(ctx) {
       if (ctx.state) ctx.state.draft = state.draft;
       set({
         net: '', session: d.session || '', next: d.next, listening: d.listening, delivered: d.delivered,
-        buildError: d.build_error || '', toasts, ui, tasks, feed, local, inbox, projects: d.projects || state.projects, origins: d.origins || state.origins, taskWait, answered,
+        buildError: d.build_error || '', toasts, ui, tasks, feed, local, subs, subMeta, inbox, projects: d.projects || state.projects, origins: d.origins || state.origins, taskWait, answered,
         ...termsPatch(d),
       });
       if (Array.isArray(d.origins)) { const me = d.origins.find((o) => o.id === originId); if (me) originTerm = me.term ? me.term.id : ''; }
@@ -294,7 +307,7 @@ export function createStore(ctx) {
   // owns (feed, own posts, inbox, cursors, read markers, toasts) is kept together, so nothing mixes between sessions.
   // Keys: the session id, or 'p:<project>' for the project's default session. The sessions of the other tabs are filled in the
   // background, one at a time, a moment after the first poll (warm).
-  const SNAP_FIELDS = ['feed', 'local', 'inbox', 'toasts', 'agents', 'tasks', 'taskWait', 'answered', 'session', 'next', 'listening', 'delivered', 'ui'];
+  const SNAP_FIELDS = ['feed', 'local', 'subs', 'subMeta', 'inbox', 'toasts', 'agents', 'tasks', 'taskWait', 'answered', 'session', 'next', 'listening', 'delivered', 'ui'];
   const SNAP_MAX = 8;
   const snaps = new Map();  // key -> {sessionId, after, inboxAfter, lastPeople, pending, toastTop, newestA, readNow, readPosted, st}
   const viewKey = () => originId || 'p:' + projectId;
@@ -341,7 +354,7 @@ export function createStore(ctx) {
           lastPeople: ((d.ui.thread && d.ui.thread.people) || []).map((p) => p.name), pending: [],
           toastTop: top, newestA: top, readNow: rd, readPosted: -1,
           st: {
-            feed: items, local: [], inbox: inboxOn ? d.inbox || [] : [], toasts: [], agents: {}, tasks: d.tasks || [], taskWait: {}, answered: {},
+            feed: items, local: [], subs: (d.subs || []).map((x) => ({ key: 'a' + x.agent + '-' + x.n, agent: x.agent, kind: x.kind, text: x.text, ts: x.ts })), subMeta: d.subagents || {}, inbox: inboxOn ? d.inbox || [] : [], toasts: [], agents: {}, tasks: d.tasks || [], taskWait: {}, answered: {},
             session: d.session, next: d.next, listening: d.listening, delivered: d.delivered, ui: d.ui,
           },
         });
@@ -777,7 +790,7 @@ export function createStore(ctx) {
     after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
     toastTop = newestA = readNow = readPosted = -1;
     snaps.clear();
-    set({ connected: false, feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1, listening: null, delivered: 0, net: '' });
+    set({ connected: false, feed: [], local: [], subs: [], subMeta: {}, inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1, listening: null, delivered: 0, net: '' });
     if (ctx.setShown) ctx.setShown(false);  // the console (page or Picture-in-Picture window) closes
     recSync();
     refreshOrigins();
@@ -794,7 +807,7 @@ export function createStore(ctx) {
     after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
     clearTimeout(pollTimer);
     set({
-      ...extra, feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
+      ...extra, feed: [], local: [], subs: [], subMeta: {}, inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
       listening: null, delivered: 0, ui: { title: '', pinned: [], task: null, questions: [], thread: null, epics: [] },
     });
     poll();
@@ -811,7 +824,7 @@ export function createStore(ctx) {
     after = -1; sessionId = null; inboxAfter = -1; lastPeople = null; pending.length = 0;
     clearTimeout(pollTimer);
     set({
-      proj: id, origin: '', feed: [], local: [], inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
+      proj: id, origin: '', feed: [], local: [], subs: [], subMeta: {}, inbox: [], toasts: [], agents: {}, tasks: [], taskWait: {}, answered: {}, session: '', next: -1,
       listening: null, delivered: 0, ui: { title: '', pinned: [], task: null, questions: [], thread: null, epics: [] },
     });
     poll();
@@ -844,6 +857,8 @@ export function createStore(ctx) {
   }
   // the host's API for browser/term.js and the forms (null on a page without panel.fetch: the standalone page links to the host's own)
   const termApi = ctx.termFetch ? { get: (p) => tcall(p), post: (p, body) => tcall(p, { method: 'POST', body }) } : null;
+  // the fast way to it: its WebSocket through the BrowserUI Elitra extension (browser/term.js extSocket; the poll way without it)
+  const termSocket = termApi && typeof window !== 'undefined' ? extSocket(window, termPort) : null;
   function termsPatch(d) {
     const patch = {};
     if (Array.isArray(d.terms)) patch.terms = JSON.stringify(d.terms) === JSON.stringify(state.terms) ? state.terms : d.terms;
@@ -1026,7 +1041,7 @@ export function createStore(ctx) {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, minimize: ctx.minimize, refit: ctx.refit, autohide: ctx.autohide, quake: ctx.quake, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, asset, hold, answer, pin, unpin, taskAction, siteDraft, themes, themePreviews, setTheme, userEvents, setUserEvents, sendContext, startMic,
     setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, closeTab, renameTab,
-    termApi, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, restartTerm, termFolders, termResumable, termSubagents,
+    termApi, termSocket, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, restartTerm, termFolders, termResumable, termSubagents,
     prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,
     draftKey: DRAFT_KEY,
   };

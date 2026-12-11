@@ -4,7 +4,7 @@
 //  - resize: only the newest size goes out; a 404 (the session was removed) ends the connection.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTermConn, queueInput } from '../browser/term.js';
+import { createTermConn, queueInput, resetSocketWay } from '../browser/term.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 2000) => {
@@ -90,4 +90,90 @@ test('close stops polling and input', async () => {
   await sleep(30);
   assert.equal(api.calls.length, 0);
   assert.equal(api.gets.length, 3);
+});
+
+// ------------------------------------------------------------------ the socket way (extension -> host WebSocket)
+function fakeSock({ refuse = false, silent = false } = {}) {
+  const f = { opens: [], sent: [], closed: 0, h: null };
+  f.open = (session, scrollback, h) => {
+    f.opens.push([session, scrollback]);
+    f.h = h;
+    if (refuse) setTimeout(() => h.onClose('refused'), 5);
+    else if (!silent) setTimeout(() => h.onOpen(), 5);
+    return { send: (m) => f.sent.push(m), close: () => { f.closed++; } };
+  };
+  return f;
+}
+
+test('socket: snapshot resets, pushed output and size go straight to the view; input / keys / resize go out at once', async () => {
+  resetSocketWay();
+  const api = fakeApi();
+  const f = fakeSock();
+  const seen = { reset: [], data: [], size: [], state: [] };
+  const c = createTermConn(api, 'abcd1234', {
+    onReset: (r) => seen.reset.push([r.data, r.cols, r.rows, r.state, r.alive]), onData: (d) => seen.data.push(d),
+    onSize: (a, b) => seen.size.push([a, b]), onState: (s, alive) => seen.state.push([s, alive]), onError: () => {},
+  }, f.open);
+  c.input('early');  // before the snapshot: kept, sent after it
+  await sleep(10);
+  f.h.onMessage({ t: 'snapshot', data: 'SNAP', cols: 80, rows: 24, cursor: 3, session: { state: 'idle' } });
+  f.h.onMessage({ t: 'out', cursor: 5, data: 'ab' });
+  f.h.onMessage({ t: 'resize', cols: 90, rows: 30 });
+  f.h.onMessage({ t: 'state', session: { state: 'busy' } });
+  f.h.onMessage({ t: 'exit', code: 0, session: { state: 'dead' } });
+  c.input('x');
+  c.keys(['Escape']);
+  c.resize(100, 40);
+  assert.equal(c.way, 'socket');
+  assert.deepEqual(f.opens, [['abcd1234', 3000]]);
+  assert.deepEqual(seen.reset, [['SNAP', 80, 24, 'idle', true]]);
+  assert.deepEqual(seen.data, ['ab']);
+  assert.deepEqual(seen.size, [[90, 30]]);
+  assert.deepEqual(seen.state, [['idle', true], ['busy', true], ['dead', false]]);
+  assert.deepEqual(f.sent, [{ t: 'in', data: 'early' }, { t: 'in', data: 'x' }, { t: 'keys', keys: ['Escape'] }, { t: 'resize', cols: 100, rows: 40 }]);
+  assert.equal(api.gets.length, 0, 'no polls');
+  c.close();
+  assert.equal(f.closed, 1);
+});
+
+test('socket refused before its snapshot: the poll way, with what was typed; later connections poll at once', async () => {
+  resetSocketWay();
+  const api = fakeApi();
+  const f = fakeSock({ refuse: true });
+  const c = createTermConn(api, 'abcd1234', { onReset() {}, onData() {}, onGone() {} }, f.open);
+  c.input('hi');
+  await until(() => api.gets.length >= 1, 'polling');
+  assert.equal(c.way, 'poll');
+  await until(() => api.calls.some(([p, b]) => p.endsWith('/input') && b.data === 'hi'), 'early input posted');
+  const f2 = fakeSock();
+  const c2 = createTermConn(fakeApi(), 'abcd1234', { onReset() {}, onData() {} }, f2.open);
+  assert.equal(c2.way, 'poll');
+  assert.equal(f2.opens.length, 0);
+  c.close(); c2.close();
+});
+
+test('socket that never answers (no extension): the poll way after a while', async () => {
+  resetSocketWay();
+  const api = fakeApi();
+  const f = fakeSock({ silent: true });
+  const c = createTermConn(api, 'abcd1234', { onReset() {}, onData() {} }, f.open);
+  assert.equal(c.way, 'socket');
+  await until(() => c.way === 'poll', 'fell back', 4000);
+  assert.equal(f.closed, 1, 'the silent socket is closed');
+  c.close();
+});
+
+test('socket that worked and broke: opened again', async () => {
+  resetSocketWay();
+  const f = fakeSock();
+  const resets = [];
+  const c = createTermConn(fakeApi(), 'abcd1234', { onReset: (r) => resets.push(r.data), onData() {} }, f.open);
+  await sleep(10);
+  f.h.onMessage({ t: 'snapshot', data: 'A', cols: 80, rows: 24, session: { state: 'idle' } });
+  f.h.onClose('host restarted');
+  assert.equal(f.opens.length, 2);
+  f.h.onMessage({ t: 'snapshot', data: 'B', cols: 80, rows: 24, session: { state: 'idle' } });
+  assert.deepEqual(resets, ['A', 'B']);
+  assert.equal(c.way, 'socket');
+  c.close();
 });

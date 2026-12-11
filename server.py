@@ -2,6 +2,8 @@
 
 GET /api/console?after=N[&tail=K] -> {"session", "next", "items": [{"i", "kind", "text"}]}  kinds: user, assistant,
                                      tool, result; tail: only the last K items
+  also "subs": [{"agent", "kind": "text"|"tool", "text", "ts", "n"}] + "subagents": {agent: {desc, model, running}}: what the
+  subagents of the session wrote (<session>/subagents/agent-*.jsonl); &sa=<ISO ts> only items with ts >= sa (else the last 300)
 Run: python server.py [--session ID]   (without --session: the newest transcript of any project)
 GET /health               -> ok
 GET /                     -> a standalone page with the same console
@@ -172,7 +174,16 @@ def change_ui(p, fn):
     return read_ui(p)
 
 
-WATCHED = ("ui/*.jsx", "browser/entry.jsx", "browser/store.js", "browser/mount.js")
+WATCHED = ("ui/*.jsx", "ui/*.js", "browser/entry.jsx", "browser/store.js", "browser/mount.js", "browser/term.js")
+HOLD = ROOT / "browser" / ".deploy-hold"   # while it exists nothing is built or deployed; removing it deploys once (PROTOCOL.md)
+HOLD_MAX = 30 * 60                          # a forgotten hold file stops counting after 30 min (its mtime): never block deploys for good
+
+
+def deploy_held():
+    try:
+        return time.time() - HOLD.stat().st_mtime < HOLD_MAX
+    except OSError:
+        return False
 
 
 SITES = ROOT / "sites"
@@ -293,7 +304,8 @@ def build_id():
 
 
 def watch_and_build():
-    """Rebuild and deploy when a source file changes (polls mtimes twice a second)."""
+    """Rebuild and deploy when a source file changes (polls mtimes twice a second), as one whole chunk: only after the sources
+    were quiet for 4 s and browser/.deploy-hold is gone; a failed build deploys nothing (the last good bundle stays live)."""
     def stamp():
         return sorted((str(p), p.stat().st_mtime) for pat in WATCHED for p in ROOT.glob(pat))
     last = stamp()
@@ -306,7 +318,7 @@ def watch_and_build():
         if now == last:
             continue
         quiet = time.time()  # an agent saves a file several times in a row: build once, after 4 s without changes
-        while time.time() - quiet < 4:  # (each build reloads every open page)
+        while time.time() - quiet < 4 or deploy_held():  # (each build reloads every open page); held: wait for the editor
             time.sleep(0.5)
             try:
                 again = stamp()
@@ -316,7 +328,7 @@ def watch_and_build():
                 now, quiet = again, time.time()
         last = now
         r = subprocess.run([sys.executable, "-I", str(ROOT / "build.py"), "--deploy"], cwd=ROOT,
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=CNW)
         BUILD["error"] = (r.stderr or r.stdout).strip() if r.returncode else None
         print(time.strftime("%H:%M:%S"), (r.stdout or r.stderr).strip(), flush=True)
 
@@ -422,7 +434,59 @@ def read_mark(p, session, upto):
         return r["upto"]
 
 
-def render(path):
+def sub_line(line, items):
+    """One line of a subagent transcript (<session>/subagents/agent-<id>.jsonl): its texts and a short line per tool call."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return
+    if d.get("type") != "assistant" or d.get("isMeta"):
+        return
+    content = (d.get("message") or {}).get("content")
+    for b in content if isinstance(content, list) else []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and (b.get("text") or "").strip():
+            items.append({"kind": "text", "text": clip(b["text"]), "ts": d.get("timestamp"), "n": len(items)})
+        elif b.get("type") == "tool_use":
+            items.append({"kind": "tool", "text": tool_summary(b), "ts": d.get("timestamp"), "n": len(items)})
+
+
+SUB_MAX = 300  # the newest items of all subagents sent on the first poll
+
+
+def subagents(path, since=""):
+    """What the subagents of this session wrote: ({agent id: {desc, model, running}}, [{agent, kind: text|tool, text, ts, n}]),
+    items with ts >= since (ISO; the client dedupes by agent+n), oldest first. Claude Code keeps them in
+    <session>/subagents/agent-<id>.jsonl (+ .meta.json: description, model, finished)."""
+    meta, out = {}, []
+    folder = path.parent / path.stem / "subagents"
+    try:
+        files = sorted(folder.glob("agent-*.jsonl"))
+    except OSError:
+        return meta, out
+    for f in files:
+        aid = f.stem[len("agent-"):]
+        try:
+            m = json.loads(f.with_suffix(".meta.json").read_text(encoding="utf-8"))
+            if not isinstance(m, dict):
+                m = {}
+        except (OSError, ValueError):
+            m = {}
+        items = render(f, sub_line)
+        try:
+            fresh = time.time() - f.stat().st_mtime < 180
+        except OSError:
+            fresh = False
+        meta[aid] = {"desc": str(m.get("description") or m.get("agentType") or "агент")[:120], "model": str(m.get("model") or ""),
+                     "running": bool(fresh and not m.get("finished"))}
+        out += [{"agent": aid, **it} for it in items if (it.get("ts") or "") >= since]
+    out.sort(key=lambda it: it.get("ts") or "")
+    return meta, out[-SUB_MAX:] if not since else out
+
+
+def render(path, line_fn=None):
+    line_fn = line_fn or render_line
     key = str(path)
     with RENDER_LOCK:
         try:
@@ -433,7 +497,7 @@ def render(path):
         if c is None or size < c["pos"]:
             c = {"pos": 0, "rest": b"", "items": []}
             RENDER_CACHE[key] = c
-            while len(RENDER_CACHE) > 16:  # the oldest cached transcript goes first
+            while len(RENDER_CACHE) > 64:  # (main transcripts + subagent files) the oldest cached transcript goes first
                 RENDER_CACHE.pop(next(iter(RENDER_CACHE)))
         if size > c["pos"]:
             with open(path, "rb") as f:
@@ -444,7 +508,7 @@ def render(path):
             c["rest"] = lines.pop()  # no newline yet: Claude Code is still writing it
             for raw in lines:
                 if raw.strip():
-                    render_line(raw.decode("utf-8", "replace"), c["items"])
+                    line_fn(raw.decode("utf-8", "replace"), c["items"])
         return c["items"]
 
 
@@ -495,6 +559,30 @@ class Handler(BaseHTTPRequestHandler):
     def trusted(self):
         return bool(self.headers.get("X-Claude-Page-Script"))
 
+    def site_script_refusal(self, origin=""):
+        """A site's page script (panel.fetch, X-Claude-Page-Script: <its id>; not the Elitra console itself) may reach Elitra /
+        Claude only from a tab bound to a console (🔗): the userscript (3.33+) then adds X-Claude-Bind (the bound session,
+        'main' = the main one) and X-Claude-Tab. Unbound tab (or an older userscript): refused, nothing reaches any session.
+        A message goes only to the bound session. -> error text, or '' when allowed."""
+        sid = self.headers.get("X-Claude-Page-Script") or ""
+        if sid == "elitra-console" or sid not in site_script_ids():
+            return ""  # the console, local tools (inbox-watch, elitra-mcp, …)
+        bind = (self.headers.get("X-Claude-Bind") or "").strip()
+        if not bind:
+            return "вкладка не подвязана к консоли (🔗): скрипт сайта не может обращаться к Elitra / Claude"
+        target = default_session() if bind == "main" else bind
+        if bind != "main":
+            bb = sys.modules.get("elitra_bridge")
+            tab = self.headers.get("X-Claude-Tab") or ""
+            if bb is not None:
+                with bb.cv:
+                    t = bb.tabs.get(tab)
+                    if not t or t.get("owner") != bind:
+                        return "вкладка не подвязана к этой сессии"
+        if origin and origin != target:
+            return "скрипт сайта пишет только в сессию, к которой подвязана вкладка"
+        return ""
+
     def send_json(self, obj, code=200):
         self.send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
@@ -512,6 +600,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self.send_json({"error": "bad json"}, 400)
+        why = self.site_script_refusal(str(data.get("origin") or (parse_qs(urlparse(self.path).query).get("origin") or [""])[0]))
+        if why:
+            return self.send_json({"error": why}, 403)
+        if (self.headers.get("X-Claude-Page-Script") or "") in site_script_ids() and not data.get("origin") and path == "/api/send":
+            bind = self.headers.get("X-Claude-Bind") or ""
+            if bind and bind != "main":
+                data["origin"] = bind  # no origin: to the session the tab is bound to
         if path.startswith("/api/projects/"):
             return self.projects_post(path, data)
         if path.startswith("/api/origins/"):
@@ -702,6 +797,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.send(403, "forbidden", "text/plain")
         url = urlparse(self.path)
+        why = self.site_script_refusal((parse_qs(url.query).get("origin") or [""])[0])
+        if why:
+            return self.send_json({"error": why}, 403)
         p = resolve_proj((parse_qs(url.query).get("project") or ["elitra"])[0], (parse_qs(url.query).get("origin") or [""])[0])
         if p is None and url.path in ("/api/inbox", "/api/agent", "/api/console"):
             return self.send_json({"error": "нет такого проекта или origin"}, 404)
@@ -808,7 +906,8 @@ class Handler(BaseHTTPRequestHandler):
             inbox = [{"id": m["id"], "ts": m.get("iso"), "text": m["text"]} for m in inbox[-200:]]
             origins = origins_info()
             terms = term_link(origins)  # the terminal sessions (termhost), paired with their origins
-            body = {"session": path.stem if path else None, "next": len(items) - 1,
+            sub_meta, subs = subagents(path, (q.get("sa") or [""])[0][:40]) if path else ({}, [])
+            body = {"session": path.stem if path else None, "next": len(items) - 1, "subagents": sub_meta, "subs": subs,
                     "listening": origin_live(p.d["origin"]) if p.d.get("origin") else time.time() - p.state["watcher_seen"] < 6,
                     "delivered": p.state["delivered"], "project": p.id, "origin": p.d.get("origin"), "origins": origins,
                     "terms": terms, "termhost": termhost_state(),
@@ -1180,12 +1279,12 @@ def origin_stop(sid):
     elif o.get("claude_pid") and time.time() - o.get("seen", 0) < ORIGIN_LIVE_S:
         pid = int(o["claude_pid"])
         try:  # only a claude / node process: a stale pid may belong to something else by now
-            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10).stdout
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10, creationflags=CNW).stdout
         except (OSError, subprocess.SubprocessError) as e:
             return {"ok": False, "error": f"tasklist: {e}"}
         if not re.search(r'^"(claude|node)[^"]*"', out.strip(), re.I):
             return {"ok": False, "error": f"процесс {pid} не claude: не трогаю"}
-        r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, timeout=15)
+        r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, timeout=15, creationflags=CNW)
         if r.returncode != 0:
             return {"ok": False, "error": "taskkill: " + (r.stderr or r.stdout).strip()[:200]}
         how = "процесс claude остановлен"
@@ -1208,6 +1307,22 @@ def origin_proj(sid):
         p = ORIGIN_PROJS[sid] = Proj({"id": "o-" + sid[:8], "name": Path(cwd).name or sid[:8], "path": cwd,
                                       "session": sid, "origin": sid})
     return p
+
+
+_SITE_IDS = {"at": 0.0, "ids": frozenset()}
+
+
+def site_script_ids():
+    """The ids of the saved page scripts (data/page-scripts/index.json), re-read at most every 5 s."""
+    now = time.time()
+    if now - _SITE_IDS["at"] > 5:
+        try:
+            lst = json.loads((ROOT / "data" / "page-scripts" / "index.json").read_text(encoding="utf-8"))
+            _SITE_IDS["ids"] = frozenset(str(x.get("id")) for x in lst if isinstance(x, dict) and x.get("id"))
+        except (OSError, ValueError, AttributeError):
+            pass
+        _SITE_IDS["at"] = now
+    return _SITE_IDS["ids"]
 
 
 def default_session():

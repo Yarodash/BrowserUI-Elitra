@@ -296,7 +296,8 @@ def check_js(code):
     try:
         tmp.write_text("(async function (panel) {\n" + code + "\n});\n", encoding="utf-8")
         r = subprocess.run([node, "--check", str(tmp)], capture_output=True, text=True, timeout=20,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # the server is pythonw (no console): without this node.exe flashes a console window on every script_save
         if r.returncode == 0:
             return None
         err = r.stderr.replace(str(tmp), "<script>")

@@ -172,7 +172,7 @@ export function TermView({ store, s, id, t, onChat }) {
     };
     const want = () => doc.visibilityState === 'visible' && !!boxRef.current && boxRef.current.offsetWidth > 0;
     const sync = () => {
-      if (want()) { if (!st.conn) st.conn = createTermConn(api, id, cb); } else if (st.conn) { st.conn.close(); st.conn = null; }
+      if (want()) { if (!st.conn) st.conn = createTermConn(api, id, cb, store.termSocket); } else if (st.conn) { st.conn.close(); st.conn = null; }
     };
     const subs = [
       term.onData((d) => { if (st.conn) st.conn.input(d); }),

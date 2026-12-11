@@ -174,6 +174,25 @@ test('waitOutput: resolves on output, on exit, on timeout and on abort', async (
   assert.ok(Date.now() - t < 100, 'an ended session: at once');
 });
 
+test('waitOutput: right after typing the answer goes at once (echo), else a short settle gathers a burst', async () => {
+  const m = manager();
+  managers.push(m);
+  const s = m.create({ folder: work, cols: 80, rows: 24 });
+  await until(() => text(s).includes('FAKE READY'), 'ready');
+  const wake = async () => {  // ms from an output chunk to waitOutput resolving
+    const cur = s.log.end;
+    let t = 0;
+    setTimeout(() => { t = performance.now(); s.output('.'); }, 10);
+    await s.waitOutput(cur, 5000);
+    return performance.now() - t;
+  };
+  assert.ok(await wake() >= 15, 'nothing typed: settles');
+  s.write('z');
+  await until(() => text(s).includes('IN:"z"'), 'echo');
+  assert.ok(await wake() < 8, 'typed just now: at once');
+  s.write('q');
+});
+
 test('kill ends the process; remove forgets only a dead session', async () => {
   const m = manager();
   managers.push(m);

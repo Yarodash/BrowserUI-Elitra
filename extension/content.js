@@ -8,6 +8,9 @@
 //                                              gains nothing by posting it. First we answer {__elitra:'ack', id}: the
 //                                              userscript then knows the extension is here and waits for the capture.
 // pushes: {__elitra:'tabs-changed'}; on load we announce {__elitra:'res', id:null, ok:true, data:{version, announce:true}}.
+// Terminal sockets (1.3.0, only pages that carry the console): page -> {__elitra:'term', op:'open', cid, port, session, scrollback}
+//   | {op:'send', cid, raw} | {op:'close', cid}; we answer {__elitra:'term-ev', cid, ev:'open'|'msg'|'close', raw?, reason?}.
+//   Each cid is a runtime port to the service worker, which holds the WebSocket to the terminal host (browser/term.js extSocket).
 (() => {
   // After the extension reloads, background.js injects this file again into open tabs; the orphaned old copy (same
   // window) has a dead chrome.runtime and steps aside, a live copy keeps its place.
@@ -46,6 +49,42 @@
     answer(d.id, await send(d.cmd === 'activate' ? { cmd: 'activate', tabId: d.tabId } : { cmd: d.cmd }));
   };
   window.addEventListener('message', onMessage);
+
+  // terminal sockets: cid -> runtime port (the service worker holds the WebSocket)
+  const terms = new Map();
+  const termEv = (cid, o) => post(Object.assign({ __elitra: 'term-ev', cid }, o));
+  const onTerm = (e) => {
+    if (!alive()) { window.removeEventListener('message', onTerm); return; }
+    const d = e.data;
+    if (e.source !== window || !d || d.__elitra !== 'term' || typeof d.cid !== 'string' || !d.cid || d.cid.length > 64) return;
+    if (d.op === 'open') {
+      if (terms.has(d.cid)) return;
+      if (!hasConsole()) return termEv(d.cid, { ev: 'close', reason: 'нет консоли на странице' });
+      let port;
+      try { port = chrome.runtime.connect({ name: 'elitra-term' }); } catch (err) { return termEv(d.cid, { ev: 'close', reason: String(err.message || err) }); }
+      terms.set(d.cid, port);
+      port.onMessage.addListener((m) => {
+        if (!m) return;
+        if (m.ev === 'msg') termEv(d.cid, { ev: 'msg', raw: m.raw });
+        else if (m.ev === 'open') termEv(d.cid, { ev: 'open' });
+        else if (m.ev === 'close') { terms.delete(d.cid); termEv(d.cid, { ev: 'close', reason: m.reason }); try { port.disconnect(); } catch (_) { /* gone */ } }
+      });
+      port.onDisconnect.addListener(() => {  // the worker went away (extension reloaded): the page opens again
+        if (terms.get(d.cid) !== port) return;
+        terms.delete(d.cid);
+        termEv(d.cid, { ev: 'close', reason: 'расширение отключилось' });
+      });
+      port.postMessage({ op: 'open', port: d.port, session: d.session, scrollback: d.scrollback });
+    } else if (d.op === 'send') {
+      const port = terms.get(d.cid);
+      if (port && typeof d.raw === 'string') { try { port.postMessage({ op: 'send', raw: d.raw }); } catch (_) { /* gone */ } }
+    } else if (d.op === 'close') {
+      const port = terms.get(d.cid);
+      terms.delete(d.cid);
+      if (port) { try { port.disconnect(); } catch (_) { /* gone */ } }
+    }
+  };
+  window.addEventListener('message', onTerm);
 
   try {
     chrome.runtime.onMessage.addListener((m) => {

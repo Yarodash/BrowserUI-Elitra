@@ -48,9 +48,13 @@ const setMin = (v) => {
 // autohide: a primary click on the page outside the console collapses it into the button (prefs `autohide` = true / null; the listener is below)
 const AUTOHIDE_KEY = 'elitra-autohide:' + location.host;
 const getAutohideOld = () => (prefs.on() ? prefs.get('autohide') === true : localStorage.getItem(AUTOHIDE_KEY) === '1');
-const getAutohide = () => true;   // click outside the console closes it (asked; no collapse-to-button any more)
+// a click outside the console closes it (asked), unless it is pinned: the 📌 button of the console's header (prefs `pinned` = true / null)
+const PIN_KEY = 'elitra-pin:' + location.host;
+const getPinned = () => (prefs.on() ? prefs.get('pinned') === true : localStorage.getItem(PIN_KEY) === '1');
+const getAutohide = () => !getPinned();
 const setAutohide = (v) => {
-  if (prefs.on()) { if ((prefs.get('autohide') === true) !== !!v) prefs.set({ autohide: v ? true : null }); } else if (v) localStorage.setItem(AUTOHIDE_KEY, '1'); else localStorage.removeItem(AUTOHIDE_KEY);
+  const p = !v;
+  if (prefs.on()) { if (getPinned() !== p) prefs.set({ pinned: p ? true : null }); } else if (p) localStorage.setItem(PIN_KEY, '1'); else localStorage.removeItem(PIN_KEY);
 };
 // quake mode: the floating console is a full-width drop-down from the top edge (Quake 3), ` (ё) slides it down / up; the controls sit in a
 // column on its right (ui/App.jsx .ec-quake). prefs `quake` = true / null; its height is `qh` (px) in the saved geometry
@@ -172,6 +176,13 @@ const isOpen = () => getOpen() && !windowMode();
 const typingNow = () => Date.now() - (window.__elitraTyping || 0) < 3000 ||
   !!(float && isOpen() && float.win.contains(document.activeElement));
 
+// the right-click radial menu / prompt window / drawing window (ui/App.jsx: .ecr, .ecm, [data-ec-draw]) is open: a reload would lose
+// the region, the strokes and the half-written text, so the new build waits until it is closed
+const uiBusyNow = () => {
+  const docs = [document]; if (float && float.win && float.win.ownerDocument !== document) docs.push(float.win.ownerDocument);
+  return docs.some((d) => !!d.querySelector('.ecr, .ecm, [data-ec-draw]'));
+};
+
 let sawPlayer = false;  // sticky: a page that showed a player once stays "a film page" (scenes animate / shrink the player)
 const watchingNow = () => {
   if (!sawPlayer) sawPlayer = [...document.querySelectorAll('iframe, video')].some((f) => { const r = f.getBoundingClientRect(); return r.width >= 400 && r.height >= 220; });
@@ -186,7 +197,7 @@ function onPoll(d) {
   if (!d.build || d.build === ELITRA_BUILD || reloadTimer) return;
   if (sessionStorage.getItem(RELOADED_KEY) === d.build) return;  // reloaded once already: the bridge lags, no loop
   reloadTimer = setTimeout(function tryReload() {
-    if (typingNow()) { reloadTimer = setTimeout(tryReload, 1000); return; }
+    if (typingNow() || uiBusyNow()) { reloadTimer = setTimeout(tryReload, 1000); return; }
     // not in the middle of a film: a playing video, fullscreen, a page scene that asked (data-elitra-no-reload) or an
     // embedded player (a big iframe, e.g. a film site) — the new build then comes with the next page load
     if (watchingNow()) { reloadTimer = setTimeout(tryReload, 5000); return; }
@@ -778,23 +789,27 @@ on(document, 'keydown', (e) => {
   e.preventDefault();
   float.minimize();
 }, true);
-// right Alt / right Ctrl pressed and released ALONE: show / hide the console too (works while typing: alone they type nothing).
-// A key pressed in between (AltGr+letter, Ctrl+C, ...) or a mouse button cancels it, so the usual shortcuts keep working.
+// right Ctrl pressed and released ALONE: show / hide the console too (works while typing: alone it types nothing).
+// A key pressed in between (Ctrl+C, ...) or a mouse button cancels it, so the usual shortcuts keep working.
+// (right Alt alone is the pen-drawing overlay: ui/App.jsx)
 let soloKey = '';
 on(document, 'keydown', (e) => {
-  if ((e.code === 'AltRight' || e.code === 'ControlRight') && !e.repeat) { soloKey = (e.code === 'AltRight' ? e.shiftKey || e.metaKey : e.shiftKey || e.metaKey || e.altKey) ? '' : e.code; if (e.code === 'AltRight') e.preventDefault(); return; }
-  if (e.code === 'ControlLeft' && soloKey === 'AltRight') return;   // AltGr on Windows = ControlLeft + AltRight
+  if (e.code === 'ControlRight' && !e.repeat) { soloKey = e.shiftKey || e.metaKey || e.altKey ? '' : e.code; return; }
   if (!e.repeat) soloKey = '';
 }, true);
 on(document, 'pointerdown', () => { soloKey = ''; }, true);
 on(window, 'blur', () => { soloKey = ''; });
 on(document, 'keyup', (e) => {
-  if (e.code !== soloKey) { if (e.code !== 'ControlLeft') soloKey = ''; return; }
+  if (e.code !== soloKey) { soloKey = ''; return; }
   soloKey = '';
-  if (e.code === 'AltRight') e.preventDefault();   // no browser menu focus on the Alt release
   if (!float || pip || !float.isOpen) return;
   if (float.isOpen()) float.minimize(); else float.show(true);
 }, true);
+// the right-click radial menu's «Консоль» petal (ui/App.jsx Radial): show / hide the console like right Ctrl
+on(document, 'elitra-console-toggle', () => {
+  if (!float || pip || !float.isOpen) return;
+  if (float.isOpen()) float.minimize(); else float.show(true);
+});
 for (const t of ['yt-navigate-finish', 'turbo:render', 'turbo:load', 'popstate']) on(document, t, () => { navAt = Date.now(); ensure(); });
 on(document, 'fullscreenchange', ensure);
 let stopped = false;

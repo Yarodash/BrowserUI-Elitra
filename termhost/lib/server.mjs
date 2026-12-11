@@ -2,7 +2,9 @@
 // localhost:<port> is answered (no DNS rebinding); every POST needs the header X-Claude-Page-Script, which a web page cannot send to
 // 127.0.0.1 without a CORS preflight that is never answered (the Browser Elitra userscript's panel.fetch sends it, so the console can);
 // no CORS headers, so no other site can read an answer. A WebSocket cannot carry that header, so /ws takes only a request without an
-// Origin (a program) or with this page's own Origin: a page of another site cannot open it (cross-site WebSocket hijacking).
+// Origin (a program), with this page's own Origin, or with a chrome-extension:// one (the BrowserUI Elitra extension's service
+// worker carries the Elitra console's terminal, browser/term.js): a page of another site cannot open it (cross-site WebSocket
+// hijacking), since a page cannot send another Origin.
 // Every mutation is a POST (panel.fetch has only GET and POST).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -17,6 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, '..', 'public');
 const MODULES = path.join(HERE, '..', 'node_modules');
 const MAX_BODY = 1024 * 1024;
+const EXT_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/; // a Chrome extension id: 32 letters a-p
 const WS_LAG = 4 * 1024 * 1024; // a WebSocket client this far behind gets no more chunks, then a fresh snapshot once it drained
 
 const STATIC = {
@@ -187,7 +190,8 @@ export function createServer(o) {
     };
     socket.on('error', () => {});
     const origin = req.headers.origin;
-    if (!hosts().has(String(req.headers.host || '').toLowerCase()) || (origin !== undefined && !origins().has(origin))) return refuse(403, 'Forbidden');
+    const okOrigin = origin === undefined || origins().has(origin) || EXT_ORIGIN.test(origin);
+    if (!hosts().has(String(req.headers.host || '').toLowerCase()) || !okOrigin) return refuse(403, 'Forbidden');
     const url = new URL(req.url, 'http://127.0.0.1');
     const s = url.pathname === '/ws' ? manager.sessions.get(url.searchParams.get('session') || '') : null;
     if (!s) return refuse(404, 'Not Found');
@@ -268,6 +272,7 @@ export function createServer(o) {
         else if (m.t === 'keys' && Array.isArray(m.keys)) s.keys(m.keys);
         else if (m.t === 'resize') s.resize(m.cols, m.rows);
         else if (m.t === 'snapshot') void resync();
+        else if (m.t === 'ping') return;  // a keepalive (the extension's service worker lives while its socket talks)
         else json({ t: 'error', error: 'unknown message' });
       } catch (e) {
         json({ t: 'error', error: e.message });

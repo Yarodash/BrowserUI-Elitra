@@ -24,54 +24,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bridge"
 import elitra_bridge as bb  # noqa: E402
 import elitra_link as elitra  # noqa: E402  (link to the Elitra browser console: silent while the server is down)
 
-INSTRUCTIONS = """Browser Elitra: the Chrome tabs Yarik shares with you (badge bottom-left «Elitra: раздать доступ к вкладке») and his browser console.
-Typical flow: tabs → snapshot (elements with refs like [data-cb-ref=r12]) → fill / select / click by that selector → snapshot again.
-Without `tab`, a command goes to your own tab: the one bound to you that was bound or used last, else the shared tab
-Yarik used last among those not bound to another session (`tabs`: `default`, `bound`). Yarik binds a tab to one
-session (🔗 in his console): only that session works with it, others get a refusal naming it (ask Yarik to re-bind
-🔗 to you, do not retry); unbound tabs are open to every session. `frame`: top | frame id | part of the frame url (default: top, then each frame).
-Yarik presses Send / Submit himself: click refuses send / submit buttons; never touch captchas. Passwords come as ***.
-`events` returns what Yarik did in shared tabs (pages, clicks, typing, dialogs, selected text); pass `since` = the last `seq` you saw.
-A `selection` event means Yarik highlighted that text: usually he wants you to look at it (explain, use or answer it).
-If you were started with a prompt like «чекни вкладку tXXXX», call `tabs`, then `snapshot` / `text` for that tab, then
-call `watch_tab(tab)` (`unwatch_tab` stops): live events of that tab (a tab opened from it only shows up as one `share` line)
-then arrive as <channel source="browser-elitra" via="tab_event" tab="tXXXX"> events with `#tab <id> HH:MM:SS <what>` text. A «чекни вкладку
-tXXXX» message from the browser console subscribes you by itself; «отпусти вкладку tXXXX» (Yarik bound the tab to another session
-or unbound it) unsubscribes you by itself: stop working on that tab. Only a session started WITHOUT the channel flag needs the Monitor
-tool instead (persistent): `python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <your session id> --tab tXXXX` (watch_tab returns
-the exact line).
-`screenshot` saves a PNG of a shared tab (also a background one: no need to ask Yarik to show it) and returns its path: Read it.
-Your page ops show in the tab as your own coloured cursor with your folder name (automatic: nothing to do for it).
-`hover` to show Yarik an element on the page (with `note`) or open hover menus, without clicking.
-`bind_folder` binds a project folder to the badge's «▸ Claude» button (Claude starts there with --continue, in the console's terminal).
-Page scripts: `script_save` stores JavaScript for a site (match: github.com covers its subdomains, * every site); the
-badge then shows its widgets on that site, also in unshared tabs: by default «▶ name» (run / ■ stop) and «авто» (run
-on every load); a script may declare its own (buttons, toggles, sliders, selects, text, statuses, free slots), like
-Explorer Panels (see script_save). The code is the body of `async function (panel)` run in the page; return a
-function that undoes it (the ■ button calls it). Page scripts run concurrently and independently (a slow or failing
-one never blocks another or your page ops). A re-saved script that is running in a tab is hot-swapped there at once.
-Scenes (a script that restyles the whole page, e.g. the kinogo halls): save with scene=true and follow
-D:/BrowserUI-Elitra/docs/SCENES.md (one scene per tab, pressing another scene switches seamlessly; `panel.scene`,
-`panel.keep(name, factory)` keeps expensive objects across hot swaps).
-`script_run` runs one in a shared tab. Prefer a page script to repeated eval_js: on GitHub and some other sites
-Tampermonkey runs only the first script added to a page, so a second eval_js there needs a reload.
-
-Elitra browser console (the user's chat with Claude in a web page). If the user says something like «используй browser
-elitra», «подключись к браузеру / к Elitra / к браузерной консоли», "use browser elitra" / "connect to the browser
-console", call the tool `connect_browser` right away (no questions) and follow what it returns; `disconnect_browser`
-undoes it. Messages typed in that console arrive as <channel source="browser-elitra" via="browser_console" ...> events
-when the session was started with --dangerously-load-development-channels server:browser-elitra: treat each as a
-message from the user and answer in plain text (the console shows the transcript, no reply tool needed). Lines
-'[фото: path]' are images: Read them. '[ПКМ на URL] …' means the user right-clicked that place on a page.
-
-`project_*`, `task_*` and `pin_*` register projects, control a session's background tasks and the console's pinned links
-(same as the browser ⋮ menu and Explorer Panels, see docs/PARITY.md); `tab_list` / `tab_rename` name the console's session tabs.
-`terminal_list` / `terminal_new` / `terminal_kill`: Claude Code sessions in the console's own terminals (termhost, no terminal
-windows; Yarik sees each as a session tab). A new one stops at its start question (development channels / folder trust) until
-Yarik presses Enter there (state `waiting`, `startPrompt`): never press it for him.
-Debugging Elitra (any session): logs data/logs/elitra-server.log, data/logs/bridge-events.jsonl; health GET
-http://127.0.0.1:8790/health; tests `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py` and
-`-I tests/test_one_channel.py` in D:/BrowserUI-Elitra. Never kill processes by name or take ports 8790/8766."""
+INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Elitra: раздать доступ к вкладке») + his browser console.
+GUIDE (Read before site mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
+RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
+LOOK: `tabs` (ids tXXXX, `default` = your tab) → `screenshot` (returns a PNG path: Read it; crop with PIL, don't re-read full shots) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click → look again. `hover` points without clicking.
+BOUND TAB (🔗): only its session works with it, others are refused naming the owner: ask Yarik to re-bind, don't retry.
+«чекни вкладку tXXXX»: `tabs`, `snapshot`/`text`, `watch_tab(tab)` (live `#tab …` events); «отпусти вкладку»: stop. `events(since)` = what Yarik did; a `selection` event = look at that text.
+SITE MODS = page scripts: `script_save` (id, name, match, auto, file=D:/BrowserUI-Elitra/data/page-scripts/x.js, css: omitted keeps old CSS, else pass ALL of it; scene=true: docs/SCENES.md). Body = `async function (panel)` returning an undo fn. Also `script_run` run/stop, `scripts`, `script_get`, `script_remove`; re-save hot-swaps. Prefer it to `eval_js` (on GitHub/Gmail eval_js works once per page: temp script + script_run + screenshot, then script_remove). No flash effects (data-fx, fx()).
+CONSOLE: «используй browser elitra» / «подключись к браузеру» → `connect_browser` at once. <channel via="browser_console"> = the user's message: answer in plain text. `[фото: path]` = image: Read it. `[исполнитель: новый подагент haiku|sonnet]` = start that new subagent.
+The console terminal in screenshots shows your own agent as «running»: not another agent. Don't search old transcripts unless asked.
+More (project_* task_* pin_* terminal_*, UI edits, paths, debugging): the guide."""
 
 mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
