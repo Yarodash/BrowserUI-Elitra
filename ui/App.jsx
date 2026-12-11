@@ -206,7 +206,11 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-subh .ec-subrun { color: var(--ok); }
 .ec-sub .ec-pb { margin: 4px 0; color: var(--fg); }
 .ec-sub .ec-subt { margin: 3px 0; font: 11.5px/1.45 var(--mono); color: var(--muted); }
-.ec-sub .ec-subt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-sub .ec-subt div, .ec-tools .ec-subt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec .ec-subt .ec-more { cursor: pointer; color: var(--accent); }
+/* the session's own tool calls: a quiet grey run between its posts */
+.ec-tools { margin: 0 0 8px 12px; padding: 0 0 0 8px; border-left: 2px solid var(--line); opacity: .8; }
+.ec-tools .ec-subt { margin: 0; font: 11.5px/1.45 var(--mono); color: var(--muted); }
 .ec-down { position: absolute; right: 22px; bottom: 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .ec .ec-down { background: #4c7bd9; border-color: transparent; color: #fff; padding: 6px 14px; }
 .ec .ec-down:hover { background: #5f8ae6; color: #fff; }
@@ -1049,6 +1053,7 @@ function buildPosts(entries, session) {
   const out = [];
   for (const e of entries) {
     if (e.kind === 'system') { out.push({ key: e.key, system: true, text: e.text }); continue; }
+    if (e.kind === 'tools') { out.push({ key: e.key, system: true, tools: e }); continue; }
     if (e.kind === 'sub') { out.push({ key: e.key, system: true, sub: e }); continue; }  // a subagent's card: no post number, no threads
     const parts = e.kind === 'user' ? [{ name: 'Аноним', text: e.text }] : e.kind === 'agent' ? [{ name: e.name, text: e.text || '' }] : splitItem(e.text || '');
     parts.forEach((p, k) => out.push({
@@ -1087,6 +1092,21 @@ const Post = memo(function Post({ post, reply, onNo, onThread }) {
   );
 });
 
+// Consecutive tool calls: the newest 5 lines, a click on «… ещё N» shows the rest.
+function ToolRun({ run }) {
+  const [all, setAll] = useState(false);
+  const hid = all ? 0 : Math.max(0, run.length - 5);
+  return (
+    <div className="ec-subt">
+      {hid ? <div className="ec-more" onClick={() => setAll(true)} title="показать все">{'… ещё ' + hid + ' шагов'}</div> : null}
+      {run.slice(hid).map((t) => <div key={t.key} title={t.text}>{'▸ ' + t.text}</div>)}
+    </div>
+  );
+}
+const ToolsCard = memo(function ToolsCard({ tools }) {
+  return <div className="ec-tools"><ToolRun run={tools.steps} /></div>;
+});
+
 // A subagent's run in the feed: consecutive steps of one agent (texts + short tool lines). Short ones open, long ones folded.
 const SubCard = memo(function SubCard({ sub }) {
   const [open, setOpen] = useState(null);  // null = by length
@@ -1100,10 +1120,7 @@ const SubCard = memo(function SubCard({ sub }) {
     if (x.kind === 'text') { body.push(<div key={x.key} className="ec-pb"><Rich text={x.text} /></div>); continue; }
     const run = [x];
     while (k + 1 < sub.steps.length && sub.steps[k + 1].kind === 'tool') run.push(sub.steps[++k]);
-    body.push(<div key={x.key} className="ec-subt">
-      {run.length > 5 ? <div>{'… ещё ' + (run.length - 5) + ' шагов'}</div> : null}
-      {run.slice(-5).map((t) => <div key={t.key} title={t.text}>{'▸ ' + t.text}</div>)}
-    </div>);
+    body.push(<ToolRun key={x.key} run={run} />);
   }
   return (
     <div className="ec-sub" style={{ '--sc': colorOf(sub.agent) }}>
@@ -1187,8 +1204,8 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
       <div className="ec-feedbox">
         <div className="ec-body" ref={bodyRef} onScroll={onScroll} style={height ? { '--h': height } : undefined}>
           <div className="ec-zoom" style={fscale !== 1 ? { zoom: fscale } : undefined}>
-            {(limit ? posts.slice(-limit) : posts).map((p, i) => (p.system
-              ? (p.sub ? <SubCard key={p.key} sub={p.sub} /> : <div key={p.key} className="ec-sys">{p.text}</div>)
+            {(limit ? posts.filter((p) => !p.tools).slice(-limit) : posts).map((p, i) => (p.system
+              ? (p.sub ? <SubCard key={p.key} sub={p.sub} /> : p.tools ? <ToolsCard key={p.key} tools={p.tools} /> : <div key={p.key} className="ec-sys">{p.text}</div>)
               : <Fragment key={p.key}>
                 <Post post={p} reply={i > 0} onNo={onQuoteNo} onThread={setOpenThread} />
                 {p.thread || openThread === p.no
@@ -3305,6 +3322,12 @@ export default function App({ store }) {
     rows.sort((a, b) => a.t - b.t);
     const out = [];  // consecutive steps of one agent become one card
     for (const r of rows) {
+      if (!r.sub && r.e.kind === 'tool') {  // the session's own tool calls: consecutive ones form one quiet group
+        const pv = out[out.length - 1];
+        if (pv && pv.kind === 'tools') pv.steps.push(r.e);
+        else out.push({ key: 'tools-' + r.e.key, kind: 'tools', ts: r.e.ts, steps: [r.e] });
+        continue;
+      }
       if (!r.sub) { out.push(r.e); continue; }
       const m = (s.subMeta || {})[r.sub.agent] || {};
       const prev = out[out.length - 1];

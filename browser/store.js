@@ -214,7 +214,7 @@ export function createStore(ctx) {
     try {
       const sentAfter = after;
       const subTs = sessionId && after >= 0 ? state.subs.reduce((m, x) => (x.ts && x.ts > m ? x.ts : m), '') : '';  // subagent items newer than the ones held
-      const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&ia=' + inboxAfter + (subTs ? '&sa=' + encodeURIComponent(subTs) : '') + pq());
+      const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=' + after + (after < 0 ? '&tail=200' : '') + '&tools=1&ia=' + inboxAfter + (subTs ? '&sa=' + encodeURIComponent(subTs) : '') + pq());
       if (g !== gen) return;  // the project was switched meanwhile: a new poll loop is running
       if (!d || d.error || !d.ui) throw new Error((d && d.error) || 'HTTP 404');
       if (sentAfter >= 0 && sessionId && d.session !== sessionId) {  // the cursor belonged to another transcript (a cached view, /clear): ask again from the end
@@ -343,7 +343,7 @@ export function createStore(ctx) {
       const key = keyOf(o);
       warming = true;
       try {
-        const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=-1&tail=200&ia=-1' + (o.default ? '&project=elitra' : '&origin=' + encodeURIComponent(o.id)));
+        const d = await api.get('/api/console?host=' + encodeURIComponent(host) + '&after=-1&tail=200&tools=1&ia=-1' + (o.default ? '&project=elitra' : '&origin=' + encodeURIComponent(o.id)));
         if (!d || d.error || !d.ui || !d.session || snaps.has(key)) { warmFailed.add(key); return; }
         const items = (d.items || []).map((it) => ({ key: 's' + d.session + '-' + it.i, kind: it.kind, i: it.i, ts: it.ts, text: it.text }));
         const top = items.reduce((m, x) => (x.kind === 'assistant' ? Math.max(m, x.i) : m), -1);

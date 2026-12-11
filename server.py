@@ -4,6 +4,7 @@ GET /api/console?after=N[&tail=K] -> {"session", "next", "items": [{"i", "kind",
                                      tool, result; tail: only the last K items
   also "subs": [{"agent", "kind": "text"|"tool", "text", "ts", "n"}] + "subagents": {agent: {desc, model, running}}: what the
   subagents of the session wrote (<session>/subagents/agent-*.jsonl); &sa=<ISO ts> only items with ts >= sa (else the last 300)
+  &tools=1: "items" also has kind "tool" (the session's own tool calls: one short line, no results)
 Run: python server.py [--session ID]   (without --session: the newest transcript of any project)
 GET /health               -> ok
 GET /                     -> a standalone page with the same console
@@ -350,10 +351,12 @@ def clip(text, n=MAX_TEXT):
 
 def tool_summary(block):
     inp = block.get("input") or {}
-    for key in ("description", "command", "file_path", "pattern", "query", "url", "skill", "prompt"):
-        if isinstance(inp.get(key), str) and inp[key]:
-            return f"{block.get('name')}({clip(inp[key].splitlines()[0], 160)})"
-    return f"{block.get('name')}()"
+    name = str(block.get("name") or "").replace("mcp__", "").replace("__", ":")  # mcp__browser-elitra__click -> browser-elitra:click
+    for key in ("description", "command", "file_path", "pattern", "query", "url", "skill", "prompt",
+                "selector", "path", "id", "tab", "name", "to", "text", "code"):
+        if isinstance(inp.get(key), str) and inp[key].strip():
+            return f"{name}({clip(inp[key].strip().splitlines()[0], 160)})"
+    return f"{name}()"
 
 
 def result_text(block):
@@ -893,6 +896,9 @@ class Handler(BaseHTTPRequestHandler):
             items = render(path) if path else []
             shown = [it for it in items if it["i"] > after and (q.get("full") or it["kind"] in ("user", "assistant"))
                      ][-tail if tail > 0 else 0:]
+            if q.get("tools") and not q.get("full"):  # &tools=1: the session's own tool calls too (one short line each, no results)
+                lo = shown[0]["i"] if shown and tail > 0 else after
+                shown = sorted(shown + [it for it in items if it["kind"] == "tool" and it["i"] > max(after, lo)][-300:], key=lambda it: it["i"])
             try:
                 ia = int((q.get("ia") or ["-1"])[0])
             except ValueError:
