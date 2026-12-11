@@ -117,6 +117,41 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(w, {"ta", "tb", "tc"})
         self.assertTrue(bb.follow(None, {"type": "click", "tab": "tz"}))  # no --tab: every tab
 
+    # ---------------------------------------------------------------- latency (bridge 2.3)
+    def test_hot_tab_takes_a_held_slot_and_timing_split(self):
+        """More shared tabs than held polls: the tab Claude works with gets an idle tab's slot, so each of its commands
+        is delivered at once (not on its next 1 s retry); results carry `t` = {queued, page, back}."""
+        idle = [FakeTab(f"ti{i}") for i in range(bb.MAX_HELD)]
+        for t in idle:
+            t.start()
+        time.sleep(0.4)  # the idle tabs hold every slot
+        hot = FakeTab("thot", handler=lambda cmd: {"echo": cmd["op"]})
+        polls = []
+
+        def run():  # like the userscript: a held poll answered with retry -> sleep, else poll again at once
+            while not hot.stop:
+                d = hot.poll_once(5)
+                polls.append(d.get("retry"))
+                if d.get("cmd"):
+                    http("POST", "/result", {"id": d["cmd"]["id"], "ok": True, "data": {}, "ms": 3})
+                elif d.get("retry"):
+                    time.sleep(d["retry"] / 1000)
+        threading.Thread(target=run, daemon=True).start()
+        time.sleep(0.3)
+        self.assertIn(1000, polls, "with every slot held, an idle tab polls every second")
+        times = []
+        for _ in range(5):
+            t0 = time.time()
+            r = bb.send({"op": "text", "tab": "thot", "timeout": 5})
+            times.append(time.time() - t0)
+            self.assertTrue(r["ok"], r)
+            time.sleep(0.05)
+        hot.stop = True
+        self.assertEqual(set(r["t"]), {"queued", "page", "back"})
+        self.assertEqual(r["t"]["page"], 3)
+        # the first one may wait for the 1 s retry; from then on the tab holds a slot
+        self.assertLess(max(times[1:]), 0.5, times)
+
     # ---------------------------------------------------------------- security
     def test_security(self):
         self.assertEqual(http("GET", "/ping", headers={})[0], 200)

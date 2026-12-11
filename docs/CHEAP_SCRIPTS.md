@@ -90,3 +90,40 @@ More: bridge/page_scripts/cheap/ (the aquarium, its crab and gmail-row-order rew
   at most 800 px on the long side (~100-800 tokens instead of ~1800 for a full shot).
 - `look`/`mod` `check` facts per selector: count, `w×h at x,y` (viewport px), `HIDDEN`, `off-screen`, text start.
 - `script_save(file=...)` also reads the header; `mod` is that plus run + look.
+
+## Chains: many page ops in one call (MCP `chain` / `jobs`)
+Each tool call costs a model round trip (the whole context again). A known sequence of ops goes in ONE `chain` call: the
+MCP server runs the steps in order and returns one short line per step.
+```json
+chain(steps=[
+  {"op": "fill", "selector": "#email", "value": "a@b.c"},
+  {"op": "click", "selector": "Далее"},
+  {"op": "wait_for", "selector": "#step2", "timeout": 8},
+  {"op": "snapshot"},
+  {"op": "look", "check": ["#step2"], "shot": "#step2"}], tab="t1abc")
+```
+→ `#1 ok  fill: value="a@b.c" (160 ms)` … `#4 ok  snapshot: r1 input[email] label=Email …` … `done 5 steps in 1.4 s`
+(+ the cropped image of `look`).
+- **Ops**: the page tools by their bridge names: `navigate` `open` `click` `fill` (`instant`) `select` `check` `radio`
+  `hover` `scroll` `upload` `text` (`selector`, `max`) `snapshot` (compact: `ref tag[type] «text» label=… =value`) `eval`
+  (`js`) `probe` (`selectors`) `screenshot` (path only) `script` (`id`, `action`, `wait`) `css` `wait` (`ms`, in the
+  page); MCP steps: `wait_for` (`selector` and / or `text`, `gone: true` = until it is not there, `timeout` s, ≤ 60;
+  polls `text` every 0.3 s, so it works on any userscript), `sleep` (`ms`), `look`, `mod` (`file`, `shot`, `check`),
+  `script_save` (`file`). Not allowed: tabs / binding / launch / script_remove (call those tools directly).
+- **Per step**: `timeout`, `tab`, `frame`, `optional: true` (its error does not stop the chain), `max` (chars of its value,
+  default 200; a snapshot gets ≥ 1500), `full: true` (the whole result JSON, ≤ 4000 chars).
+- **Results of earlier steps**: `"{{2.value}}"` = field `value` of step 2's result (`{{1.value.sel}}`, `{{3.elements.0.ref}}`,
+  `{{N.tab}}`). Only lookups, nothing is evaluated. A string that is only the reference takes the value as is.
+- **Errors**: stops at the first error (`stopped at #3 (2 not run)`); `on_error="continue"` goes on. A refusal (a tab bound
+  to another session, no shared tab, a send button) stops the chain always and is never retried.
+- **Safety**: every step is an ordinary bridge command of your session (the binding holds per step). A chain never presses
+  Send / Submit: a click whose text reads like it is refused here, and every chain click goes with `nosend`, so the
+  userscript (3.35+) refuses a send / submit button found by selector or ref too. Captchas and passwords stay Yarik's.
+- **Queue (do not wait)**: `chain(steps, wait=false)` returns `j3 queued` at once; send more chains meanwhile. Jobs of
+  one tab (the `tab` argument, "" = your default tab) run in order, different tabs in parallel. `jobs()` returns the
+  finished jobs not shown yet (each once) and `jN running 2/5` for the others; `jobs(job="j3", wait=30)` waits for one;
+  `jobs(cancel="j3")` stops it before its next step. Jobs live in this session's MCP server (gone with the session).
+- **When**: the steps are known in advance (a form, a click path, read several things). Look first (`snapshot` / `look`)
+  when you do not know the page yet; end a chain with `snapshot` / `text` / `look` to see where it got.
+- Cost: a 6-step form flow = 1 call instead of 6: ~5 model round trips fewer (each re-reads the context: tens of
+  thousands of tokens of input in a long session) and ~1-2 s of tool-call overhead per skipped turn.

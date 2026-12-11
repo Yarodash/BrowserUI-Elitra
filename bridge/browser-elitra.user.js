@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.34
+// @version      3.35
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1919,6 +1919,8 @@
       case 'click': {
         const el = findTarget(cmd.selector, cmd.text);
         // Yarik 2026-12-10: the bridge no longer refuses send / submit buttons; Claude's own rules decide when to send (see memory)
+        // 3.35: a click the model did not look at first (MCP `chain` / queued jobs send nosend) still refuses them
+        if (cmd.nosend && looksLikeSend(el)) throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): Yarik presses it himself; chains never send');
         if (glowOn() && !acReduced() && document.visibilityState !== 'hidden') { actionGlow(el, 'клик'); await acIntoView(el, 'center'); }
         else { el.scrollIntoView({ block: 'center' }); actionGlow(el, 'клик'); }
         hvAway(el);  // the virtual mouse of an earlier hover leaves
@@ -2014,10 +2016,10 @@
       const root = document.documentElement;
       const mark = 'data-' + id + '-started', resAttr = 'data-' + id + '-res';
       const t0 = Date.now(), diag = {};
-      let finished = false;
+      let finished = false, failFast = 0;
       const finish = (detail) => {
         if (finished) return; finished = true;
-        document.removeEventListener(id, onEvent); clearInterval(poll); clearTimeout(timer);
+        document.removeEventListener(id, onEvent); clearInterval(poll); clearTimeout(timer); clearTimeout(failFast);
         root.removeAttribute(mark); root.removeAttribute(resAttr);
         let r; try { r = JSON.parse(detail); } catch (_) { r = { ok: true, value: String(detail) }; }
         r.ok ? resolve(r.value) : reject(new Error(r.error));
@@ -2034,7 +2036,20 @@
         reject(new Error('injected script gave no answer: ' + JSON.stringify(diag) + hint));
       }, 15000);
       const send = `const __s=(o)=>{let d;try{d=JSON.stringify(o)}catch(_){d=JSON.stringify({ok:true,value:String(o.value)})}document.documentElement.setAttribute(${JSON.stringify(resAttr)},d);document.dispatchEvent(new CustomEvent(${JSON.stringify(id)},{detail:d}))};`;
-      const start = `document.documentElement.setAttribute(${JSON.stringify(mark)},'1');`;
+      // 3.35: a copy that starts after the fail-fast below gave up does nothing (the code never runs unseen)
+      const cancel = 'data-' + id + '-cancel';
+      const start = `if(document.documentElement.hasAttribute(${JSON.stringify(cancel)}))throw 0;document.documentElement.setAttribute(${JSON.stringify(mark)},'1');`;
+      // 3.35: not started 2 s after the first copy: the page runs no added <script> (Tampermonkey runs only the first one on
+      // GitHub / Gmail): fail now instead of after 15 s, which also held up every other op of the tab
+      failFast = setTimeout(() => {
+        if (finished || root.hasAttribute(mark)) return;
+        root.setAttribute(cancel, '1');
+        finished = true;
+        document.removeEventListener(id, onEvent); clearInterval(poll); clearTimeout(timer);
+        diag.waited_ms = Date.now() - t0;
+        reject(new Error('injected script never started: ' + JSON.stringify(diag) + (earlier ? ' This page already had a script added (eval or a page script); on some sites (GitHub, Gmail) Tampermonkey runs only the first one: use a page script (script_save + script_run) or `look`, or reload the page, then eval.' : ' The page runs no added scripts here: use a page script or `look`.')));
+        setTimeout(() => root.removeAttribute(cancel), 30000);
+      }, 2000);
       const asExpr = `${start}${send}(async()=>{try{const v=await (\n${js}\n);__s({ok:true,value:v===undefined?null:v})}catch(e){__s({ok:false,error:String(e&&e.message||e)})}})();`;
       const asStmts = `${start}${send}(async()=>{try{\n${js}\n;__s({ok:true,value:null})}catch(e){__s({ok:false,error:String(e&&e.message||e)})}})();`;
       const inject = (code, key) => {
@@ -2955,27 +2970,39 @@ ${defs}
     }, 2000);
   }
 
+  // 3.35: ops that only read (or wait on something outside the page's input) run alongside: the poll goes on at once, so
+  // a 30 s screenshot, an 8 s script setup or a slow eval never holds up the next command (head-of-line blocking).
+  // Input ops (click, fill, select, navigate…) still run one at a time, in order. A side op started while another op
+  // runs leaves the agent cursor alone (its state belongs to the op in progress).
+  const SIDE_OPS = /^(text|snapshot|probe|screenshot|script|wait|eval)$/;
+  let running = 0;
   async function execute(cmd) {
     if (S.done.includes(cmd.id)) return;  // never run a command twice
     S.done.push(cmd.id); if (S.done.length > 200) S.done = S.done.slice(-100);
+    const cursor = !running;
+    running++;
     S.busy = true; setStatus('busy', cmd.op);
-    acBegin(cmd);  // agent cursor: whose op this is
+    if (cursor) acBegin(cmd);  // agent cursor: whose op this is
     let res;
+    const t0 = performance.now();
     try { res = { id: cmd.id, ok: true, data: await run(cmd) }; } catch (e) { res = { id: cmd.id, ok: false, error: String((e && e.message) || e) }; }
-    S.busy = false;
-    acEnd(cmd, res.ok);
+    res.ms = Math.round(performance.now() - t0);  // time in the page: the bridge splits a slow answer into queued / page / back
+    if (--running === 0) S.busy = false;
+    if (cursor) acEnd(cmd, res.ok);
     for (let i = 0; i < 3; i++) {  // the bridge waits for this answer
       const r = await api('POST', '/result', res, 10000);
       if (r && r.status === 200) break;
       await sleep(700);
     }
-    setStatus('online');
+    if (!running) setStatus('online');
     if (cmd.op === 'navigate' && res.ok) {
       S.leaving = true;
       if (cmd.reload) location.reload(); else location.href = cmd.url;  // reload: also a hash URL (Gmail) loads again
       setTimeout(() => { S.leaving = false; }, 8000);  // navigation was cancelled (e.g. "Leave site?"): poll again
-    } else if (/^(click|eval|radio|check|select)$/.test(cmd.op)) {
-      await sleep(400);  // a click may start a page load: let it begin, so the next command goes to the new page
+    } else if (cmd.op === 'click' && res.ok) {
+      // a click may start a page load: let it begin (beforeunload then stops the polling), so the next command goes to
+      // the new page. 3.35: 150 ms (was 400 after every click / eval / radio / check / select: +0.4 s on each next op)
+      await sleep(150);
     }
   }
 
@@ -3006,7 +3033,8 @@ ${defs}
       }
       if (!S.busy) setStatus('online');
       if (IS_TOP && d.srev !== undefined && d.srev !== scriptCache().rev) syncScripts();  // page scripts changed
-      if (d.cmd) await execute(d.cmd);
+      if (d.cmd && SIDE_OPS.test(d.cmd.op)) execute(d.cmd);  // runs alongside: poll again at once
+      else if (d.cmd) await execute(d.cmd);
       else if (d.retry) await sleep(d.retry);
     }
   }

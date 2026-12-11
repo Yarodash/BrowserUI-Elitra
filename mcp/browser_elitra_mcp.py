@@ -30,16 +30,18 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bridge"))
 import elitra_bridge as bb  # noqa: E402
 import elitra_link as elitra  # noqa: E402  (link to the Elitra browser console: silent while the server is down)
+import chain as chain_mod  # noqa: E402  (chains / queued jobs of page ops)
 
 INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Elitra: раздать доступ к вкладке») + his browser console.
-GUIDE (Read before site mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
+GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
 RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
-LOOK: `tabs` (ids tXXXX, `default` = your tab) → `screenshot` (returns a PNG path: Read it; crop with PIL, don't re-read full shots) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click → look again. `hover` points without clicking.
-BOUND TAB (🔗): only its session works with it, others are refused naming the owner: ask Yarik to re-bind, don't retry.
+LOOK: `tabs` (ids tXXXX, `default` = your tab) → `screenshot` (a PNG path: Read it; crop with PIL, don't re-read it) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click → look again. `hover` points without clicking.
+MANY OPS: `chain(steps)` = a known op sequence in ONE call (wait=false: queued, `jobs` collects); docs/CHEAP_SCRIPTS.md «Chains».
+BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
 «чекни вкладку tXXXX»: `tabs`, `snapshot`/`text`, `watch_tab(tab)` (live `#tab …` events); «отпусти вкладку»: stop. `events(since)` = what Yarik did; a `selection` event = look at that text.
-SITE MODS = page scripts: `script_save` (id, name, match, auto, file=D:/BrowserUI-Elitra/data/page-scripts/x.js, css: omitted keeps old CSS, else pass ALL of it; scene=true: docs/SCENES.md). Body = `async function (panel)` returning an undo fn. Also `script_run` run/stop, `scripts`, `script_get`, `script_remove`; re-save hot-swaps. Prefer it to `eval_js` (on GitHub/Gmail eval_js works once per page: temp script + script_run + screenshot, then script_remove). No flash effects (data-fx, fx()).
+SITE MODS = page scripts: `script_save` (id, name, match, auto, file=D:/BrowserUI-Elitra/data/page-scripts/x.js, css: omitted keeps old CSS, else pass ALL of it; scene=true: docs/SCENES.md). Body = `async function (panel)`. Also `script_run`, `scripts`, `script_get`, `script_remove`; re-save hot-swaps. Prefer it to `eval_js` (on GitHub/Gmail eval_js works once per page: a temp script or `look`). No flash effects (data-fx, fx()).
 CONSOLE: «используй browser elitra» / «подключись к браузеру» → `connect_browser` at once. <channel via="browser_console"> = the user's message: answer in plain text. `[фото: path]` = image: Read it. `[исполнитель: новый подагент haiku|sonnet]` = start that new subagent.
-The console terminal in screenshots shows your own agent as «running»: not another agent. Don't search old transcripts unless asked.
+In screenshots the console terminal shows your own agent «running»: not another agent. Don't search old transcripts unless asked.
 More (project_* task_* pin_* terminal_*, UI edits, paths, debugging): the guide."""
 
 mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS + CHEAP_HINT)
@@ -409,7 +411,8 @@ def _result(lines, png):
     return types.CallToolResult(content=content)
 
 
-def _mod(file, tab, shot, check, run_it):
+def _save_file(file):
+    """Save a page script from its file (the header fills the parameters) -> (lines, script id or None on failure)."""
     path = pathlib.Path(file)
     try:
         code = path.read_text(encoding="utf-8-sig")
@@ -427,7 +430,13 @@ def _mod(file, tab, shot, check, run_it):
     if not r.get("ok"):
         return [f"save {sid}: {r.get('error')}"], None
     s = r["script"]
-    lines = [f"saved {sid} · {', '.join(s['match'])}" + (" · auto" if s.get("auto") else "") + (" · scene" if s.get("scene") else "")]
+    return [f"saved {sid} · {', '.join(s['match'])}" + (" · auto" if s.get("auto") else "") + (" · scene" if s.get("scene") else "")], sid
+
+
+def _mod(file, tab, shot, check, run_it):
+    lines, sid = _save_file(file)
+    if not sid:
+        return lines, None
     if run_it:
         run = {"op": "script", "script": sid, "action": "run", "tab": tab, "frame": "top", "timeout": 25, "wait": 8}
         rr = _call(run)
@@ -465,6 +474,54 @@ async def look(check: list[str] | None = None, shot: str = "", tab: str = "") ->
     """Cheap look at the page, also where eval_js fails (GitHub, Gmail): check = CSS selectors -> count, size,
     position, shown, text; shot = a selector (cropped image of it, inline) or `viewport` (scaled down)."""
     return _result(*await anyio.to_thread.run_sync(_look, tab, check, shot if (shot or check) else "viewport"))
+
+
+# ------------------------------------------------------------------ chains and queued jobs (docs/CHEAP_SCRIPTS.md «Chains»)
+def _chain_look(s):
+    check, shot = s.get("check"), s.get("shot") or ""
+    return _look(s.get("tab", ""), check, shot if (shot or check) else "viewport")
+
+
+def _chain_save(s):
+    lines, sid = _save_file(s.get("file", ""))
+    return (lines if sid else [f"ERROR {x}" for x in lines]), None
+
+
+CHAIN = chain_mod.Runner(_call, {"look": _chain_look, "script_save": _chain_save,
+                                 "mod": lambda s: _mod(s.get("file", ""), s.get("tab", ""), s.get("shot") or "", s.get("check"),
+                                                       s.get("run", True))})
+JOBS = chain_mod.Jobs(CHAIN)
+
+
+def _text_images(lines, images):
+    return _result(lines, None) if not images else types.CallToolResult(content=[
+        types.TextContent(type="text", text="\n".join(lines)),
+        *[types.ImageContent(type="image", data=base64.b64encode(p).decode(), mimeType="image/png") for p in images]])
+
+
+@mcp.tool()
+async def chain(steps: list[dict], tab: str = "", on_error: str = "stop", wait: bool = True) -> types.CallToolResult:
+    """Run many page ops in ONE call, in order, without a round trip each. steps: [{op, ...that tool's params}]; ops:
+    navigate click fill select check radio hover scroll text snapshot eval probe screenshot script css upload open,
+    wait_for {selector|text, gone, timeout}, sleep {ms}, look, mod, script_save {file}. Per step: timeout, optional,
+    max (value chars, 200), full. "{{2.value}}" = a field of step 2's result. Stops at an error (on_error=continue
+    goes on) and always at a refusal; clicks never press send/submit. Returns one short line per step.
+    wait=false: queue it (per tab, in order) and get a job id at once; `jobs` collects. Docs: CHEAP_SCRIPTS.md «Chains»."""
+    if not wait:
+        jid, ahead = JOBS.submit(steps, tab, on_error)
+        return _result([f"{jid} queued" + (f" after {ahead} job(s) of this tab" if ahead else "") + ": jobs() collects"], None)
+    lines, images, _ok = await anyio.to_thread.run_sync(CHAIN.run, steps, tab, on_error)
+    return _text_images(lines, images)
+
+
+@mcp.tool()
+async def jobs(job: str = "", wait: float = 0, cancel: str = "") -> types.CallToolResult:
+    """Queued chains (chain wait=false): finished ones not shown yet + the state of the others; job: only that one;
+    wait: up to that many s (<=120) for it / any to finish; cancel: a job id (stops before its next step)."""
+    if cancel:
+        return _result([f"{cancel}: " + ("cancelling" if JOBS.cancel(cancel) else "no such job")], None)
+    lines, images = await anyio.to_thread.run_sync(JOBS.collect, job, wait)
+    return _text_images(lines, images)
 
 
 @mcp.tool()

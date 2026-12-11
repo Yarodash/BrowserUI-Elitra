@@ -72,7 +72,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = pathlib.Path(__file__).resolve().parent.parent   # the Browser Elitra project folder
 DATA = ROOT / "data"                                    # gitignored: page scripts, launchers, logs, CV files, autofill
 HOST, PORT = "127.0.0.1", int(os.environ.get("ELITRA_BRIDGE_PORT") or os.environ.get("CLAUDE_BRIDGE_PORT") or 8766)  # another port only for tests
-VERSION = "2.2"
+VERSION = "2.3"
 FILE_ROOT = (DATA / "cv").resolve()
 USERSCRIPT = ROOT / "bridge" / "browser-elitra.user.js"
 SERVER_PY = ROOT / "server.py"      # the merged server that hosts this bridge
@@ -86,6 +86,7 @@ FRAME_LIVE_S = 30
 DEBUG = bool(os.environ.get("CLAUDE_BRIDGE_DEBUG"))
 HOLD_S = 10                   # long poll: a command reaches the tab at once, also in throttled background tabs
 MAX_HELD = 4                  # Chrome allows 6 connections per host: never hold more than 4 polls
+HOT_S = 120                   # a tab that got a command this recently keeps a held poll first (an idle tab's poll yields)
 DEFAULT_TIMEOUT = 20
 KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection", "bind"}
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
@@ -1225,10 +1226,23 @@ def poll(q, sock):
         gen = c["gen"]
         cv.notify_all()  # an older held poll of this client (or of its previous page) returns now
         wait = min(float(q.get("wait", 0) or 0), HOLD_S)
-        if held >= MAX_HELD or (frame != "top" and held >= MAX_HELD - 1):
+        hot = now - c.get("hot", 0) < HOT_S  # a tab (frame) that got a command lately: Claude is working with it
+        full = held >= MAX_HELD or (frame != "top" and held >= MAX_HELD - 1)
+        if full and hot and wait:
+            # every slot is held: free the one of an idle tab (its poll returns, it polls again every second), so the
+            # tab Claude works with gets each command at once instead of on its next 1 s retry (2 s per op with >4 tabs)
+            idle = [x for x in clients.values() if x.get("holding") and now - x.get("hot", 0) >= HOT_S]
+            if idle:
+                victim = min(idle, key=lambda x: x.get("hot", 0))
+                victim["gen"] += 1
+                cv.notify_all()
+                full = False
+        if full:
             wait = 0
         end = now + wait
         held += 1
+        if wait:
+            c["holding"] = c.get("holding", 0) + 1
         try:
             while True:
                 if clients.get(key) is not c or c["gen"] != gen or c["page"] != page:
@@ -1238,23 +1252,27 @@ def poll(q, sock):
                         return None, 0, False
                     cmd = c["queue"].popleft()
                     if cmd["id"] in pending:
-                        pending[cmd["id"]].update(state="delivered", page=page)
+                        pending[cmd["id"]].update(state="delivered", page=page, at=time.time())
                     return cmd, 0, False
                 rem = end - time.time()
                 if rem <= 0:
-                    return None, (0 if wait > 0 else 1000), False
+                    return None, (0 if wait > 0 else 250 if hot else 1000), False
                 cv.wait(rem)
         finally:
             held -= 1
+            if wait:
+                c["holding"] -= 1
 
 
 def send_to(key, cmd, timeout):
     """Queue a command for one client and wait for its result. A command is delivered at most once."""
     cid = f"{BOOT}-{next(counter)}"
     c = dict(cmd, id=cid)
+    t0 = time.time()
     with cv:
         cl = clients.setdefault(key, new_client())
         cl["queue"].append(c)
+        cl["hot"] = t0  # its polls keep a held slot first (see poll)
         pending[cid] = {"state": "queued", "result": None, "key": key, "op": cmd.get("op")}
         cv.notify_all()
         end = time.time() + timeout
@@ -1264,6 +1282,12 @@ def send_to(key, cmd, timeout):
         if p["result"] is not None:
             res = dict(p["result"])
             res.pop("id", None)
+            # where the time went (ms): queued = until the tab took it, page = running in the page (userscript 3.35+),
+            # back = the rest (the result's way back)
+            total, queued = (time.time() - t0) * 1000, ((p.get("at") or t0) - t0) * 1000
+            page = res.pop("ms", None)
+            res["t"] = {"queued": round(queued), **({"page": page, "back": max(0, round(total - queued - page))}
+                                                    if isinstance(page, (int, float)) else {})}
             if p["op"] == "screenshot" and res.get("ok"):  # only what the bridge itself saved counts, not what the page says
                 if p.get("shot"):
                     res["data"] = {**(res.get("data") if isinstance(res.get("data"), dict) else {}), **p["shot"]}
@@ -1307,11 +1331,17 @@ def dispatch(tab, frame, cmd, timeout):
     if op == "snapshot" and frame in (None, "", "auto"):  # top page plus every frame
         res = send_to(keys[0], cmd, timeout)
         subs = frames_for(tab, "", "fill")[1:]
-        if res.get("ok") and subs:
-            res["data"]["frames"] = []
-            for k in subs:
-                r = send_to(k, cmd, min(timeout, 6))
-                res["data"]["frames"].append({"frame": k[1], **(r.get("data") or {"error": r.get("error")})})
+        if res.get("ok") and subs:  # the frames at once, not one after another (a dead frame costs 6 s once, not each)
+            out = [None] * len(subs)
+
+            def one(i, k):
+                out[i] = send_to(k, cmd, min(timeout, 6))
+            ths = [threading.Thread(target=one, args=(i, k), daemon=True) for i, k in enumerate(subs)]
+            for th in ths:
+                th.start()
+            for th in ths:
+                th.join()
+            res["data"]["frames"] = [{"frame": k[1], **(r.get("data") or {"error": r.get("error")})} for k, r in zip(subs, out)]
         return res
     res = {}
     for i, k in enumerate(keys):
@@ -1436,7 +1466,7 @@ def run_command(body):
                 t["used_at"] = time.time()  # its own tabs: a command without `tab` goes to the one bound / used last
     jsonl({"ts": now_iso(), "type": "command", "tab": tab, "frame": res.get("frame"),
            "cmd": {k: clip(v, 2000) if isinstance(v, str) else v for k, v in body.items()},
-           "ok": res.get("ok"), "error": res.get("error"), "ms": round((time.time() - t0) * 1000)})
+           "ok": res.get("ok"), "error": res.get("error"), "ms": round((time.time() - t0) * 1000), "t": res.get("t")})
     return 200, res
 
 
