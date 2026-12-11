@@ -61,6 +61,10 @@ Panels), [../PROTOCOL.md](../PROTOCOL.md) (консоль, входящие, в�
 - Твои действия на странице видны как твой цветной курсор с именем папки (автоматически).
 
 ## 4. Моды сайтов = страничные скрипты (page scripts)
+
+**Дешёвый путь (сначала он):** [docs/CHEAP_SCRIPTS.md](CHEAP_SCRIPTS.md) — шапка `// @name/@match/@auto` + `/* @css */` в одном файле,
+помощники `panel.mount/css/loop/canvas/…` (сами чистятся), MCP `mod(file)` = сохранить+запустить+факты+обрезанный скриншот,
+`look` = факты о DOM без `eval_js`. Нужен мост 3.34+.
 Хранятся мостом: `D:\BrowserUI-Elitra\data\page-scripts\<id>.js` (+ `<id>.css`) и `index.json` (id, name, match, auto,
 widgets, css, scene, updated). Бейдж показывает их кнопки на каждой странице подходящего сайта, и в нерасшаренных вкладках тоже.
 
