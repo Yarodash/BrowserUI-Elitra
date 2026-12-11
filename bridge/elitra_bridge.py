@@ -382,12 +382,55 @@ def slug(name):
     return s or "script-" + secrets.token_hex(3)
 
 
+HEADER_KEYS = {"name", "match", "auto", "id", "scene", "widgets"}
+HEADER_LINE_RE = re.compile(r"^\s*//\s*@([a-z]+)\b[ \t]*(.*?)\s*$")
+CSS_BLOCK_RE = re.compile(r"/\*[ \t]*@css\b[ \t]*\r?\n?(.*?)\*/", re.S)
+
+
+def parse_header(code):
+    """The header of a cheap page script (docs/CHEAP_SCRIPTS.md): `// @key value` lines at the top of the code
+    (name, match, auto, id, scene, widgets as one line of JSON) and a `/* @css ... */` block anywhere in it (the
+    script's CSS; no /* */ comments inside it). Returns only what is there: {name, match, auto, id, scene, widgets,
+    css}. The lines and the block stay in the code (comments), so the file is saved as it is."""
+    out = {}
+    for line in str(code or "").splitlines():
+        if not line.strip():
+            continue
+        if not line.lstrip().startswith("//"):
+            break  # the header ends at the first line of code (or a /* block)
+        m = HEADER_LINE_RE.match(line)
+        if not m or m.group(1) not in HEADER_KEYS or m.group(1) in out:
+            continue
+        k, v = m.group(1), m.group(2)
+        if k in ("auto", "scene"):
+            out[k] = v == "" or as_bool(v)
+        elif k == "widgets":
+            out[k] = v
+        elif v:
+            out[k] = v
+    m = CSS_BLOCK_RE.search(str(code or ""))
+    if m:
+        out["css"] = m.group(1).strip("\r\n") + ("\n" if m.group(1).strip() else "")
+    return out
+
+
 def save_script(name="", match="", code="", auto=None, id=None, widgets=None, css=None, scene=None):
     """Add or replace a page script. auto: None keeps the current value (False for a new script); widgets: None
     keeps the current ones, [] or "" goes back to the default ▶ / авто. css: static stylesheet of the script, stored as
     <id>.css and injected by the userscript before the first paint while the script is «авто»; None keeps it,
-    "" removes it. scene: True marks a scene (one per tab, a new one replaces the old seamlessly); None keeps it."""
-    name = str(name or "").strip()
+    "" removes it. scene: True marks a scene (one per tab, a new one replaces the old seamlessly); None keeps it.
+    A header in the code (parse_header) fills what is not given here; its @auto only counts for a new script (later
+    the badge's «авто» decides)."""
+    head = parse_header(code) if isinstance(code, str) else {}
+    name = str(name or head.get("name") or "").strip()
+    match = match or head.get("match") or ""
+    id = id or head.get("id")
+    if widgets is None and "widgets" in head:
+        widgets = head["widgets"]
+    if css is None and "css" in head:
+        css = head["css"]
+    if scene is None and "scene" in head:
+        scene = head["scene"]
     sid = str(id or "").strip().lower() or slug(name)
     if not SCRIPT_ID_RE.match(sid):
         return {"ok": False, "error": f"bad id {sid!r}: a-z, 0-9, - and _ only"}
@@ -415,6 +458,8 @@ def save_script(name="", match="", code="", auto=None, id=None, widgets=None, cs
         err = check_js(code)
         if err:
             return {"ok": False, "error": "syntax error: " + err}
+        if auto is None and old is None and "auto" in head:
+            auto = head["auto"]
         entry = {"id": sid, "name": clip(name or (old or {}).get("name") or sid, 40), "match": hosts,
                  "auto": bool((old or {}).get("auto")) if auto is None else as_bool(auto), "updated": now_iso()}
         if wl:

@@ -82,6 +82,12 @@ WebGL water, rippling page, fish, bubbles), saved for github.com.
   site.
 - The code is the **body of `async function (panel)`** run in the page (top frame only). It may `return` a function
   that undoes it (the ■ button and a re-run call it); without one, «▶» just runs it again.
+- **Cheap scripts (v3.34): see [CHEAP_SCRIPTS.md](CHEAP_SCRIPTS.md).** A header (`// @name`, `// @match`, `// @auto`,
+  `/* @css */`) replaces the script_save parameters, the `panel` kit (`mount`, `watch`, `css`, `patch`, `move`, `loop`,
+  `canvas`, `listen`…) re-attaches on SPA re-renders and undoes itself on stop (no undo function), and the MCP `mod`
+  (save + run + DOM facts + a cropped shot, inline) / `look` tools make a mod 2-3 calls. The `probe` op reads DOM facts
+  from the userscript (works where `eval` does not); `navigate {reload: true}` reloads; a `script` run on a page that
+  ignored new code answers `stale: …` instead of running the old copy.
 
 ### The script's panel (v2.11): widgets, like Explorer Panels
 
@@ -430,6 +436,7 @@ Result (after ~1 s): `hovered {tag, text, rect, type?, title?}` (a field's value
 - Extension (fake chrome.* API, no browser): `node bridge/tests/test_extension_shot.js`.
 - Agent cursor helpers: `node tests/test_agent_cursor.mjs`; by eye: `bridge/tests/agent_cursor_demo.html`.
 - Scenes and concurrent page scripts in headless Chromium (Playwright): `python -I tests/test_scenes.py -v`.
+- Cheap scripts (header, panel kit, `probe`, the MCP `mod` flow, the rewritten mods): `python -I tests/test_cheap_scripts.py -v`.
 - The two-way binding in the bridge (bound / another session refused / unbound / no session id, several own tabs, the `bind`
   event): `test_binding_*`, `test_bind_event_*`, `test_several_own_tabs_*` in `bridge/tests/test_elitra_bridge.py`.
 - Terminal sessions in the console (termhost, a test host running the fake claude; new session, start question = waiting + the
