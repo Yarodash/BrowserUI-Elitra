@@ -6,10 +6,13 @@ Elitra server, server.py) and starts that server first if it is not running.
 Register (user scope):  claude mcp add -s user browser-elitra -- D:/BrowserUI-Elitra/.venv/Scripts/python.exe -I D:/BrowserUI-Elitra/mcp/browser_elitra_mcp.py
 """
 import asyncio
+import base64
 import json
 import os
 import pathlib
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 
@@ -18,6 +21,10 @@ from mcp import types
 from mcp.server.fastmcp import FastMCP
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
+
+# appended to INSTRUCTIONS (kept apart from it): the cheap path for site mods
+CHEAP_HINT = """
+CHEAP SITE MODS: Read D:/BrowserUI-Elitra/docs/CHEAP_SCRIPTS.md; then `look` (DOM facts + small image) and `mod(file)` (save + run + facts + cropped shot in ONE call; no undo fn, no MutationObserver: the panel kit does it)."""
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bridge"))
@@ -35,12 +42,12 @@ CONSOLE: «используй browser elitra» / «подключись к бр�
 The console terminal in screenshots shows your own agent as «running»: not another agent. Don't search old transcripts unless asked.
 More (project_* task_* pin_* terminal_*, UI edits, paths, debugging): the guide."""
 
-mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
+mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS + CHEAP_HINT)
 
 
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
-            "open", "eval", "css", "screenshot", "script", "wait"}
+            "open", "eval", "css", "screenshot", "script", "wait", "probe"}
 # the bridge also routes by it: a tab bound to another session refuses them, without `tab` they go to this session's tab
 AGENT_OPS = PAGE_OPS | {"tabs"}  # tabs: `default` and `bound.yours` are this session's
 
@@ -237,7 +244,7 @@ async def script_get(id: str) -> str:
 
 
 @mcp.tool()
-async def script_save(name: str, match: str = "", code: str = "", file: str = "", auto: bool | None = None,
+async def script_save(name: str = "", match: str = "", code: str = "", file: str = "", auto: bool | None = None,
                       id: str = "", widgets: list | None = None, css: str | None = None, scene: bool | None = None) -> str:
     """Save a page script for sites; their pages show its widgets on the badge (default: «▶ name» and «авто»).
     match: hosts, comma separated (github.com covers its subdomains; * = every site); kept as is when updating.
@@ -261,16 +268,29 @@ async def script_save(name: str, match: str = "", code: str = "", file: str = ""
       (swapped in: skip the intro), `panel.scene.shared`, `panel.keep(name, factory)` (survives hot swaps),
       return {dispose, update} or an undo function.
     id: defaults to a slug of name; the same id replaces the script. Pages already open where it runs pick up the new
-    code at once (hot swap: stop + start, scenes keep their look and panel.keep objects); widgets update at once."""
+    code at once (hot swap: stop + start, scenes keep their look and panel.keep objects); widgets update at once.
+    A `// @name / @match / @auto / @id / @scene / @widgets` header and a `/* @css ... */` block in the code fill the
+    parameters not given (id: else the file's name), see docs/CHEAP_SCRIPTS.md; `mod` = save + run + look in one call."""
     if file:
         try:
             code = pathlib.Path(file).read_text(encoding="utf-8-sig")
         except OSError as e:
             return json.dumps({"ok": False, "error": f"file: {e}"}, ensure_ascii=False)
+    head = bb.parse_header(code)
+    id = id or head.get("id") or (pathlib.Path(file).stem if file and head else "")
+    name, match = name or head.get("name", ""), match or head.get("match", "")
+    css = head.get("css") if css is None else css
+    scene = head.get("scene") if scene is None else scene
+    if widgets is None and head.get("widgets"):
+        widgets = head["widgets"]
+    if auto is None and "auto" in head:
+        auto = await anyio.to_thread.run_sync(_auto_if_new, id or bb.slug(name), head["auto"])
     cmd = {"op": "script_save", "name": name, "match": match, "code": code, "id": id}
     if auto is not None:
         cmd["auto"] = auto
-    if widgets is not None:
+    if isinstance(widgets, str):
+        cmd["widgets"] = widgets  # JSON from a header line: the bridge validates it
+    elif widgets is not None:
         cmd["widgets"] = widgets if widgets else ""
     if css is not None:
         cmd["css"] = css
@@ -299,6 +319,152 @@ async def script_run(id: str, action: str = "run", tab: str = "", timeout: float
     page; `scripts`/the badge show its state). Other scripts and page ops are never held up by it."""
     return await run({"op": "script", "script": id, "action": action, "tab": tab, "frame": "top", "timeout": timeout,
                       "wait": wait})
+
+
+# ------------------------------------------------------------------ cheap scripts: mod / look (docs/CHEAP_SCRIPTS.md)
+SHOT_MAX = 800   # device px: the long side of a `mod` / `look` crop (an image costs about w*h/750 tokens)
+STALE_RE = re.compile(r"stale|not on this page yet|reload", re.I)
+
+
+def _auto_if_new(sid, auto):
+    """A header's @auto counts only for a new script (later the badge's «авто» decides): None for a known one."""
+    r = _call({"op": "scripts"})
+    return None if any(d.get("id") == sid for d in r.get("scripts") or []) else auto
+
+
+def _facts(pr):
+    """probe result -> short lines of text."""
+    out = []
+    for it in pr.get("items") or []:
+        if it.get("error") or not it.get("n"):
+            out.append(f"{it['sel']}: {it.get('error') or 'NOT FOUND'}")
+            continue
+        x, y, w, h = it["rect"]
+        line = f"{it['sel']}: {it['n']}× · {w}×{h} at {x},{y}" + ("" if it.get("shown") else " · HIDDEN") \
+            + ("" if it.get("inView") else " · off-screen")
+        if it.get("css"):
+            line += " · " + "; ".join(f"{k}: {v}" for k, v in it["css"].items())
+        if it.get("text"):
+            line += f" · «{it['text']}»"
+        out.append(line)
+    sc = pr.get("script")
+    if sc and (sc.get("error") or sc.get("notes")):
+        out.append("script notes: " + " | ".join(([sc["error"]] if sc.get("error") else []) + (sc.get("notes") or [])))
+    return out
+
+
+def _look(tab, check, shot, sid=""):
+    """probe the selectors (+ the shot's), then a screenshot cropped to the shot element (or the viewport, halved).
+    -> (lines, png bytes | None)"""
+    lines, png = [], None
+    sels = list(check or [])
+    if shot and shot not in ("viewport", "page") and shot not in sels:
+        sels.append(shot)
+    cmd = {"op": "probe", "selectors": sels, "tab": tab, "timeout": 15}
+    if sid:
+        cmd["script"] = sid
+    if shot and shot not in ("viewport", "page"):
+        cmd["into"] = shot
+    pr = _call(cmd)
+    if not pr.get("ok"):
+        err = str(pr.get("error") or "")
+        lines.append("probe: " + ("needs the userscript 3.34+ (Tampermonkey: update Browser Elitra)" if "unknown op" in err else err))
+        return lines, None
+    d = pr.get("data") or {}
+    lines += _facts(d)
+    if not shot:
+        return lines, None
+    dpr = float(d.get("dpr") or 1)
+    if shot in ("viewport", "page"):
+        (sx, sy), (vw, vh) = d["scroll"], d["view"]
+        clip = {"x": sx, "y": sy, "width": vw, "height": vh}
+    else:
+        it = next((i for i in d.get("items") or [] if i.get("sel") == shot), None)
+        if not it or not it.get("n") or not it["rect"][2] or not it["rect"][3]:
+            lines.append(f"shot: {shot} has no box on the page")
+            return lines, None
+        pad = 8
+        x, y = it["doc"]
+        clip = {"x": max(0, x - pad), "y": max(0, y - pad), "width": it["rect"][2] + 2 * pad, "height": it["rect"][3] + 2 * pad}
+    clip["scale"] = round(min(1.0, SHOT_MAX / (max(clip["width"], clip["height"]) * dpr)), 3)
+    sr = _call({"op": "screenshot", "clip": clip, "tab": tab, "timeout": 45})
+    path = (sr.get("data") or {}).get("path") if sr.get("ok") else None
+    if not path:
+        lines.append("shot: " + str(sr.get("error") or "no image"))
+        return lines, None
+    try:
+        png = pathlib.Path(path).read_bytes()
+    except OSError as e:
+        lines.append(f"shot: {e}")
+        return lines, None
+    sz = bb.png_size(png) or (0, 0)
+    lines.append(f"shot: {path} ({sz[0]}×{sz[1]})")
+    return lines, png
+
+
+def _result(lines, png):
+    content = [types.TextContent(type="text", text="\n".join(lines))]
+    if png:
+        content.append(types.ImageContent(type="image", data=base64.b64encode(png).decode(), mimeType="image/png"))
+    return types.CallToolResult(content=content)
+
+
+def _mod(file, tab, shot, check, run_it):
+    path = pathlib.Path(file)
+    try:
+        code = path.read_text(encoding="utf-8-sig")
+    except OSError as e:
+        return [f"file: {e}"], None
+    head = bb.parse_header(code)
+    sid = str(head.get("id") or path.stem).lower()
+    cmd = {"op": "script_save", "id": sid, "name": head.get("name", ""), "match": head.get("match", ""), "code": code}
+    for k in ("css", "scene", "widgets"):
+        if k in head:
+            cmd[k] = head[k]
+    if "auto" in head and _auto_if_new(sid, head["auto"]) is not None:
+        cmd["auto"] = head["auto"]
+    r = _call(cmd)
+    if not r.get("ok"):
+        return [f"save {sid}: {r.get('error')}"], None
+    s = r["script"]
+    lines = [f"saved {sid} · {', '.join(s['match'])}" + (" · auto" if s.get("auto") else "") + (" · scene" if s.get("scene") else "")]
+    if run_it:
+        run = {"op": "script", "script": sid, "action": "run", "tab": tab, "frame": "top", "timeout": 25, "wait": 8}
+        rr = _call(run)
+        if not rr.get("ok") and STALE_RE.search(str(rr.get("error") or "")) and rr.get("tab"):
+            tab = rr["tab"]  # the page ignores new code until it is reloaded (GitHub, Gmail): reload it and run again
+            url = ((_call({"op": "tabs"}).get("tabs") or {}).get(tab) or {}).get("url")
+            if url:
+                _call({"op": "navigate", "url": url, "reload": True, "tab": tab, "timeout": 20})
+                time.sleep(2.5)
+                rr = _call({**run, "tab": tab, "timeout": 40})
+                lines.append("the page was reloaded (it takes new script code only on a load)")
+        tab = rr.get("tab") or tab
+        if rr.get("ok"):
+            dd = rr.get("data") or {}
+            lines.append(f"run: {dd.get('state')} {dd.get('ms', '')}ms in {tab}")
+        else:
+            lines.append(f"run: ERROR {rr.get('error')}")
+        time.sleep(0.5)  # a frame or two: loops, mounts, the CSS
+    more, png = _look(tab, check, shot, sid)
+    return lines + more, png
+
+
+@mcp.tool()
+async def mod(file: str, shot: str = "", check: list[str] | None = None, run: bool = True, tab: str = "") -> types.CallToolResult:
+    """Save + run + check a page script in ONE call (read D:/BrowserUI-Elitra/docs/CHEAP_SCRIPTS.md first).
+    file: the .js (D:/BrowserUI-Elitra/data/page-scripts/<id>.js) with its header (// @name, // @match, // @auto,
+    /* @css */; id = file name). Runs it in your tab (reloads the page when it ignores new code: GitHub, Gmail).
+    check: CSS selectors -> count, size, position, shown, text as text. shot: a selector -> a cropped image of that
+    element comes back inline (`viewport` = the visible page, scaled down). Remove a test script with script_remove."""
+    return _result(*await anyio.to_thread.run_sync(_mod, file, tab, shot, check, run))
+
+
+@mcp.tool()
+async def look(check: list[str] | None = None, shot: str = "", tab: str = "") -> types.CallToolResult:
+    """Cheap look at the page, also where eval_js fails (GitHub, Gmail): check = CSS selectors -> count, size,
+    position, shown, text; shot = a selector (cropped image of it, inline) or `viewport` (scaled down)."""
+    return _result(*await anyio.to_thread.run_sync(_look, tab, check, shot if (shot or check) else "viewport"))
 
 
 @mcp.tool()

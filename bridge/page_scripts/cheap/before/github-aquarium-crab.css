@@ -1,0 +1,13 @@
+#elitra-aquarium { position: relative !important; }
+#elitra-crab { position: absolute; left: 100px; top: 231px; width: 44px; height: 32px; pointer-events: none; z-index: 1; }
+#elitra-crab svg { display: block; width: 44px; height: 32px; }
+@media (prefers-reduced-motion: no-preference) {
+  #elitra-crab { animation: elitra-crab-run 8s linear infinite; }
+}
+@keyframes elitra-crab-run {
+  0%   { transform: translateX(0) scaleX(1); }
+  45%  { transform: translateX(54px) scaleX(1); }
+  50%  { transform: translateX(54px) scaleX(-1); }
+  95%  { transform: translateX(0) scaleX(-1); }
+  100% { transform: translateX(0) scaleX(1); }
+}

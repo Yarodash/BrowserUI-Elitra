@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.33
+// @version      3.34
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -1840,6 +1840,43 @@
     return Object.assign({ hovered: hvDescribe(el), events, scrolled }, at ? { at } : {}, stop());
   }
 
+  // probe {selectors: [css], props?: [css property], into?: css, script?: id}: for each selector the number of matches
+  // and, for the first one, rect [x, y, w, h] (viewport px), doc [x, y] (page px: a screenshot clip), shown (has a
+  // size, not display: none / visibility: hidden / opacity 0), inView, text (start), css {prop: value}; into: scroll
+  // that element into view first (when it is not fully in view); script: its state, error and last notes.
+  // Reads the DOM from the userscript, so it works where eval_js does not.
+  async function probe(cmd) {
+    if (!IS_TOP) throw new Error('probe: top page only');
+    if (cmd.into) {
+      let e = null; try { e = document.querySelector(cmd.into); } catch (_) { /* reported below */ }
+      const r = e && e.getBoundingClientRect();
+      if (r && (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth)) { e.scrollIntoView({ block: 'center', inline: 'nearest' }); await sleep(150); }
+    }
+    const out = { url: location.href, view: [innerWidth, innerHeight], scroll: [Math.round(scrollX), Math.round(scrollY)], dpr: devicePixelRatio };
+    out.items = [].concat(cmd.selectors || cmd.selector || []).map((sel) => {
+      let list;
+      try { list = document.querySelectorAll(sel); } catch (_) { return { sel, error: 'bad selector' }; }
+      const o = { sel, n: list.length }, e = list[0];
+      if (!e) return o;
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      o.rect = [r.left, r.top, r.width, r.height].map(Math.round);
+      o.doc = [Math.round(r.left + scrollX), Math.round(r.top + scrollY)];
+      o.shown = r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0;
+      o.inView = r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+      const t = squash(e.innerText || e.textContent || '');
+      if (t) o.text = clip(t, 80);
+      if (Array.isArray(cmd.props) && cmd.props.length) o.css = Object.fromEntries(cmd.props.map((k) => [k, cs.getPropertyValue(k)]));
+      return o;
+    });
+    if (cmd.script) {
+      const id = String(cmd.script);
+      out.script = { id, state: PS.state[id] || 'idle' };
+      if (PS.err[id]) out.script.error = PS.err[id];
+      if (PS.notes[id] && PS.notes[id].length) out.script.notes = PS.notes[id].slice();
+    }
+    return out;
+  }
+
   async function run(cmd) {
     switch (cmd.op) {
       case 'snapshot': actionGlow(null, 'читаю страницу'); return snapshot();
@@ -1940,7 +1977,12 @@
       case 'script': {  // run / stop a page script of this site ({script: id, action: run|stop}), see «page scripts»
         if (!IS_TOP) throw new Error('page scripts run in the top page only');
         await syncScripts();
-        if (!myScripts().some((s) => s.id === cmd.script)) throw new Error(`no script ${cmd.script} for ${location.hostname}`);
+        const sc = myScripts().find((s) => s.id === cmd.script);
+        if (!sc) throw new Error(`no script ${cmd.script} for ${location.hostname}`);
+        if (PS.reconciling) await PS.reconciling;  // the runner takes the code just synced (or this page ignores it)
+        if (cmd.action !== 'stop' && PS.injected && PS.ran[sc.id] !== sc.code) {
+          throw new Error('stale: this page runs an older copy of the page scripts (it ignores a second injection, e.g. GitHub, Gmail): reload the page');
+        }
         actionGlow(null, 'скрипт');
         // wait: seconds to wait for the script's setup (default 8; 0: answer once it has started); a longer setup goes
         // on in the page and the answer is {state: 'starting'}: the next ops are not held up by it
@@ -1950,6 +1992,7 @@
         if (m.state === 'error') throw new Error(m.error);
         return { script: cmd.script, state: m.state, ms: Date.now() - t0 };
       }
+      case 'probe': return probe(cmd);  // DOM facts as text, without eval (GitHub / Gmail), see probe()
       case 'css': {  // add CSS to the page; persist: keep it for this host on every load ('' clears it)
         const all = GM_getValue('cbCss', {}) || {};
         if (cmd.persist) { if (cmd.css) all[location.host] = cmd.css; else delete all[location.host]; GM_setValue('cbCss', all); }
@@ -2020,7 +2063,9 @@
   // page's scripts go into ONE injected runner (on the first «▶» or auto-run); the buttons then talk to it through
   // CustomEvents (strings cross between the page and the userscript). A script saved after that runs after a reload.
   let injections = 0;  // scripts added to this page with GM_addElement (eval or the runner)
-  const PS = { injected: '', codes: null, autoDone: null, onUpdated: null, reconciling: null, stale: false, ready: false, pending: [], waiters: {}, state: {}, live: {}, err: {} };
+  const PS = { injected: '', codes: null, autoDone: null, onUpdated: null, reconciling: null, stale: false, ready: false, pending: [], waiters: {}, state: {}, live: {}, err: {}, ran: {}, notes: {} };
+  // PS.ran: the code of each script the page's runner really has (a page that ignored a second injection keeps the
+  // old one: «stale»); PS.notes: the last notes (errors) of each script, for the `probe` op
   // a script is a scene (docs/SCENES.md): `scene: true` in its index entry, or `// @scene` on its first line (works
   // with a bridge that does not know the flag yet). One scene per tab: starting one replaces the other seamlessly.
   const isScene = (s) => !!s && (s.scene === true || /^\s*\/\/\s*@scene\b/.test(String(s.code || '').slice(0, 300)));
@@ -2063,6 +2108,7 @@
         try { GM_addElement('script', { textContent: runnerSource(list) }); } catch (e) { clearTimeout(t); resolve(false); }
       });
       PS.stale = !ok;  // this page ignored the second injection: the new code needs a reload
+      if (ok) PS.ran = Object.assign({}, PS.codes);
       if (!ok) { if (changed.length) flash('код скрипта обновлён: перезагрузи страницу, чтобы он вступил в силу'); }
       else for (const s of changed) {
         scriptAction(s.id, 'hot').then((m) => { if (m.state === 'error') flash(`«${s.name}» (новый код): ` + clip(m.error, 100)); });
@@ -2328,6 +2374,248 @@
     return { H, claim, release, retireOwner, settle, addLoop, dropLoop: (id) => H.loops.delete(id), dropKeeps, api };
   }
   // scene-host:end --------------------------------------------------------------------------------------------------
+  // kit:begin -------------------------------------------------------------------------------------------------------
+  // Helpers for cheap page scripts (docs/CHEAP_SCRIPTS.md), spread onto `panel`. Everything a script makes through
+  // them (elements, CSS, listeners, timers, loops, observers, patched styles, moved elements) is undone by itself when
+  // the script stops or is hot-swapped, so the script needs no undo function; one that registered anything counts as
+  // running. One MutationObserver per script (rAF-throttled; also ticks in a background tab) keeps mounts in place on
+  // SPA re-renders (GitHub, Gmail) and feeds watch() / wait(). A callback that throws is reported once (badge note,
+  // console) and does not stop the rest. Runs in the PAGE (the runner gets its source), so no userscript names here.
+  function cbKit(id, say) {
+    const undo = [];
+    let dead = false;
+    const add = (fn) => { if (dead) { try { fn(); } catch (e) { /* already gone */ } } else undo.push(fn); return fn; };
+    const told = new Set();
+    const report = (what, e) => {
+      const t = what + ': ' + String((e && e.message) || e);
+      console.error('[' + id + '] ' + t, e);
+      if (!told.has(what)) { told.add(what); say({ id, flash: t }); }
+    };
+    const guard = (what, fn) => function () { try { return fn.apply(this, arguments); } catch (e) { report(what, e); } };
+    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // DOM ticks: fns run once per frame (or 150 ms in a hidden tab) after the page changed; what the fns themselves
+    // change is not fed back to them (takeRecords), so an idempotent fn settles at once
+    const ticks = new Set();
+    let mo = null, raf = 0, tmo = 0;
+    const tick = () => {
+      cancelAnimationFrame(raf); clearTimeout(tmo); raf = tmo = 0;
+      for (const f of [...ticks]) f();
+      if (mo) mo.takeRecords();
+    };
+    const schedule = () => { if (!raf && !tmo) { raf = requestAnimationFrame(tick); tmo = setTimeout(tick, 150); } };
+    const onDom = (fn) => {
+      ticks.add(fn);
+      if (!mo && !dead) {
+        mo = new MutationObserver(schedule);
+        mo.observe(document.documentElement, { childList: true, subtree: true });
+        add(() => { if (mo) mo.disconnect(); mo = null; cancelAnimationFrame(raf); clearTimeout(tmo); ticks.clear(); });
+      }
+      return () => { ticks.delete(fn); };
+    };
+    const $ = (s, root) => (root || document).querySelector(s);
+    const $$ = (s, root) => [...(root || document).querySelectorAll(s)];
+    const resolve = (a) => (typeof a === 'function' ? a() : typeof a === 'string' ? document.querySelector(a) : a || null);
+    // the element whose trimmed text is `text` (or matches a RegExp): among `sel` the innermost one, else the parent
+    // of the first such text node
+    const find = (text, sel) => {
+      const ok = text instanceof RegExp ? (s) => { text.lastIndex = 0; return text.test(s); } : (s) => s === String(text);
+      if (sel) {
+        let best = null;
+        for (const e of document.querySelectorAll(sel)) { const t = (e.textContent || '').trim(); if (t && ok(t) && (!best || best.contains(e))) best = e; }
+        return best;
+      }
+      const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) { const t = n.nodeValue.trim(); if (t && ok(t)) return n.parentElement; }
+      return null;
+    };
+    // HTML strings: through a Trusted Types policy where the page enforces them (Gmail, YouTube)
+    const trusted = (h) => {
+      if (!window.trustedTypes || !trustedTypes.createPolicy) return h;
+      try { window.__cbKitTT = window.__cbKitTT || trustedTypes.createPolicy('elitra-kit', { createHTML: (s) => s }); } catch (e) { return h; }
+      return window.__cbKitTT.createHTML(h);
+    };
+    const el = (h, props) => {
+      let e;
+      if (typeof h === 'string' && /^\s*</.test(h)) {
+        const t = document.createElement('template');
+        t.innerHTML = trusted(h.trim());
+        e = t.content.firstElementChild;
+        if (!e) throw new Error('panel.el: no element in ' + h.slice(0, 40));
+        e = document.importNode(e, true);
+      } else e = document.createElement(h || 'div');
+      for (const [k, v] of Object.entries(props || {})) {
+        if (k === 'style' && typeof v === 'string') e.style.cssText = v;
+        else if (k === 'text') e.textContent = v;
+        else if (k === 'html') e.innerHTML = trusted(v);
+        else if (/^on[a-z]/.test(k) && typeof v === 'function') e.addEventListener(k.slice(2), guard(k, v));
+        else if (typeof v === 'string' || typeof v === 'number') e.setAttribute(k, v);
+        else e[k] = v;
+      }
+      return e;
+    };
+    // CSS: a constructed stylesheet (the page's CSP style-src does not apply to it); returns it: sheet.replaceSync(css)
+    const css = (s, ...vals) => {
+      const text = Array.isArray(s) && s.raw ? String.raw({ raw: s.raw }, ...vals) : String(s);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(text);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      add(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sheet); });
+      return sheet;
+    };
+    // el (or HTML) kept at anchor (selector | element | () => element; none: <body>), where: append | prepend | before |
+    // after; put back whenever the page re-renders it away; removed on stop
+    const mount = (node, anchor, where) => {
+      const e = typeof node === 'string' ? el(node) : node;
+      const w = where || 'append';
+      let a = null;
+      const there = () => {
+        if (!e.isConnected || !a || !a.isConnected) return false;
+        if (w === 'append' || w === 'prepend') return e.parentNode === a;
+        if (e.parentNode !== a.parentNode) return false;
+        const p = a.compareDocumentPosition(e);
+        return w === 'after' ? !!(p & Node.DOCUMENT_POSITION_FOLLOWING) : !!(p & Node.DOCUMENT_POSITION_PRECEDING);
+      };
+      const place = () => {
+        if (there()) return;
+        a = anchor == null ? document.body : resolve(anchor);
+        if (!a || there()) return;
+        if (w === 'after') a.after(e); else if (w === 'before') a.before(e); else if (w === 'prepend') a.prepend(e); else a.append(e);
+      };
+      place();
+      const off = onDom(guard('mount', place));
+      add(() => { off(); e.remove(); });
+      return e;
+    };
+    // watch(sel, fn): fn(el) once for every element matching sel, now and whenever one appears (fn may return its own
+    // undo); watch(fn): fn() now and after every change of the page (make it idempotent). Returns a stop function.
+    const watch = (sel, fn) => {
+      if (typeof sel === 'function') { const f = guard('watch', sel); f(); return onDom(f); }
+      const seen = new WeakSet();
+      const f = guard('watch ' + sel, () => {
+        for (const e of document.querySelectorAll(sel)) {
+          if (seen.has(e)) continue;
+          seen.add(e);
+          let r;
+          try { r = fn(e); } catch (err) { report('watch ' + sel, err); continue; }  // one bad element stops only itself
+          if (typeof r === 'function') add(r);
+        }
+      });
+      f();
+      return onDom(f);
+    };
+    const wait = (sel, ms) => new Promise((res, rej) => {
+      let off = null;
+      const t = setTimeout(() => { if (off) off(); rej(new Error('panel.wait: no ' + sel + ' in ' + (ms || 10000) + ' ms')); }, ms || 10000);
+      const f = () => { const e = resolve(sel); if (e) { clearTimeout(t); if (off) off(); res(e); return true; } return false; };
+      if (!f()) off = onDom(f);
+    });
+    const listen = (target, type, fn, opt) => {
+      const t = resolve(target);
+      if (!t) throw new Error('panel.listen: no ' + target);
+      const f = guard(type, fn);
+      t.addEventListener(type, f, opt);
+      return add(() => t.removeEventListener(type, f, opt));
+    };
+    const every = (ms, fn) => { const h = setInterval(guard('every', fn), ms); return add(() => clearInterval(h)); };
+    const after = (ms, fn) => { const h = setTimeout(guard('after', fn), ms); return add(() => clearTimeout(h)); };
+    // fn(dt, t) every frame (seconds), only while the page is visible and `target` (if given) is on screen;
+    // reduced motion: one still frame fn(0, 0). Returns a stop function.
+    const loop = (fn, target) => {
+      let rq = 0, last = 0, seen = true, on = true;
+      const go = () => on && seen && !document.hidden && !reduced();
+      const frame = (t) => {
+        rq = 0;
+        const dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
+        last = t;
+        try { fn(dt, t / 1000); } catch (e) { report('loop', e); return; }
+        if (go()) rq = requestAnimationFrame(frame);
+      };
+      const kick = () => {
+        if (go()) { if (!rq) { last = 0; rq = requestAnimationFrame(frame); } } else { cancelAnimationFrame(rq); rq = 0; }
+      };
+      if (reduced()) { try { fn(0, 0); } catch (e) { report('loop', e); } }
+      const io = target ? new IntersectionObserver((es) => { seen = es.some((x) => x.isIntersecting); kick(); }) : null;
+      if (io) io.observe(resolve(target));
+      document.addEventListener('visibilitychange', kick);
+      kick();
+      return add(() => { on = false; cancelAnimationFrame(rq); rq = 0; if (io) io.disconnect(); document.removeEventListener('visibilitychange', kick); });
+    };
+    // a canvas w x h (CSS px) with a DPR-sized backing store: c.g = its context (2d: already scaled), c.w, c.h, c.dpr
+    const canvas = (w, h, opt) => {
+      const c = document.createElement('canvas');
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      c.width = Math.round(w * d); c.height = Math.round(h * d);
+      c.style.width = w + 'px'; c.style.height = h + 'px';
+      const type = (opt && opt.ctx) || '2d';
+      c.g = c.getContext(type, opt && opt.attrs);
+      if (type === '2d' && c.g) c.g.scale(d, d);
+      Object.assign(c, { w, h, dpr: d });
+      return c;
+    };
+    // patch(el | sel, {style: {prop: value}, attr: {name: value | null}, class: '+a -b', text}): restored on stop
+    const patch = (e, p) => {
+      if (typeof e === 'string') { for (const x of document.querySelectorAll(e)) patch(x, p); return null; }
+      if (!e) return null;
+      if (p.style) {
+        const old = [];
+        for (const [k, v] of Object.entries(p.style)) {
+          const prop = k.startsWith('--') || k.includes('-') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+          old.push([prop, e.style.getPropertyValue(prop), e.style.getPropertyPriority(prop)]);
+          const s = String(v);
+          e.style.setProperty(prop, s.replace(/\s*!important\s*$/, ''), /!important\s*$/.test(s) ? 'important' : '');
+        }
+        add(() => { for (const [k, v, pr] of old.reverse()) { if (v) e.style.setProperty(k, v, pr); else e.style.removeProperty(k); } });
+      }
+      if (p.attr) {
+        const old = [];
+        for (const [k, v] of Object.entries(p.attr)) {
+          old.push([k, e.getAttribute(k)]);
+          if (v === null || v === false) e.removeAttribute(k); else e.setAttribute(k, v === true ? '' : v);
+        }
+        add(() => { for (const [k, v] of old.reverse()) { if (v === null) e.removeAttribute(k); else e.setAttribute(k, v); } });
+      }
+      if (p.class) {
+        for (const c of String(p.class).split(/\s+/).filter(Boolean)) {
+          const off = c[0] === '-', name = c.replace(/^[+-]/, '');
+          if (e.classList.contains(name) === !off) continue;
+          e.classList.toggle(name, !off);
+          add(() => e.classList.toggle(name, off));
+        }
+      }
+      if ('text' in p) { const t = e.textContent; e.textContent = p.text; add(() => { e.textContent = t; }); }
+      return e;
+    };
+    // move(el, ref, where = after | before | append | prepend): moves an element of the page; put back on stop
+    const homes = new Map();
+    const move = (e, ref, where) => {
+      const r = resolve(ref), w = where || 'after';
+      if (!e || !r || e === r) return false;
+      const already = w === 'after' ? r.nextElementSibling === e : w === 'before' ? e.nextElementSibling === r
+        : w === 'append' ? r.lastElementChild === e : r.firstElementChild === e;
+      if (already) return false;
+      if (!homes.has(e)) {
+        homes.set(e, [e.parentNode, e.nextSibling]);
+        add(() => {
+          const [p, next] = homes.get(e); homes.delete(e);
+          if (e.isConnected && p && p.isConnected) p.insertBefore(e, next && next.parentNode === p ? next : null);  // not one the page re-rendered away
+        });
+      }
+      if (w === 'after') r.after(e); else if (w === 'before') r.before(e); else if (w === 'append') r.append(e); else r.prepend(e);
+      return true;
+    };
+    const api = {
+      $, $$, find, el, css, mount, watch, wait, listen, every, after, loop, canvas, patch, move,
+      hide: (sel) => css(sel + '{display:none!important}'),
+      cleanup: (fn) => add(fn),
+      get motion() { return !reduced(); },
+    };
+    const dispose = () => {
+      dead = true;
+      for (const f of undo.splice(0).reverse()) { try { f(); } catch (e) { console.warn('[' + id + '] cleanup failed', e); } }
+    };
+    return { api, dispose, get size() { return undo.length; } };
+  }
+  // kit:end ---------------------------------------------------------------------------------------------------------
   function runnerSource(list) {
     const defs = list.map((s) => `${JSON.stringify(s.id)}: async function (panel) {\n${s.code}\n}`).join(',\n');
     return `(() => {
@@ -2341,13 +2629,14 @@ ${defs}
   const defs = fresh;
   window.__cbRunner = { update: (d) => { for (const k of Object.keys(defs)) delete defs[k]; Object.assign(defs, d); } };
   const SH = (${cbSceneHost.toString()})(say);
+  const KIT = ${cbKit.toString()};
   window.__cbScenes = SH.H;  // debugging: __cbScenes.lastSwap, .swaps, .slot, .keeps
   // Every script runs on its own: a run / stop / hot update of one never waits for another. gen[id] counts the
   // runs and stops of a script; a setup that finishes after its script was stopped or restarted is undone at once.
   const live = {}, gen = {};
   const errText = (err) => String((err && err.message) || err);
   const makePanel = (id, values, info) => {
-    const L = { handlers: {}, values: Object.assign({}, values), slots: [], layers: [], stop: null };
+    const L = { handlers: {}, values: Object.assign({}, values), slots: [], layers: [], stop: null, kit: KIT(id, say) };
     const S = SH.api(id, info, L);
     const panel = {
       id,
@@ -2394,6 +2683,7 @@ ${defs}
         document.dispatchEvent(new CustomEvent('cb-script-frame', { detail: JSON.stringify({ id, rid, sel: String(sel), op: String(op), arg: arg === undefined ? null : arg }) }));
       }),
     };
+    for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(L.kit.api))) if (!(k in panel)) Object.defineProperty(panel, k, d);
     return [panel, L];
   };
   // what a script returned -> how to stop it: a function, {stop}, or {dispose} (scenes; info = {swap, hot})
@@ -2407,6 +2697,7 @@ ${defs}
     SH.dropLoop(id);
     if (!info || !info.swap) SH.release(id);
     try { if (L.stop) await L.stop(info || { swap: null, hot: false }); } finally {
+      L.kit.dispose();
       L.slots.forEach((s) => s.remove());
       L.layers.forEach((s) => s.remove());
     }
@@ -2438,12 +2729,14 @@ ${defs}
       if (gen[id] !== g || live[id] !== L) {  // stopped or restarted while it was starting: undo what it did
         const f = stopOf(r);
         if (f) try { await f({ swap: null, hot: false }); } catch (_) { /* nothing to report */ }
+        L.kit.dispose();
         L.slots.forEach((s) => s.remove()); L.layers.forEach((s) => s.remove());
         return;
       }
       L.stop = stopOf(r);
       if (r && typeof r.update === 'function') SH.addLoop(id, (dt, t) => r.update(dt, t));
-      if (L.stop || L.slots.length || L.layers.length || Object.keys(L.handlers).length) {
+      // m.keep: the script has CSS (on while it runs); L.kit.size: it made things through the kit (undone on stop)
+      if (L.stop || L.slots.length || L.layers.length || Object.keys(L.handlers).length || L.kit.size || m.keep) {
         return say({ id, state: 'running', ms: Math.round(performance.now() - t0) });
       }
       delete live[id];
@@ -2547,6 +2840,7 @@ ${defs}
     const list = myScripts();
     PS.injected = runnerKey(list);
     PS.codes = Object.fromEntries(list.map((s) => [s.id, s.code]));
+    PS.ran = Object.assign({}, PS.codes);
     injections++;
     try { GM_addElement('script', { textContent: runnerSource(list) }); } catch (e) { flash('скрипт не вставился: ' + clip(e.message || e, 80)); }
   }
@@ -2570,7 +2864,7 @@ ${defs}
       }, Math.max(wait, early ? 3000 : 0));
       (PS.waiters[id] = PS.waiters[id] || []).push(w);
       const s = myScripts().find((x) => x.id === id);
-      const a = { id, action, values: s ? scriptValues(s) : {}, scene: isScene(s) };
+      const a = { id, action, values: s ? scriptValues(s) : {}, scene: isScene(s), keep: !!(s && s.css) };
       if (PS.ready) sendRun(a); else { PS.pending.push(a); ensureRunner(); }
     });
   }
@@ -2580,7 +2874,7 @@ ${defs}
       if (m.state === 'ready') { PS.ready = true; const q = PS.pending; PS.pending = []; q.forEach(sendRun); return; }
       if (m.state === 'updated') { PS.ready = true; if (PS.onUpdated) PS.onUpdated(); return; }
       if (!m.id) return;
-      if (m.flash) return flash(clip(m.flash, 140));
+      if (m.flash) { const n = PS.notes[m.id] = PS.notes[m.id] || []; n.push(clip(m.flash, 300)); if (n.length > 5) n.shift(); return flash(clip(m.flash, 140)); }
       if (m.set && typeof m.set === 'object') {  // panel.set from the running script
         const s = myScripts().find((x) => x.id === m.id);
         PS.live[m.id] = Object.assign(PS.live[m.id] || {}, m.set);
@@ -2678,7 +2972,7 @@ ${defs}
     setStatus('online');
     if (cmd.op === 'navigate' && res.ok) {
       S.leaving = true;
-      location.href = cmd.url;
+      if (cmd.reload) location.reload(); else location.href = cmd.url;  // reload: also a hash URL (Gmail) loads again
       setTimeout(() => { S.leaving = false; }, 8000);  // navigation was cancelled (e.g. "Leave site?"): poll again
     } else if (/^(click|eval|radio|check|select)$/.test(cmd.op)) {
       await sleep(400);  // a click may start a page load: let it begin, so the next command goes to the new page
