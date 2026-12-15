@@ -387,12 +387,12 @@ class SharedConsole(ExtTest):
             p.click(pin)
             self.assertTrue(wait_for(lambda: self.prefs().get("pinned") is not True, 5), self.prefs())
             self.assertTrue(self.win(p)["open"])  # a click inside does not hide it
-            p.evaluate("() => addEventListener('contextmenu', (e) => e.preventDefault(), { once: true })")  # Chrome's own menu would eat the next click
             p.mouse.click(30, 400, button="right")
             time.sleep(0.5)
             self.assertTrue(self.win(p)["open"], "right click must not hide")
-            p.mouse.click(30, 400)  # closes the console's own right-click menu
-            time.sleep(0.5)
+            p.mouse.click(30, 400)  # only closes the console's own right-click menu
+            p.wait_for_function("() => !document.querySelector('.ecv')")
+            self.assertTrue(self.win(p)["open"])
             p.mouse.click(30, 400)
             self.assertTrue(wait_for(lambda: not self.win(p)["open"], 5), self.win(p))
             p.keyboard.press("ControlRight")
