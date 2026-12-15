@@ -2535,7 +2535,7 @@ function ContextMenuHost({ s, store }) {
       } else if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
       e.preventDefault();
       e.stopImmediatePropagation();  // the site's own right-click menu (Gmail rows…) must not open under ours
-      // first the 4-petal radial menu (ui Radial below); its bottom petal opens the prompt menu at the same spot
+      // first the radial menu (ui Radial below); its bottom petal opens the prompt menu at the same spot
       cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target, e.clientX, e.clientY), radial: true };
       setMenu(cur.current);
     };
@@ -2585,8 +2585,7 @@ function ContextMenuHost({ s, store }) {
     }
     popKey.current = k;
     close();
-    // the actions live elsewhere: the console window in browser/mount.js, the mover page script
-    document.dispatchEvent(new CustomEvent(k === 'move' ? 'elitra-mover' : 'elitra-console-toggle'));
+    document.dispatchEvent(new CustomEvent('elitra-console-toggle'));  // the console window lives in browser/mount.js
   }, [close]);
   return (
     <>
@@ -2634,13 +2633,6 @@ function Vignette({ x, y, leaving, block, press }) {
 // the orbs' glyphs: small filled pictures on a 24x24 grid (drawn 30 px wide on the orb)
 const W = '#fff';
 const GLYPH = {
-  move: (  // four arrows
-    <g>
-      <path d="M12 6v12 M6 12h12" stroke={W} strokeWidth="2.6" strokeLinecap="round" fill="none" />
-      <path d="M12 1.2l4.1 4.6H7.9z M12 22.8l4.1-4.6H7.9z M1.2 12l4.6-4.1v8.2z M22.8 12l-4.6-4.1v8.2z" fill={W} stroke={W} strokeWidth=".8" strokeLinejoin="round" />
-      <circle cx="12" cy="12" r="2.2" fill={W} />
-    </g>
-  ),
   draw: (  // a paintbrush with a wet tip
     <g>
       <path d="M13.6 10.4L20.6 3.4" stroke="#ffe0a8" strokeWidth="3.6" strokeLinecap="round" />
@@ -2677,16 +2669,15 @@ const GLYPH = {
   ),
 };
 const CONSOLE_OFF = ['#d5dde8', '#6a7a92', '#36404f'];  // the console orb while the console is closed: slate (open = bright blue)
-const PETALS = [  // c: the orb's light / dark / rim colour; no captions: draw on top, move right, region below, console left
+const PETALS = [  // c: the orb's light / dark / rim colour; no captions: draw on top, region below, console left
   { k: 'draw', label: 'Рисовать', tip: 'Рисовать, писать на странице и отправить Claude (правый Alt)', a: -90, key: 'ArrowUp', c: ['#ff9be4', '#d1239f', '#86105f'] },
-  { k: 'move', label: 'Двигать', tip: 'Двигать куски страницы (F2)', a: 0, key: 'ArrowRight', c: ['#ffd27a', '#f07c00', '#a85400'] },
   { k: 'region', label: 'Регион', tip: 'Сначала обвести регион, потом окно рисования', a: 90, key: 'ArrowDown', c: ['#a3f08f', '#2a9d2a', '#16641a'] },
   { k: 'console', label: 'Консоль', tip: 'Открыть / свернуть консоль (правый Ctrl)', a: 180, key: 'ArrowLeft', c: ['#9fd8ff', '#1f6fd1', '#123f80'] },
 ];
 const ORB_R = 28, ORB_GAP = 3, ORB_D = Math.round((2 * ORB_R + ORB_GAP) / Math.SQRT2), ORB_S = ORB_D + ORB_R + 34;  // orb radius, gap between neighbours, centre distance, half box
 const radialAt = (m) => ({ x: Math.min(Math.max(m.x, ORB_S), innerWidth - ORB_S), y: Math.min(Math.max(m.y, ORB_S), innerHeight - ORB_S) });  // all on screen
 function Radial({ menu, elRef, onPick, onClose, consoleOpen }) {
-  // 4 glossy Aero orbs in a cross (top / right / bottom / left) on one radius around the cursor, 3 px between neighbours; the centre closes
+  // glossy Aero orbs (top / bottom / left) on one radius around the cursor, 3 px between neighbours; the centre closes
   const { x: cx, y: cy } = radialAt(menu);
   useEffect(() => {
     if (menu.leaving) return undefined;
