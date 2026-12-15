@@ -1,7 +1,7 @@
 // WebSockets to the terminal host for the console's terminal.
 // The Elitra console's terminal (browser/term.js) gets its session's output the moment the pty writes it through the terminal
 // host's WebSocket (termhost, ws://127.0.0.1:8791/ws?session=<id>), which a page may not open itself. content.js connects a
-// runtime port named elitra-term per terminal view (only pages that carry the console) and sends {op:'open', port, session,
+// runtime port named term per terminal view (only pages that carry the console) and sends {op:'open', port, session,
 // scrollback}, then {op:'send', raw}; we answer {ev:'open'}, {ev:'msg', raw} per host message, {ev:'close', reason}. The host takes
 // only a chrome-extension:// Origin (or its own page). Closing either side closes the other.
 // MV3: WebSocket traffic keeps the worker alive (Chrome 116+), so a quiet terminal sends {t:'ping'} every 20 s

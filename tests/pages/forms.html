@@ -2,24 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bridge test</title>
+<title>Forms</title>
 <style>
   body { font: 14px system-ui, sans-serif; margin: 16px 16px 80px; max-width: 900px; }
   section { border: 1px solid #ccc; padding: 8px; margin: 8px 0; }
   [contenteditable] { border: 1px solid #888; min-height: 40px; padding: 4px; }
   #dialog { position: fixed; top: 30%; left: 30%; background: #fff; border: 2px solid #333; padding: 16px; }
 </style>
-<script>
-  // scenario.py early_css(): is the page script's css in place when the body starts / at DOMContentLoaded?
-  window.__early = { h1: null, dcl: null };
-  document.addEventListener('DOMContentLoaded', () => { window.__early.dcl = getComputedStyle(document.getElementById('h')).color; });
-</script>
 </head>
 <body>
 <h1 id="h">Test page</h1>
-<script>window.__early.h1 = getComputedStyle(document.getElementById("h")).color;</script>
-<div id="panel" data-cb-scripts-dock style="border:1px solid #888;padding:4px;color:#036;max-width:420px">scripts panel: </div>
-<div id="olddock" data-cb-dock style="display:none"></div>
 <main>
   <p id="where"></p>
   <section><b>React form</b><div id="root">React did not load</div></section>
@@ -42,9 +34,7 @@
   <p>sent: <span id="sent">0</span></p>
   <section>
     <button id="spa">SPA go</button>
-    <a id="page2" href="/app/page2">Page 2</a>
-    <a id="cross" href="#">Other origin</a>
-    <button id="dlg">Open dialog</button>
+        <button id="dlg">Open dialog</button>
     <button id="msg">New message</button>
   </section>
   <div id="thread" class="msg-s-message-list"></div>
@@ -66,14 +56,12 @@
   <div id="toast-zone"></div>
   <section><b>Cross-origin iframe</b><br><iframe id="fr" width="600" height="200"></iframe></section>
 </main>
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="/react.js"></script>
 <script>
   const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
   const port = location.port;
   document.getElementById('where').textContent = location.href;
-  document.getElementById('cross').href = `http://${other}:${port}/app/cross`;
-  document.getElementById('fr').src = `http://${other}:${port}/frame.html`;
+  document.getElementById('fr').src = `http://${other}:${port}/forms_frame.html`;
   let sent = 0, spa = 0, msgs = 0;
   document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); document.getElementById('sent').textContent = ++sent; });
   document.getElementById('cvfile').addEventListener('change', (e) => { document.getElementById('cvname').textContent = [...e.target.files].map((f) => f.name + ' ' + f.size).join(', '); });
@@ -129,7 +117,7 @@
     document.getElementById('skills-added').textContent += s.value + ';';
     s.value = '';
   });
-  if (window.React) {
+  {
     const ce = React.createElement;
     // react-select style: options appear while typing, ids react-select-9-option-N, a click picks one
     function Combo() {
@@ -145,7 +133,7 @@
     }
     ReactDOM.createRoot(document.getElementById('combo-root')).render(ce(Combo));
   }
-  if (window.React) {
+  {
     const e = React.createElement;
     function App() {
       const [name, setName] = React.useState('');
@@ -163,8 +151,5 @@
     ReactDOM.createRoot(document.getElementById('root')).render(e(App));
   }
 </script>
-<!-- @run-at document-end: the shim and the userscript run after the body is parsed -->
-<script src="/gm-shim.js"></script>
-<script src="/claude-bridge.user.js"></script>
 </body>
 </html>

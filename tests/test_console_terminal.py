@@ -1,126 +1,81 @@
-"""Claude Code sessions in the Elitra console's own terminal (termhost, phase 2). Run: python -I tests/test_console_terminal.py
+"""Claude Code sessions in the Elitra console's own terminal (termhost, phase 2). Run: python tests/test_console_terminal.py
 (Python Playwright, headless Chromium; node for the host).
 
 Starts a TEST terminal host (termhost/host.mjs on a free port) that runs termhost/test/fixtures/fake_claude.mjs instead of
 claude.exe; the fake first shows the development-channels warning, as Claude Code does with the channel flag, and registers
-only after Enter. Then a COPY of server.py hosting a copy of the bridge (free ports, own data and home: the live 8790 / 8766 /
-8791 are never touched) that follows that host, the console page script built from this checkout deployed into it, and
-test pages under the real userscript with the GM shim of test_console_shared.py, whose GM_xmlhttpRequest reaches the test host
-through the site's /term/ proxy (panel.fetch, as on a real site). Checks:
+only after Enter. Then the throw-away server, bridge and extension of ext_harness.py (the live 8790 / 8766 /
+8791 are never touched) with the real console, following that host. Checks:
   - «>_» → a typed folder → «Новая» starts a session; the console shows its terminal at once in a tab of its own; the start
     question makes the tab «waiting» (orange), «ждёт тебя: …» shows next to ✳ in every browser tab, and the terminal has the
     keyboard: Enter typed there answers it (the host never does), the session registers and is idle;
   - typing reaches Claude (the fake echoes it), in order;
-  - its Elitra origin (the same claude pid) makes it ONE tab: the origin's tab shows the terminal («>_»), a click on the active
-    tab switches to the chat and back;
+  - its Elitra origin (the same claude pid) makes it ONE tab: the origin's tab shows the terminal («>_»), its switch goes to
+    the chat and back;
   - waiting from the registry (a permission prompt) highlights the tab;
-  - a hidden browser tab drops its output poll and comes back with a snapshot;
+  - a hidden browser tab closes its socket to the host and comes back with a snapshot;
   - ■ (twice) ends it; its Claude gone, the ended terminal stays in view with «Продолжить» = --resume <its Claude session>;
   - /api/projects/add and the badge's «▸ Claude» (bridge op launch) start host sessions (no window): the launch prompt and the
-    channel flag reach claude; cb-term-open (userscript 3.27+) opens that session's terminal in the console.
+    channel flag reach claude; cb-term-open opens that session's terminal in the console.
 termhost/autostart.py's launch() refuses without a host (can_window: the explicit «open in a terminal window» offer) and never
 uses the live host from a test server.
 """
-import http.client
 import json
 import os
 import shutil
 import subprocess
-import sys
-import tempfile
 import threading
 import time
 import unittest
 import urllib.request
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
-import test_console_shared as tcs  # noqa: E402  (the GM shim, the test site, the page script build)
+from ext_harness import ROOT, ExtTest, free_port, wait_for
 
-shutil.rmtree(tcs.WORK, ignore_errors=True)  # its own temp dir is not used here
-WORK = Path(tempfile.mkdtemp(prefix="elitra-console-term-"))
 FAKE = ROOT / "termhost" / "test" / "fixtures" / "fake_claude.mjs"
 C = "cccccccc-3333-4000-8000-00000000000c"  # the Claude session id the fake registers (= its Elitra origin's id)
-free_port, wait_for = tcs.free_port, tcs.wait_for
 
 
-class TermSite(tcs.Site):
-    """The test site of test_console_shared.py plus /term/ -> the test host (GM_xmlhttpRequest of the shim goes there)."""
-    tport = 0
-    seen = []  # paths of the requests that went to the host
+class ConsoleTerminal(ExtTest):
+    CONSOLE = True
 
-    def route(self, method):
-        if not self.path.startswith("/term/"):
-            return super().route(method)
-        target = "/" + self.path.split("/", 2)[2]
-        TermSite.seen.append(target)
-        hdr = {k: v for k, v in self.headers.items() if k.lower() in ("content-type", "x-claude-page-script")}
-        try:
-            c = http.client.HTTPConnection("127.0.0.1", self.tport, timeout=40)
-            c.request(method, target, body=self.body() if method == "POST" else None, headers=hdr)
-            r = c.getresponse()
-            data = r.read()
-            c.close()
-            return self.send(r.status, data, r.getheader("Content-Type") or "application/json")
-        except OSError as e:
-            return self.send(502, json.dumps({"error": str(e)}))
-
-
-class ConsoleTerminal(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
-        cls.dir = WORK / "srv"
-        for d in ("bridge", "mcp", "ui", "termhost"):
-            (cls.dir / d).mkdir(parents=True)
-        for f in ("server.py", "pdf_viewer.py", "bridge/elitra_bridge.py", "mcp/tab_events.py", "ui/App.jsx", "termhost/autostart.py"):
-            shutil.copy(ROOT / f, cls.dir / f)
-        shutil.copytree(ROOT / "ui" / "themes", cls.dir / "ui" / "themes")
-        cls.home = WORK / "home"
-        (cls.home / ".claude" / "projects").mkdir(parents=True)
-        cls.reg = cls.home / ".claude" / "sessions"
-        cls.folder, cls.folder_b, cls.folder_c = (str(WORK / n) for n in ("proj-a", "proj-b", "proj-c"))
+    def boot_server(cls):
+        """The test host first (the server follows it), then the server."""
+        (cls.srv_dir / "termhost").mkdir()
+        shutil.copy(ROOT / "termhost" / "autostart.py", cls.srv_dir / "termhost" / "autostart.py")
+        home = cls.work / "home"
+        cls.folder, cls.folder_b, cls.folder_c = (str(cls.work / n) for n in ("term-a", "term-b", "term-c"))
         for f in (cls.folder, cls.folder_b, cls.folder_c):
             os.makedirs(f)
-        cls.port, cls.bport, cls.tport = free_port(), free_port(), free_port()
-        # the test host: the fake asks the development-channels question first, then registers as session C
-        cls.thlog = open(WORK / "termhost.log", "w", encoding="utf-8")
+        # the fake asks the development-channels question first, then registers as session C
         node = shutil.which("node")
-        cls.th = subprocess.Popen([node, str(ROOT / "termhost" / "host.mjs")], cwd=ROOT / "termhost", stdout=cls.thlog, stderr=subprocess.STDOUT,
-                                  env=dict(os.environ, ELITRA_TERMHOST_PORT=str(cls.tport), ELITRA_TERMHOST_STATE=str(WORK / "th-sessions.json"),
-                                           ELITRA_TERMHOST_COMMAND=json.dumps([node, str(FAKE), "--register", str(cls.reg)]),
-                                           ELITRA_TERMHOST_CLAUDE_HOME=str(cls.home / ".claude"), ELITRA_ROOT=str(cls.dir), ELITRA_PORT=str(cls.port),
-                                           FAKE_CLAUDE_PROMPT="channels", FAKE_CLAUDE_SESSION=C))
-        if not wait_for(lambda: cls.th_get("/health").get("app") == "elitra-termhost", 20):
-            raise RuntimeError("test termhost did not start: " + (WORK / "termhost.log").read_text(encoding="utf-8", errors="replace"))
-        cls.env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_BRIDGE_PORT=str(cls.bport), ELITRA_NO_WATCH="1", ELITRA_NO_CRON="1",
-                       ELITRA_TERMHOST_PORT=str(cls.tport), USERPROFILE=str(cls.home), HOME=str(cls.home))
-        cls.env.pop("ELITRA_NO_BRIDGE", None)
-        cls.env.pop("ELITRA_NO_TERMHOST", None)
-        cls.proc = subprocess.Popen([sys.executable, "-u", str(cls.dir / "server.py")], cwd=cls.dir, env=cls.env,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        up = lambda: cls.http("GET", f"http://127.0.0.1:{cls.port}/health", raw=True) and cls.http("GET", f"http://127.0.0.1:{cls.bport}/ping", raw=True)
-        if not wait_for(up, 20):
-            raise RuntimeError("test server / bridge did not start")
-        if not wait_for(lambda: cls.api("GET", "/api/origins").get("termhost", {}).get("ok"), 15):
+        with open(cls.work / "termhost.log", "w", encoding="utf-8") as log:
+            cls.th = subprocess.Popen([node, str(ROOT / "termhost" / "host.mjs")], cwd=ROOT / "termhost", stdout=log, stderr=subprocess.STDOUT,
+                                      env=dict(os.environ, ELITRA_TERMHOST_PORT=str(cls.tport), ELITRA_TERMHOST_STATE=str(cls.work / "th-sessions.json"),
+                                               ELITRA_TERMHOST_COMMAND=json.dumps([node, str(FAKE), "--register", str(home / ".claude" / "sessions")]),
+                                               ELITRA_TERMHOST_CLAUDE_HOME=str(home / ".claude"), ELITRA_ROOT=str(cls.srv_dir), ELITRA_PORT=str(cls.port),
+                                               FAKE_CLAUDE_PROMPT="channels", FAKE_CLAUDE_SESSION=C))
+        cls.addClassCleanup(cls.stop_host)
+        if not wait_for(lambda: cls.th_get("/health").get("app") == "elitra-termhost"):
+            raise RuntimeError("test termhost did not start: " + (cls.work / "termhost.log").read_text(encoding="utf-8", errors="replace"))
+        cls.env.pop("ELITRA_NO_TERMHOST")
+        super().boot_server()
+        if not wait_for(lambda: cls.api("GET", "/api/origins").get("termhost", {}).get("ok")):
             raise RuntimeError("the test server does not follow the test host: " + json.dumps(cls.api("GET", "/api/origins").get("termhost")))
-        r = cls.http("POST", f"http://127.0.0.1:{cls.bport}/cmd", {"op": "script_save", "id": "elitra-console", "name": "Elitra: консоль Claude",
-                                                                    "match": "*", "code": tcs.build_page_script(), "auto": True})
-        assert r.get("ok"), r
-        TermSite.bport, TermSite.eport, TermSite.tport = cls.bport, cls.port, cls.tport
-        cls.site = tcs.QuietServer(("127.0.0.1", 0), TermSite)
-        cls.sport = cls.site.server_address[1]
-        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
-        old = "const url = d.url.replace('http://127.0.0.1:8766', '/bridge').replace('http://127.0.0.1:8790', '/elitra');"
-        assert old in tcs.SHIM
-        shim = tcs.SHIM.replace(old, old[:-1] + f".replace('http://127.0.0.1:{cls.tport}', '/term');")
-        from playwright.sync_api import sync_playwright
-        cls.pw = sync_playwright().start()
-        cls.browser = tcs.chromium(cls.pw)
-        cls.ctx = cls.browser.new_context(viewport={"width": 1280, "height": 800})
-        userscript = (ROOT / "bridge" / "browser-elitra.user.js").read_text(encoding="utf-8")
-        cls.ctx.add_init_script(shim + "\n;(() => { const run = () => {\n" + userscript + "\n}; if (document.readyState === 'loading') "
-                                "document.addEventListener('DOMContentLoaded', run, { once: true }); else run(); })();")
+
+    @classmethod
+    def stop_host(cls):
+        try:
+            cls.th_post("/api/shutdown", {})  # the test host only: its fake sessions end with it
+        except OSError:
+            pass
+        try:
+            cls.th.wait(10)
+        except subprocess.TimeoutExpired:
+            cls.th.kill()
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
         cls.alive = threading.Event()
         cls.origin_pid = None  # the claude pid the origin C reports (set by the test): its heartbeat keeps it live
 
@@ -132,35 +87,9 @@ class ConsoleTerminal(unittest.TestCase):
                 cls.alive.wait(2)
         threading.Thread(target=hello, daemon=True).start()
 
-    @classmethod
-    def tearDownClass(cls):
-        try:
-            cls.alive.set()
-            cls.ctx.close()
-            cls.browser.close()
-            cls.pw.stop()
-        finally:
-            cls.site.shutdown()
-            cls.proc.terminate()
-            try:
-                cls.th_post("/api/shutdown", {})  # the test host only: its fake sessions end with it
-            except OSError:
-                pass
-            for p in (cls.proc, cls.th):
-                try:
-                    p.wait(10)
-                except subprocess.TimeoutExpired:
-                    p.kill()
-            cls.thlog.close()
-            shutil.rmtree(WORK, ignore_errors=True)
+        cls.addClassCleanup(cls.alive.set)
 
     # ------------------------------------------------------------------------------------------ helpers
-    http = staticmethod(tcs.SharedConsole.http)
-
-    @classmethod
-    def api(cls, method, path, body=None):
-        return cls.http(method, f"http://127.0.0.1:{cls.port}{path}", body)
-
     @classmethod
     def th_get(cls, path):
         try:
@@ -176,6 +105,13 @@ class ConsoleTerminal(unittest.TestCase):
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read())
 
+    @classmethod
+    def sockets(cls):
+        """How many connections the browser holds to the test host."""
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace").stdout
+        rows = [r.split() for r in out.splitlines()]
+        return sum(1 for r in rows if len(r) == 5 and r[1] == f"127.0.0.1:{cls.tport}" and r[3] == "ESTABLISHED")
+
     def raw(self, sid):
         """Everything the session wrote, unwrapped (the host's output log from its start)."""
         return self.th_get(f"/api/sessions/{sid}/output?cursor=0&wait=0").get("data", "")
@@ -184,12 +120,9 @@ class ConsoleTerminal(unittest.TestCase):
         return next((s for s in self.th_get("/api/sessions").get("sessions", []) if s["id"] == sid), None)
 
     def open_tab(self, key):
-        page = self.ctx.new_page()
-        page.add_init_script(f"window.__gmTab = {json.dumps(key)};")
-        page.goto(f"http://127.0.0.1:{self.sport}/p/{key}")
-        page.wait_for_function("() => document.documentElement.hasAttribute('data-cb-console') && document.querySelector('#elitra-root .elitra-win')", timeout=30000)
-        if not page.evaluate("() => getComputedStyle(document.querySelector('#elitra-root .elitra-win')).display !== 'none'"):
-            page.evaluate("() => window.dispatchEvent(new CustomEvent('cb-console-set', { detail: JSON.stringify({ open: true }) }))")
+        page = self.open(self.site_url(f"/plain/{key}"))
+        page.bring_to_front()
+        page.keyboard.press("ControlRight")
         page.wait_for_selector(".ec-stabs-wrap", timeout=30000)
         return page
 
@@ -257,18 +190,20 @@ class ConsoleTerminal(unittest.TestCase):
         # its origin (the same claude pid): ONE tab, the terminal and the chat in it
         self.__class__.origin_pid = self.session(sid)["pid"]
         otab = f".ec-stab[data-tab='o:{C}']"
-        page.wait_for_selector(otab + ".on .ec-tmode", timeout=15000)
-        self.assertEqual(page.get_attribute(otab + " .ec-tmode", "data-mode"), "term")
+        page.wait_for_selector(otab + ".on", timeout=15000)
+        mode = ".ec-curctl .ec-tmode"  # the current tab's chat / terminal switch
+        page.wait_for_selector(mode + "[data-mode='term']", timeout=15000)
         self.shot(page, "2-linked")
         self.assertEqual(page.locator(tab).count(), 0, "no second tab for the same session")
         self.assertTrue(page.is_visible(".ec-term"))
         self.assertEqual(self.api("GET", "/api/origins")["terms"][0]["origin"], C)
-        page.click(otab)
+        page.click(mode)
         page.wait_for_selector(".ec-term", state="detached", timeout=5000)
         self.assertTrue(page.is_visible(".ec-pane"))
-        self.assertEqual(page.get_attribute(otab + " .ec-tmode", "data-mode"), "chat")
-        other.wait_for_selector(otab + " .ec-tmode[data-mode='chat']", timeout=10000)  # the chat / terminal mode of a session (tchat) is shared by every browser tab
-        page.click(otab)
+        self.assertEqual(page.get_attribute(mode, "data-mode"), "chat")
+        other.click(otab)  # the viewed tab is per browser tab: tab two picks it itself
+        other.wait_for_selector(mode + "[data-mode='chat']", timeout=10000)  # the chat / terminal mode of a session (tchat) is shared by every browser tab
+        page.click(mode)
         page.wait_for_selector(".ec-term .xterm-rows", timeout=5000)
         self.wait_screen(page, "FAKE STARTED")
         # waiting from the registry (a permission prompt)
@@ -278,20 +213,17 @@ class ConsoleTerminal(unittest.TestCase):
         self.assertIn("permission prompt", page.inner_text(".ec-tbar .ec-tstate"))
         page.keyboard.type("b")
         page.wait_for_selector(otab + ":not(.ec-stab-wait)", timeout=15000)
-        # a hidden browser tab drops its output poll; shown again it attaches with a snapshot (cursor -1)
-        other.click(otab)  # the viewed tab is per browser tab (userscript 3.28+): tab two picks it itself
+        # a hidden browser tab closes its socket to the host; shown again it attaches with a snapshot
         other.wait_for_selector(".ec-term .xterm-rows", timeout=15000)
+        self.wait_screen(other, "FAKE STARTED")
         hide = """(h) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
                     document.dispatchEvent(new Event('visibilitychange')); }"""
+        n = self.sockets()
         other.evaluate(hide, True)
-        time.sleep(9)  # the poll that was on its way ends (wait=8)
-        n = len(TermSite.seen)
-        time.sleep(3)
-        polls = [p for p in TermSite.seen[n:] if f"/api/sessions/{sid}/output" in p]
-        self.assertLessEqual(len(polls), 1, polls)  # the visible tab-one polls; tab-two holds none
-        n = len(TermSite.seen)
+        self.assertTrue(wait_for(lambda: self.sockets() == n - 1), (n, self.sockets()))
         other.evaluate(hide, False)
-        self.assertTrue(wait_for(lambda: any(f"/api/sessions/{sid}/output?cursor=-1" in p for p in TermSite.seen[n:]), 10), "reattached with a snapshot")
+        self.assertTrue(wait_for(lambda: self.sockets() == n), (n, self.sockets()))
+        self.wait_screen(other, "FAKE STARTED")
         other.close()
         # ■ twice ends it: the ended terminal stays in view in a tab of its own, also when its Claude's origin goes (the MCP
         # says bye), with «Продолжить» = --resume C
@@ -317,7 +249,8 @@ class ConsoleTerminal(unittest.TestCase):
         page.keyboard.press("Enter")
         self.wait_screen(page, "FAKE STARTED")
         self.__class__.origin_pid = n2["pid"]  # its MCP says hello: the origin's tab takes it over
-        page.wait_for_selector(otab + ".on .ec-tmode[data-mode='term']", timeout=15000)
+        page.wait_for_selector(otab + ".on", timeout=15000)
+        page.wait_for_selector(mode + "[data-mode='term']", timeout=15000)
         self.wait_screen(page, "FAKE STARTED")
         self.__class__.origin_pid = None
         self.th_post(f"/api/sessions/{n2['id']}/kill", {})
@@ -333,8 +266,8 @@ class ConsoleTerminal(unittest.TestCase):
         self.assertEqual(args[-2:], ["--dangerously-load-development-channels", "server:browser-elitra"])
         self.th_post(f"/api/sessions/{pb['id']}/kill", {})
         # the badge's «▸ Claude»: the bridge starts a host session; cb-term-open shows its terminal in the console
-        lid = self.http("POST", f"http://127.0.0.1:{self.bport}/cmd", {"op": "bind", "folder": self.folder_c, "label": "proj-c"})["launcher"]["id"]
-        r = self.http("POST", f"http://127.0.0.1:{self.bport}/cmd", {"op": "launch", "id": lid, "tab": ""})
+        lid = self.cmd(op="bind", folder=self.folder_c, label="proj-c")["launcher"]["id"]
+        r = self.cmd(op="launch", id=lid, tab="")
         self.assertTrue(r.get("ok"), r)
         self.assertNotIn("window", r)
         tid = r["term"]["id"]
@@ -366,12 +299,12 @@ class LaunchWithoutHost(unittest.TestCase):
             os.environ["ELITRA_PORT"] = "1234"
             os.environ.pop("ELITRA_TERMHOST_PORT", None)
             mod.call = lambda *a, **k: self.fail("a test server must not call the live host")
-            r = mod.launch(str(WORK))
+            r = mod.launch(str(ROOT))
             self.assertEqual((r["ok"], r["can_window"]), (False, True))
             self.assertIn("test port", r["error"])
             os.environ["ELITRA_TERMHOST_PORT"] = str(free_port())  # nothing answers there
             mod.ensure = lambda wait=5.0: {"skipped": "no termhost/host.mjs"}
-            r = mod.launch(str(WORK))
+            r = mod.launch(str(ROOT))
             self.assertEqual((r["ok"], r["can_window"]), (False, True))
             self.assertIn("недоступен", r["error"])
         finally:
