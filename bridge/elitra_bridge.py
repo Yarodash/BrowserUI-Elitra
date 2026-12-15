@@ -23,7 +23,7 @@ screenshot {fullPage?, clip?}: the extension's service worker captures the tab (
 (POST /shot); the bridge saves it under uploads/shots/ and answers {path, width, height}. ext_reload reloads the extension.
 
 The extension's worker holds ONE long poll for all shared tabs and frames: POST /next {link, seq, wait, clients: [{tab, frame, page,
-url, title, bind, bindl}]} -> {cmds: [{tab, frame, cmd, ttl}], srev}. A newer poll of the same link (its list of clients changed)
+url, title, bind, bindl}], srev} -> {cmds: [{tab, frame, cmd, ttl}], srev}; it also returns when the page scripts change (srev). A newer poll of the same link (its list of clients changed)
 makes the older one return empty. Results come by POST /result, events by POST /event.
 Without --frame, element ops try the top page first, then each frame of the tab (Greenhouse / Lever embeds).
 
@@ -197,6 +197,7 @@ HOST_RE = re.compile(r"^(\*|[a-z0-9-]+(\.[a-z0-9-]+)*)$")
 MAX_SCRIPT = 1_000_000
 scripts_lock = threading.Lock()
 _scripts_cache = {"key": None, "rev": ""}
+_srev = ""  # the newest scripts_rev() the polls know of (see scripts_changed)
 
 
 def _scripts_index():
@@ -281,6 +282,16 @@ def scripts_rev():
         blob = json.dumps(load_scripts(with_code=True), ensure_ascii=False, sort_keys=True)
         _scripts_cache.update(key=key, rev=hashlib.sha1(blob.encode()).hexdigest()[:10] if key else "")
     return _scripts_cache["rev"]
+
+
+def scripts_changed():
+    """Wakes the extension's polls when the scripts are not what they were (after a save; the reaper looks for hand edits)."""
+    global _srev
+    rev = scripts_rev()  # reads files: never inside cv
+    with cv:
+        if rev != _srev:
+            _srev = rev
+            cv.notify_all()
 
 
 def check_js(code):
@@ -1089,6 +1100,7 @@ def drop_tab(tab):
 
 def reaper():
     while True:
+        scripts_changed()
         time.sleep(5)
         now = time.time()
         with cv:
@@ -1253,7 +1265,7 @@ def poll(body, sock):
                             out.append({"tab": k[0], "frame": k[1], "cmd": cmd, "ttl": round(max(0, p["end"] - at), 1)})
                 return out
             rem = end - time.time()
-            if rem <= 0:
+            if rem <= 0 or ("srev" in body and body["srev"] != _srev):
                 return []
             for k in keys:
                 if k[0] in tabs:
@@ -1388,6 +1400,13 @@ def save_shot(body):
 
 
 def run_command(body):
+    code, res = _run_command(body)
+    if body.get("op") in ("script_save", "script_auto", "script_remove"):
+        scripts_changed()
+    return code, res
+
+
+def _run_command(body):
     op = body.get("op")
     agent = body.get("agent")  # {id, name, hue?} of the Claude session (the MCP server stamps it): the tab binding
     aid = str(agent.get("id") or "") if isinstance(agent, dict) else ""
@@ -1583,6 +1602,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "bad json"})
         if self.path == "/next":
+            if body.get("srev") != _srev:
+                scripts_changed()
             cmds = poll(body, self.connection)
             return self._json(200, {"cmds": cmds, "boot": BOOT, "srev": scripts_rev()})
         if self.path == "/shot":

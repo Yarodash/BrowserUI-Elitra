@@ -1,8 +1,8 @@
 """Cheap page scripts (docs/CHEAP_SCRIPTS.md), end to end in headless Chromium (Playwright), like tests/test_scenes.py.
 
-  python -I tests/test_cheap_scripts.py [-v]          (skips when Playwright or a Chromium build is missing)
+  python tests/test_cheap_scripts.py [-v]          (skips when Playwright or a Chromium build is missing)
 
-A throw-away bridge and a local SPA-like page (a «Show more» nav in a react-partial, a list of rows, a title) whose
+The real extension (ext_harness.py), a throw-away bridge and a local SPA-like page (a «Show more» nav in a react-partial, a list of rows, a title) whose
 parts are re-rendered from scratch by window.rerender(). Checks:
   - the header (// @name, @match, @auto, /* @css */) fills script_save; @auto only for a new script;
   - the panel kit: mount after an anchor found by text, kept there across re-renders; css; watch (also for new rows);
@@ -17,19 +17,16 @@ import base64
 import importlib
 import io
 import json
-import os
 import pathlib
 import sys
-import tempfile
-import threading
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "bridge"))
 sys.path.insert(0, str(ROOT / "mcp"))
 import elitra_bridge as bb  # noqa: E402
-import test_scenes as ts  # noqa: E402  (its GM shim, instrumentation and site server)
+from ext_harness import BridgeExtTest  # noqa: E402
+from test_scenes import INSTRUMENT, Image  # noqa: E402
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>SPA</title>
 <style>body{margin:0;font:14px sans-serif} nav{width:300px;padding:8px;background:#eee} #rows li{height:20px}
@@ -47,7 +44,6 @@ window.rerender = (n) => {
 };
 rerender(3);
 </script>
-<script src="/shim.js"></script><script src="/userscript.js"></script>
 </body></html>"""
 
 KIT_SCRIPT = r"""// @name Kit test
@@ -69,74 +65,29 @@ panel.watch(() => panel.move(panel.find('row 1', '#rows li'), panel.find('row 3'
 """
 
 
-class Site(ts.Site):
-    def route(self, method):
-        if self.path.split("?")[0] == "/spa.html":
-            return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
-        return super().route(method)
+class CheapScriptsTest(BridgeExtTest):
+    PAGES = {"/spa.html": PAGE}
+    VIEWPORT = {"width": 900, "height": 600}
 
-
-@unittest.skipIf(ts.sync_playwright is None, "playwright / numpy / PIL not installed")
-class CheapScriptsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.old = (bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG)
-        bb.PAGE_SCRIPTS = pathlib.Path(cls.tmp.name) / "page-scripts"
-        bb.LOG_DIR = pathlib.Path(cls.tmp.name)
-        bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
-        cls.bridge = bb.make_server(ts.free_port())
-        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
-        Site.bridge_port = bb.PORT
-        cls.site = ts.ThreadingHTTPServer(("127.0.0.1", ts.free_port()), Site)
-        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
-        cls.url = f"http://127.0.0.1:{cls.site.server_address[1]}/spa.html"
-        cls.pw = ts.sync_playwright().start()
-        try:
-            cls.browser = cls.pw.chromium.launch()
-        except Exception:  # noqa: BLE001  the Playwright build's own browser is missing: an installed one
-            exe = sorted(ts.glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win*\chrome.exe")))
-            if not exe:
-                cls.pw.stop()
-                raise unittest.SkipTest("no Chromium for Playwright")
-            cls.browser = cls.pw.chromium.launch(executable_path=exe[-1])
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-        cls.site.shutdown()
-        cls.bridge.shutdown()
-        cls.bridge.server_close()
-        bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG = cls.old
-        cls.tmp.cleanup()
-
-    def setUp(self):
-        for f in bb.PAGE_SCRIPTS.glob("*") if bb.PAGE_SCRIPTS.exists() else []:
-            f.unlink()
-        self.ctx = self.browser.new_context(viewport={"width": 900, "height": 600})
-        self.ctx.add_init_script(ts.INSTRUMENT)
-        self.page = self.ctx.new_page()
-        self.errors = []
-        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
-
-    def tearDown(self):
-        self.ctx.close()
+        super().setUpClass()
+        cls.ctx.add_init_script(INSTRUMENT)
 
     def open(self, share=True):
-        self.page.goto(self.url)
-        self.page.wait_for_function("() => window.__cbRoots && window.__cbRoots.length > 0", timeout=10000)
+        bb.scripts_changed()
+        self.page.goto(self.site_url("/spa.html"))
+        self.ready(self.page)
+        self.synced()
         self.page.wait_for_timeout(500)
         if share:
-            self.page.locator("button", has_text="Раздать вкладку").first.click()
-            self.page.wait_for_timeout(1200)
+            self.tab = self.share(self.page)
 
     def wait_js(self, js, timeout=5000):
         self.page.wait_for_function(js, timeout=timeout)
 
     def op(self, **cmd):
-        r = bb.send({"frame": "top", "timeout": 15, **cmd})
+        r = bb.send({"frame": "top", "tab": self.tab, "timeout": 15, **cmd})
         self.assertTrue(r.get("ok"), r)
         return r["data"]
 
@@ -269,7 +220,7 @@ class CheapScriptsTest(unittest.TestCase):
         mcp._call = lambda cmd: bb.send({k: v for k, v in cmd.items() if v is not None and v != ""})
         try:
             self.open()
-            f = pathlib.Path(self.tmp.name) / "kit-mod.js"
+            f = self.work / "kit-mod.js"
             f.write_text(KIT_SCRIPT, encoding="utf-8")
             lines, png = mcp._mod(str(f), "", "", ["#kit-box", "#title"], True)
             text = "\n".join(lines)
@@ -286,7 +237,7 @@ class CheapScriptsTest(unittest.TestCase):
         cdp = self.ctx.new_cdp_session(self.page)
         x, y = it["doc"]
         shot = cdp.send("Page.captureScreenshot", {"format": "png", "clip": {"x": x, "y": y, "width": it["rect"][2], "height": it["rect"][3], "scale": 1}})
-        img = ts.Image.open(io.BytesIO(base64.b64decode(shot["data"]))).convert("L")
+        img = Image.open(io.BytesIO(base64.b64decode(shot["data"]))).convert("L")
         dark = sum(1 for v in img.tobytes() if v < 128)
         self.assertGreater(dark, 10, "the clip shows the text of #far")
         self.op(op="script", script="kit-mod", action="stop")

@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((m, sender, answer) => {
 });
 chrome.runtime.onConnect.addListener((port) => {
   if (!port.sender.tab) return port.disconnect();
-  if (port.name === 'client') link.connect(port); else if (port.name === 'term') connectTerm(port);
+  if (port.name === 'client') link.connect(port); else if (port.name === 'live') link.connectLive(port); else if (port.name === 'term') connectTerm(port);
 });
 
 // Installed, updated or reloaded: open pages get the new content script without F5 (their old copy steps aside)

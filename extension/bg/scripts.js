@@ -7,6 +7,7 @@ export const allowed = () => { try { chrome.userScripts.getScripts(); return tru
 const NOT_ALLOWED = 'включи «Разрешить пользовательские скрипты» у расширения Elitra (chrome://extensions)';
 
 let syncing = null;
+export const knownRev = async () => (await chrome.storage.local.get({ scripts: { rev: '' } })).scripts.rev;
 async function sync() {
   const d = await bridgeJson('GET', '/scripts', undefined, 15000);
   const old = await chrome.storage.local.get({ scripts: { rev: '', list: [] } });
@@ -28,8 +29,7 @@ export function syncTo(rev) {
   syncing = syncing || (async () => {
     try {
       if (rev === undefined) rev = (await bridgeJson('GET', '/ping', undefined, 3000)).srev;
-      const { scripts } = await chrome.storage.local.get({ scripts: { rev: '' } });
-      if (scripts.rev !== rev) await sync();
+      if (await knownRev() !== rev) await sync();
       return true;
     } catch (e) { return false; } finally { syncing = null; }
   })();

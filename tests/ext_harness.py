@@ -38,7 +38,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-def wait_for(fn, t=10, step=0.1):
+def wait_for(fn, t=20, step=0.1):
     end = time.time() + t
     while True:
         v = fn()
@@ -53,8 +53,18 @@ def chromium_exe():
     return max(found, key=lambda x: int(re.search(r"chromium-(\d+)", x).group(1))) if found else None
 
 
+LIVE_PORTS = ("8766", "8790", "8791")  # Yarik's running bridge, server and terminal host
+
+
+def off_live(code, bridge, elitra, term):
+    """The code with the live servers' ports replaced by the test's: whatever a test does, it cannot reach the live ones."""
+    for live, test in zip(LIVE_PORTS, (bridge, elitra, term)):
+        code = code.replace(live, str(test))
+    return code
+
+
 def console_script():
-    """The console page script as build.py makes it (browser/dist of the checkout is not touched)."""
+    """The console page script as build.py makes it (browser/dist of the checkout is not touched). It talks to the LIVE server: off_live()."""
     with tempfile.TemporaryDirectory() as d:
         out = pathlib.Path(d) / "ui.js"
         js = ("import('esbuild').then(({build}) => build({entryPoints: [process.argv[1]], outfile: process.argv[2], bundle: true,"
@@ -65,7 +75,8 @@ def console_script():
 
 
 class Site(BaseHTTPRequestHandler):
-    """The test site: /p/<name> an ordinary page, /strict/<name> the same under a strict CSP, /frame a form page for iframes.
+    """The test site: /p/<name> an ordinary page, /strict/<name> the same under a strict CSP, /plain/<name> a page
+    without an iframe, /frame a form page for iframes.
     A test class may add pages: PAGES = {"/x": "<html>…" or fn(port)}."""
     pages = {}
     protocol_version = "HTTP/1.1"
@@ -84,6 +95,9 @@ class Site(BaseHTTPRequestHandler):
             html = (f"<!doctype html><title>{name}</title><h1>{name}</h1><input id=q aria-label=Query><button id=b>Press me</button>"
                     f"<a id=plain href='/p/plain'>plain</a> <a id=blank href='/p/blank' target=_blank rel='noopener noreferrer'>blank</a> "
                     f"<iframe src='http://localhost:{port}/frame' width=500 height=200></iframe>")
+        elif path.startswith("/plain/"):
+            html = (f"<!doctype html><title>{name}</title><body style='font:14px sans-serif;margin:40px'><h1>{name}</h1>"
+                    f"<a id=blank href='/plain/blank' target=_blank rel=noopener>blank</a>")
         elif path == "/frame":
             html = ("<!doctype html><title>frame</title><input id=inframe><button id=fb>frame button</button>"
                     "<a id=fblank href='/p/fromframe' target=_blank rel=noopener>from frame</a>")
@@ -115,6 +129,7 @@ class ExtTest(unittest.TestCase):
     PAGES = {}
     TOGGLE = True  # «Разрешить пользовательские скрипты»
     VIEWPORT = {"width": 1280, "height": 800}
+    ARGS = []  # more Chromium switches
 
     @classmethod
     def setUpClass(cls):
@@ -133,14 +148,14 @@ class ExtTest(unittest.TestCase):
         shutil.copytree(ROOT / "ui" / "themes", cls.srv_dir / "ui" / "themes")
         home = cls.work / "home"
         (home / ".claude" / "projects" / "D--x").mkdir(parents=True)
-        cls.port, cls.bport = free_port(), free_port()
+        cls.port, cls.bport, cls.tport = free_port(), free_port(), free_port()  # tport: nobody listens unless a suite starts a host
         cls.env = dict(os.environ, ELITRA_PORT=str(cls.port), ELITRA_BRIDGE_PORT=str(cls.bport), ELITRA_NO_WATCH="1", ELITRA_NO_CRON="1",
-                       USERPROFILE=str(home), HOME=str(home))
+                       ELITRA_TERMHOST_PORT=str(cls.tport), ELITRA_NO_TERMHOST="1", USERPROFILE=str(home), HOME=str(home))
         cls.env.pop("ELITRA_NO_BRIDGE", None)
         cls.boot_server()
         cls.addClassCleanup(cls.kill_server)
         if cls.CONSOLE:
-            code = console_script()
+            code = off_live(console_script(), cls.bport, cls.port, cls.tport)
         else:
             code = ("const e = document.createElement('div'); e.id = 'elitra-root'; e.textContent = 'CONSOLE'; document.body.appendChild(e);"
                     "const t = () => { e.hidden = !e.hidden; }; document.addEventListener('elitra-console-toggle', t);"
@@ -174,16 +189,14 @@ class ExtTest(unittest.TestCase):
     def start_browser(cls):
         cls.ext = cls.work / "ext"
         shutil.copytree(ROOT / "extension", cls.ext, ignore=shutil.ignore_patterns("src", "*.md", "build.mjs"))
-        net = cls.ext / "bg" / "net.js"
-        src = net.read_text(encoding="utf-8")
-        new = src.replace("bridge: 8766, elitra: 8790", f"bridge: {cls.bport}, elitra: {cls.port}")
-        assert new != src
-        net.write_text(new, encoding="utf-8")
+        for f in cls.ext.rglob("*.js"):
+            f.write_text(off_live(f.read_text(encoding="utf-8"), cls.bport, cls.port, cls.tport), encoding="utf-8")
+        assert f"bridge: {cls.bport}, elitra: {cls.port}" in (cls.ext / "bg" / "net.js").read_text(encoding="utf-8")
         cls.pw = sync_playwright().start()
         cls.addClassCleanup(cls.pw.stop)
         cls.ctx = cls.pw.chromium.launch_persistent_context(
             str(cls.work / "profile"), executable_path=chromium_exe(), headless=False, viewport=cls.VIEWPORT,
-            args=["--headless=new", f"--disable-extensions-except={cls.ext}", f"--load-extension={cls.ext}"])
+            args=["--headless=new", f"--disable-extensions-except={cls.ext}", f"--load-extension={cls.ext}", *cls.ARGS])
         cls.addClassCleanup(cls.ctx.close)
         sw = cls.ctx.service_workers[0] if cls.ctx.service_workers else cls.ctx.wait_for_event("serviceworker")
         cls.ext_id = sw.url.split("/")[2]
@@ -202,6 +215,16 @@ class ExtTest(unittest.TestCase):
     def reload_extension(cls):
         cls.admin.evaluate("(id) => chrome.developerPrivate.reload(id, { failQuietly: true })", cls.ext_id)
         time.sleep(2)
+
+    @classmethod
+    def worker(cls, js, arg=None):
+        """Evaluate in the extension's service worker (the newest one: a reload or a stop makes a new one)."""
+        for sw in reversed(cls.ctx.service_workers):
+            try:
+                return sw.evaluate(js, arg)
+            except Exception:  # noqa: BLE001 - a dead worker's handle
+                continue
+        raise RuntimeError("no service worker")
 
     def stop_worker(self):
         """Stops the extension's service worker, as Chrome does with an idle one."""
@@ -286,7 +309,7 @@ class ExtTest(unittest.TestCase):
         return self.ready(page)
 
     @staticmethod
-    def ready(page, t=10000):
+    def ready(page, t=40000):
         page.wait_for_function("() => document.documentElement && document.documentElement.hasAttribute('data-cb-tab')", timeout=t)
         return page
 
@@ -321,6 +344,19 @@ class ExtTest(unittest.TestCase):
         self.assertTrue(at, f"no «{text}» in the badge: {self.badge_text(page)}")
         page.mouse.click(*at)
 
+    def badge_marks(self, page):
+        """The state marks next to the page scripts in the badge: ['error:«name»: …', …]."""
+        cdp = self.ctx.new_cdp_session(page)
+        out, stack = [], [cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]]
+        while stack:
+            n = stack.pop()
+            at = dict(zip(n.get("attributes", [])[::2], n.get("attributes", [])[1::2]))
+            if "data-cb-state" in at:
+                out.append(at["data-cb-state"] + ":" + at.get("title", ""))
+            stack += n.get("children", []) + n.get("shadowRoots", [])
+        cdp.detach()
+        return out
+
     def badge_text(self, page):
         cdp = self.ctx.new_cdp_session(page)
         out, stack = [], [(cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"], False)]
@@ -348,3 +384,42 @@ class ExtTest(unittest.TestCase):
             window.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify(d) })); })""", {"id": sid, "label": label})
         self.assertTrue(r["ok"], r)
         return r["tab"]
+
+
+class BridgeExtTest(ExtTest):
+    """The same with only the bridge, run in this process (`bb`: its functions can be called directly), page scripts in a temp dir."""
+
+    @classmethod
+    def start_server(cls):
+        sys.path.insert(0, str(ROOT / "bridge"))
+        import elitra_bridge as bb
+        cls.bb = bb
+        old = (bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS)
+        bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.USER_EVENTS, bb.SHOTS = (cls.work / n for n in ("page-scripts", "logs", "user_events.json", "shots"))
+        bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
+        bb.log = lambda *a: None
+        srv = bb.make_server(free_port())
+        cls.bport, cls.port, cls.tport = bb.PORT, free_port(), free_port()
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def stop():
+            srv.shutdown()
+            srv.server_close()
+            bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS = old
+        cls.addClassCleanup(stop)
+
+    def setUp(self):
+        for f in self.bb.PAGE_SCRIPTS.glob("*") if self.bb.PAGE_SCRIPTS.exists() else []:
+            f.unlink()
+        self.bb.scripts_changed()
+        self.page = self.ctx.new_page()
+        self.addCleanup(self.page.close)
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" and "favicon" not in str(m.location) else None)
+
+    def synced(self):
+        """Waits until the extension has the scripts as they are now (a page load makes it ask)."""
+        rev = self.bb.scripts_rev()
+        self.worker("() => 1")
+        self.assertTrue(wait_for(lambda: self.worker("async () => (await chrome.storage.local.get({ scripts: {} })).scripts.rev") == rev), "the scripts did not reach the extension")

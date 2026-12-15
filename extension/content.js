@@ -2752,6 +2752,15 @@
       });
     });
   }
+  var live = null;
+  function keepLive() {
+    if (live || !alive() || !Object.keys(PS.state).some(isActive)) return;
+    live = chrome.runtime.connect({ name: "live" });
+    live.onDisconnect.addListener(() => {
+      live = null;
+      setTimeout(keepLive, 500);
+    });
+  }
   function onState(m) {
     if (!m.id) return;
     if (m.ver) PS.ver[m.id] = m.ver;
@@ -2768,6 +2777,7 @@
       return render();
     }
     PS.state[m.id] = m.state;
+    keepLive();
     if (m.state === "error") PS.err[m.id] = String(m.error || "");
     else if (m.state !== "starting") delete PS.err[m.id];
     if (!isActive(m.id)) delete PS.live[m.id];

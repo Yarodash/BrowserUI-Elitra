@@ -2,7 +2,7 @@
 // code; here are their list, state and settings. A script's code is the body of `async function (panel)`; it may return a function
 // that stops it (or {stop}, {dispose, update}). It runs in the page's own world: the worker puts its code into the page's runner
 // (../runner.js) when it first starts, then we talk to the runner with CustomEvents (strings cross between the worlds).
-import { ELITRA_ID, IS_FILE, IS_TOP, S, clip, on, onStop } from './core.js';
+import { ELITRA_ID, IS_FILE, IS_TOP, S, alive, clip, on, onStop } from './core.js';
 import { bg, kvChanged, kvGet, kvSet, onKv } from './rpc.js';
 import { render } from './badge.js';
 import { cmdApi, flash } from './share.js';
@@ -146,6 +146,12 @@ export function scriptAction(id, action, { wait = 8000, early = false } = {}) {
     });
   });
 }
+let live = null;  // while a script runs here the worker hears of new code at once (bg/link.js)
+function keepLive() {
+  if (live || !alive() || !Object.keys(PS.state).some(isActive)) return;
+  live = chrome.runtime.connect({ name: 'live' });
+  live.onDisconnect.addListener(() => { live = null; setTimeout(keepLive, 500); });
+}
 function onState(m) {
   if (!m.id) return;
   if (m.ver) PS.ver[m.id] = m.ver;  // report
@@ -157,6 +163,7 @@ function onState(m) {
     return render();
   }
   PS.state[m.id] = m.state;
+  keepLive();
   if (m.state === 'error') PS.err[m.id] = String(m.error || ''); else if (m.state !== 'starting') delete PS.err[m.id];
   if (!isActive(m.id)) delete PS.live[m.id];
   if (PS.waiters[m.id]) PS.waiters[m.id] = PS.waiters[m.id].filter((w) => !w(m));

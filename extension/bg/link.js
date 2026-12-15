@@ -1,13 +1,14 @@
-// The link to the bridge: ONE long poll for every shared tab and frame. A shared page holds a runtime port («client»); the poll names
+// The link to the bridge: ONE long poll for every shared tab and frame, also while any page runs a page script (it then learns of new code). A shared page holds a runtime port («client»); the poll names
 // all of them, the bridge answers with the commands for any of them, the port carries a command in and its result out.
 // A change of the list sends a new poll at once; the bridge then lets the older one go (empty), so no answer is ever thrown away.
 import { bridge, bridgeJson } from './net.js';
 import * as tabs from './tabs.js';
-import { syncTo } from './scripts.js';
+import { knownRev, syncTo } from './scripts.js';
 
 const LINK = crypto.randomUUID();
 const WAIT = 20;  // s; under the worker's 30 s limits (idle, a fetch without an answer)
 const clients = new Map();  // 't…/frame' -> {port, tabId, tab, frame, page, url, title, leaving}
+const live = new Set();  // ports of pages that run a page script
 const parked = [];  // commands that came while their page was being replaced: {key, cmd, until}
 let seq = 0, up = null, fails = 0, poking = false;
 
@@ -26,19 +27,19 @@ function poke() {  // the list changed: poll anew (changes of one moment togethe
   setTimeout(() => { poking = false; seq++; poll(seq); }, 0);
 }
 async function poll(my) {
-  while (my === seq && here().length) {
+  while (my === seq && (here().length || live.size)) {
     chrome.runtime.getPlatformInfo();  // an API call: the worker's idle timer starts over
     const list = here().map((c) => {
       const b = c.frame === 'top' ? (tabs.get(c.tabId) || {}).bind : null;
       return { tab: c.tab, frame: c.frame, page: c.page, url: c.url, title: c.title, ...(c.frame === 'top' ? { bind: b ? b.id : '', bindl: b ? b.label : '' } : {}) };
     });
     let d = null;
-    try { d = await bridgeJson('POST', '/next', { link: LINK, seq: my, wait: up ? WAIT : 0, clients: list }, (WAIT + 8) * 1000); } catch (e) { /* down */ }
+    try { d = await bridgeJson('POST', '/next', { link: LINK, seq: my, wait: up ? WAIT : 0, clients: list, srev: await knownRev() }, (WAIT + 8) * 1000); } catch (e) { /* down */ }
     if (d) for (const x of d.cmds || []) deliver(x);
     if (my !== seq) return;
+    if (d && !await syncTo(d.srev)) d = null;
     if (!d) { setUp(false); await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * ++fails))); continue; }
     fails = 0; setUp(true);
-    syncTo(d.srev);
   }
 }
 function deliver({ tab, frame, cmd, ttl }) {
@@ -79,6 +80,11 @@ export async function connect(port) {
   port.onMessage.removeListener(first);
   port.onMessage.addListener(on);
   early.forEach(on);
+}
+export function connectLive(port) {
+  live.add(port);
+  port.onDisconnect.addListener(() => live.delete(port));
+  if (live.size === 1 && !here().length) poke();
 }
 export const refresh = poke;  // a tab's binding changed
 export function drop(tabId) {  // the tab is no longer shared

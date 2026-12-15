@@ -1,13 +1,13 @@
 """Page-script scenes and concurrent page scripts, end to end in headless Chromium (Playwright).
 
-  python -I tests/test_scenes.py [-v]          (skips when Playwright or a Chromium build is missing)
+  python tests/test_scenes.py [-v]          (skips when Playwright or a Chromium build is missing)
 
-A throw-away bridge (another port, page scripts in a temp dir) and a local kinogo-like page (magenta header, green
-side bar, white page, a player box with an iframe) that runs bridge/browser-elitra.user.js through a tiny GM_* shim.
+The real extension (ext_harness.py), a throw-away bridge and a local kinogo-like page (magenta header, green side bar,
+white page, a player box with an iframe).
 Checks (see docs/SCENES.md):
   - scenes A -> B -> C switch by their buttons without a stop, and no frame between shows the page under them
     (CDP screencast frames: magenta / green / white pixels), swap timings come from __cbScenes.swaps;
-  - a re-saved running scene is hot-swapped by itself (the tab polls /ping srev) and its panel.keep object survives;
+  - a re-saved running scene is hot-swapped by itself (the extension hears of it from its poll) and its panel.keep object survives;
   - 20 quick swaps leave no canvases, ghosts, rAF loops or listeners behind, and no console errors;
   - the real kinogo scenes (copies of data/page-scripts/kinogo-*.js, if present) switch castle -> explode -> scifi ->
     castle without the page showing;
@@ -15,74 +15,26 @@ Checks (see docs/SCENES.md):
     the error stays with its script, stopping one leaves the others running, a stop while starting undoes the setup.
 Swap timings are printed (ELITRA_SCENES_REPORT=1 prints every swap).
 """
-import glob
-import http.client
 import io
 import json
 import os
 import pathlib
-import socket
-import sys
-import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bridge"))
-import elitra_bridge as bb  # noqa: E402
+from ext_harness import BridgeExtTest, wait_for
 
 try:
-    from playwright.sync_api import sync_playwright
     import numpy as np
     from PIL import Image
 except ImportError:  # pragma: no cover
-    sync_playwright = None
+    np = None
 
-USERSCRIPT = pathlib.Path(os.environ.get("ELITRA_USERSCRIPT") or ROOT / "bridge" / "browser-elitra.user.js")  # another copy to test
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 REAL = pathlib.Path(os.environ.get("ELITRA_SCENES_SRC") or ROOT / "data" / "page-scripts")  # where the kinogo scenes are read from
 REPORT = []
 
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-SHIM = r"""
-(function () {
-  const BRIDGE = 'http://127.0.0.1:8766';
-  const attach = Element.prototype.attachShadow;
-  window.__cbRoots = [];
-  Element.prototype.attachShadow = function (init) { const r = attach.call(this, Object.assign({}, init, { mode: 'open' })); window.__cbRoots.push(r); return r; };
-  window.GM_info = { script: { version: '0' } };
-  window.GM_xmlhttpRequest = function (d) {
-    const ac = new AbortController();
-    let done = false;
-    const finish = (fn, arg) => { if (done) return; done = true; clearTimeout(timer); if (fn) fn(arg); };
-    const timer = d.timeout ? setTimeout(() => { ac.abort(); finish(d.ontimeout); }, d.timeout) : null;
-    fetch(d.url.replace(BRIDGE, '/bridge'), { method: d.method, headers: d.headers, body: d.data, signal: ac.signal })
-      .then(async (r) => finish(d.onload, { status: r.status, responseText: await r.text() }))
-      .catch(() => finish(d.onerror));
-    return { abort() { ac.abort(); finish(d.onabort); } };
-  };
-  window.GM_getTab = (cb) => setTimeout(() => cb(JSON.parse(sessionStorage.getItem('gm_tab') || '{}')), 0);
-  window.GM_saveTab = (t) => sessionStorage.setItem('gm_tab', JSON.stringify(t));
-  window.GM_getValue = (k, def) => { const v = localStorage.getItem('gm_' + k); return v == null ? def : JSON.parse(v); };
-  window.GM_setValue = (k, v) => localStorage.setItem('gm_' + k, JSON.stringify(v));
-  window.GM_openInTab = () => {};
-  window.GM_addElement = (tag, attrs) => {
-    const e = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) { if (k === 'textContent') e.textContent = v; else e.setAttribute(k, v); }
-    (document.head || document.documentElement).appendChild(e);
-    return e;
-  };
-  window.GM_addStyle = (css) => window.GM_addElement('style', { textContent: css });
-  window.GM_addValueChangeListener = () => 0;
-})();
-"""
 
 # what the test counts in the page: rAF callbacks per frame (= live loops), window/document listeners
 INSTRUMENT = r"""
@@ -121,58 +73,10 @@ main{margin-left:190px;padding:10px}
 <p>Описание фильма. Описание фильма. Описание фильма.</p>
 <div class="card"></div><div class="card"></div><div class="card"></div><div class="card"></div><div class="card"></div>
 </main>
-<script src="/shim.js"></script><script src="/userscript.js"></script>
 </body></html>"""
 
 PLAYER = """<!doctype html><html><body style="margin:0;background:#223"><canvas id=c width=320 height=180 style="width:100%;height:100%"></canvas>
 <script>const g=c.getContext('2d');(function f(t){g.fillStyle='#223';g.fillRect(0,0,320,180);g.fillStyle='#8899aa';g.fillRect((t/10)%320,60,40,60);requestAnimationFrame(f)})(0)</script></body></html>"""
-
-
-class Site(BaseHTTPRequestHandler):
-    bridge_port = 0
-
-    def log_message(self, *a):
-        pass
-
-    def send(self, code, body, ctype):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self.route("GET")
-
-    def do_POST(self):
-        self.route("POST")
-
-    def route(self, method):
-        if self.path.startswith("/bridge/"):
-            n = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(n) if n else None
-            conn = http.client.HTTPConnection("127.0.0.1", self.bridge_port, timeout=40)
-            hdr = {k: v for k, v in self.headers.items() if k.lower() in ("x-claude-bridge", "content-type", "x-claude-page-script")}
-            hdr["Host"] = f"127.0.0.1:{self.bridge_port}"
-            try:
-                conn.request(method, self.path[len("/bridge"):], body=body, headers=hdr)
-                r = conn.getresponse()
-                return self.send(r.status, r.read(), r.getheader("Content-Type") or "application/json")
-            except OSError as e:
-                return self.send(502, json.dumps({"error": str(e)}).encode(), "application/json")
-        path = self.path.split("?")[0]
-        if path in ("/", "/film.html"):
-            return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
-        if path == "/favicon.ico":
-            return self.send(204, b"", "image/x-icon")
-        if path == "/player.html":
-            return self.send(200, PLAYER.encode(), "text/html; charset=utf-8")
-        if path == "/shim.js":
-            return self.send(200, SHIM.encode(), "text/javascript; charset=utf-8")
-        if path == "/userscript.js":
-            return self.send(200, USERSCRIPT.read_bytes(), "text/javascript; charset=utf-8")
-        self.send(404, b"no", "text/plain")
 
 
 def synth_scene(color, ver=1, legacy=False):
@@ -216,61 +120,29 @@ def conc_script(kind):
     }[kind]
 
 
-@unittest.skipIf(sync_playwright is None, "playwright / numpy / PIL not installed")
-class ScenesTest(unittest.TestCase):
+@unittest.skipIf(np is None, "numpy / PIL not installed")
+class ScenesTest(BridgeExtTest):
+    PAGES = {"/film.html": PAGE, "/player.html": PLAYER}
+    VIEWPORT = {"width": 960, "height": 540}
+    ARGS = ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"]
+
     @classmethod
     def setUpClass(cls):
-        exe = sorted(glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\ms-playwright\chromium-*\chrome-win*\chrome.exe")))
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.old = (bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG)
-        bb.PAGE_SCRIPTS = pathlib.Path(cls.tmp.name) / "page-scripts"
-        bb.LOG_DIR = pathlib.Path(cls.tmp.name)
-        bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
-        cls.bridge = bb.make_server(free_port())
-        threading.Thread(target=cls.bridge.serve_forever, daemon=True).start()
-        Site.bridge_port = bb.PORT
-        cls.site = ThreadingHTTPServer(("127.0.0.1", free_port()), Site)
-        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
-        cls.url = f"http://127.0.0.1:{cls.site.server_address[1]}/film.html"
-        cls.pw = sync_playwright().start()
-        kw = {"args": ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"]}
-        try:
-            cls.browser = cls.pw.chromium.launch(**kw)
-        except Exception:  # noqa: BLE001  the Playwright build's own browser is missing: an installed one
-            if not exe:
-                cls.pw.stop()
-                raise unittest.SkipTest("no Chromium for Playwright")
-            cls.browser = cls.pw.chromium.launch(executable_path=exe[-1], **kw)
+        super().setUpClass()
+        cls.ctx.add_init_script(INSTRUMENT)
 
     @classmethod
     def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-        cls.site.shutdown()
-        cls.bridge.shutdown()
-        cls.bridge.server_close()
-        bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG = cls.old
-        cls.tmp.cleanup()
         if REPORT:
             print("\nswap timings (ms):")
             for line in REPORT:
                 print("  " + line)
 
     def setUp(self):
-        for f in bb.PAGE_SCRIPTS.glob("*") if bb.PAGE_SCRIPTS.exists() else []:
-            f.unlink()
-        self.ctx = self.browser.new_context(viewport={"width": 960, "height": 540})
-        self.ctx.add_init_script(INSTRUMENT)
-        self.page = self.ctx.new_page()
-        self.errors = []
-        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        self.page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
+        super().setUp()
         self.frames = []
         self.cdp = self.ctx.new_cdp_session(self.page)
         self.cdp.on("Page.screencastFrame", self._frame)
-
-    def tearDown(self):
-        self.ctx.close()
 
     # ---------------------------------------------------------------- helpers
     def _frame(self, f):
@@ -281,17 +153,19 @@ class ScenesTest(unittest.TestCase):
             pass
 
     def save(self, sid, code, widgets=None, auto=False, scene=False):
-        r = bb.save_script(sid, "127.0.0.1", code, id=sid, auto=auto, scene=scene,
-                           widgets=json.dumps(widgets) if widgets is not None else None)
+        r = self.bb.save_script(sid, "127.0.0.1", code, id=sid, auto=auto, scene=scene,
+                                widgets=json.dumps(widgets) if widgets is not None else None)
         self.assertTrue(r["ok"], r)
+        self.bb.scripts_changed()
 
     def open(self):
-        self.page.goto(self.url)
-        self.page.wait_for_function("() => window.__cbRoots && window.__cbRoots.length > 0", timeout=10000)
+        self.page.goto(self.site_url("/film.html"))
+        self.ready(self.page)
+        self.synced()
         self.page.wait_for_timeout(600)
 
     def click(self, label):
-        self.page.locator("button", has_text=label).first.click()
+        self.badge(self.page, label)
 
     def wait(self, js, timeout=10000):
         self.page.wait_for_function(js, timeout=timeout)
@@ -388,7 +262,7 @@ class ScenesTest(unittest.TestCase):
         self.page.wait_for_timeout(800)
         def resave():  # noqa: E306  a Claude session re-saves the scene (script_save)
             self.save("scene-hot", synth_scene("#2a4a9c", ver=2), scene=True)
-        frames = self.record(resave, 4.5)   # the tab polls /ping every 2 s
+        frames = self.record(resave, 4.5)   # the extension's poll returns at once
         self.wait("() => window.__ver['scene-hot'] === 2", 8000)
         self.page.wait_for_timeout(1000)
         self.assert_hidden(frames, "hot update")
@@ -440,7 +314,7 @@ class ScenesTest(unittest.TestCase):
         results, t0 = {}, time.time()
 
         def run(k):
-            results[k] = bb.send({"op": "script", "script": "c-" + k, "action": "run", "frame": "top", "timeout": 10, "wait": 0})
+            results[k] = self.bb.send({"op": "script", "script": "c-" + k, "action": "run", "frame": "top", "timeout": 10, "wait": 0})
 
         threads = [threading.Thread(target=run, args=(k,)) for k in kinds]
         for t in threads:
@@ -451,31 +325,31 @@ class ScenesTest(unittest.TestCase):
         self.assertLess(took, 4, f"5 starts with wait=0 took {took:.1f}s: {results}")
         self.assertEqual(results["slow"]["data"]["state"], "starting", results["slow"])
         t1 = time.time()
-        r = bb.send({"op": "text", "selector": "h1", "frame": "top", "timeout": 10})
+        r = self.bb.send({"op": "text", "selector": "h1", "frame": "top", "timeout": 10})
         self.assertTrue(r["ok"] and "Тестовый" in r["data"]["text"], r)
         self.assertLess(time.time() - t1, 3, "a page op waited for the slow setup")
         self.wait("() => document.documentElement.hasAttribute('data-c-fast1') && document.documentElement.hasAttribute('data-c-fast2') && document.documentElement.hasAttribute('data-c-slots')", 4000)
         self.assertFalse(self.page.evaluate("document.documentElement.hasAttribute('data-c-slow')"))
-        marks = lambda: self.page.evaluate("() => window.__cbRoots.flatMap((r) => [...r.querySelectorAll('[data-cb-state]')].map((e) => e.getAttribute('data-cb-state') + ':' + e.title))")  # noqa: E731
-        self.wait("() => window.__cbRoots.some((r) => r.querySelector('[data-cb-state=error]'))", 4000)  # boom throws after 0.1 s
+        marks = lambda: self.badge_marks(self.page)  # noqa: E731
+        self.assertTrue(wait_for(lambda: any(x.startswith("error:") for x in marks()), 4))  # boom throws after 0.1 s
         m = marks()
         self.assertTrue(any(x.startswith("starting:«c-slow»") for x in m), m)
         self.assertTrue(any(x.startswith("error:«c-boom»") and "boom on purpose" in x for x in m), m)
         self.wait("() => document.documentElement.hasAttribute('data-c-slow')", 8000)
         self.page.wait_for_timeout(300)
         self.assertFalse(any(x.startswith("starting:") for x in marks()), marks())
-        r = bb.send({"op": "script", "script": "c-fast1", "action": "stop", "frame": "top", "timeout": 10})
+        r = self.bb.send({"op": "script", "script": "c-fast1", "action": "stop", "frame": "top", "timeout": 10})
         self.assertEqual(r["data"]["state"], "stopped", r)
         self.page.wait_for_timeout(300)
         on = self.page.evaluate("() => ['fast1', 'fast2', 'slow', 'slots'].map((k) => document.documentElement.hasAttribute('data-c-' + k))")
         self.assertEqual(on, [False, True, True, True])
         # default wait: a run answers once the setup is over
-        r = bb.send({"op": "script", "script": "c-fast1", "action": "run", "frame": "top", "timeout": 10})
+        r = self.bb.send({"op": "script", "script": "c-fast1", "action": "run", "frame": "top", "timeout": 10})
         self.assertEqual(r["data"]["state"], "running", r)
         # a stop while the slow one is (re)starting: its setup is undone when it finishes, nothing stays
-        bb.send({"op": "script", "script": "c-slow", "action": "run", "frame": "top", "timeout": 10, "wait": 0})
+        self.bb.send({"op": "script", "script": "c-slow", "action": "run", "frame": "top", "timeout": 10, "wait": 0})
         self.page.wait_for_timeout(300)
-        bb.send({"op": "script", "script": "c-slow", "action": "stop", "frame": "top", "timeout": 10})
+        self.bb.send({"op": "script", "script": "c-slow", "action": "stop", "frame": "top", "timeout": 10})
         self.page.wait_for_timeout(6000)
         self.assertFalse(self.page.evaluate("document.documentElement.hasAttribute('data-c-slow')"))
         self.assertEqual(self.page.evaluate("window.__slowSetups"), 2)
