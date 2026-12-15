@@ -1,11 +1,10 @@
-// Run: node tests/test_agent_cursor.mjs  (the pure helpers of the userscript's «agent cursor», no DOM, no deps)
-// The helpers live inside bridge/browser-elitra.user.js between `agent-cursor:pure:begin` and `agent-cursor:pure:end`;
+// Run: node tests/test_agent_cursor.mjs  (the pure helpers of the extension's «agent cursor», no DOM, no deps)
+// The helpers live inside extension/src/cursor.js between `agent-cursor:pure:begin` and `agent-cursor:pure:end`;
 // this test cuts that text out and evaluates it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const src = readFileSync(new URL('../bridge/browser-elitra.user.js', import.meta.url), 'utf8');
-const dev = readFileSync(new URL('../bridge/dev/browser-elitra.user.js', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../extension/src/cursor.js', import.meta.url), 'utf8').replace(/^export /gm, '');
 const a = src.indexOf('// agent-cursor:pure:begin'), b = src.indexOf('// agent-cursor:pure:end');
 assert.ok(a > 0 && b > a, 'pure block markers not found');
 const names = ['AC', 'acHue', 'acPickHue', 'acEase', 'acDist', 'acFlightMs', 'acControl', 'acPoint', 'acTrail', 'acPhase', 'acCanFly',
@@ -18,8 +17,6 @@ const { AC } = H;
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
 const near = (x, y, eps = 1e-6) => assert.ok(Math.abs(x - y) <= eps, `${x} != ${y}`);
-
-test('both userscript copies are identical', () => assert.equal(src, dev));
 
 test('hue: stable per id, 0..359, spread, no id = the old blue', () => {
   assert.equal(H.acHue('abc'), H.acHue('abc'));

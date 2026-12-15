@@ -1,6 +1,6 @@
 // Built from extension/src/ by `npm run build:ext`: edit the sources, not this file.
 (() => {
-  // src/core.js
+  // extension/src/core.js
   var IS_TOP = (() => {
     try {
       return window.top === window.self;
@@ -67,7 +67,7 @@
     }
   }
 
-  // src/rpc.js
+  // extension/src/rpc.js
   async function bg(cmd, args) {
     if (!alive()) throw new Error("расширение перезагружено: обнови страницу");
     const r = await chrome.runtime.sendMessage(Object.assign({ cmd }, args));
@@ -102,7 +102,7 @@
     }
   };
 
-  // src/cursor.js
+  // extension/src/cursor.js
   var AC = {
     FLY_MIN: 350,
     FLY_MAX: 600,
@@ -1515,7 +1515,7 @@
     }
   }, 60);
 
-  // src/dom.js
+  // extension/src/dom.js
   var refCounter = 0;
   var refPrefix = IS_TOP ? "r" : S.frame + "r";
   var visible = (el2) => !!(el2 && (el2.offsetParent !== null || el2.getClientRects().length));
@@ -1717,7 +1717,7 @@
     return { files: el2.files.length, name, field: labelOf(el2) };
   }
 
-  // src/events.js
+  // extension/src/events.js
   var outbox = [];
   var outAt = [];
   var flushTimer = null;
@@ -1991,7 +1991,7 @@
     });
   }
 
-  // src/hover.js
+  // extension/src/hover.js
   var hvCur = null;
   function hvPath(el2) {
     const p = [];
@@ -2109,7 +2109,7 @@
     return Object.assign({ hovered: hvDescribe(el2), events, scrolled }, at2 ? { at: at2 } : {}, stop2());
   }
 
-  // src/ops.js
+  // extension/src/ops.js
   async function probe(cmd) {
     if (!IS_TOP) throw new Error("probe: top page only");
     if (cmd.into) {
@@ -2299,7 +2299,7 @@
     }
   }
 
-  // src/client.js
+  // extension/src/client.js
   var port = null;
   var said = "";
   var unsent = [];
@@ -2410,7 +2410,7 @@
     if (IS_TOP) emit({ type: "page", reason: "bfcache", ...at(), summary: summary() });
   });
 
-  // src/share.js
+  // extension/src/share.js
   var menu = null;
   function startShared(reason, from) {
     S.shared = true;
@@ -2603,7 +2603,7 @@
     fill2();
   }
 
-  // src/scripts.js
+  // extension/src/scripts.js
   var hostMatches = (p, h) => p === "*" || (p === "file" ? IS_FILE : !IS_FILE && (h === p || h.endsWith("." + p)));
   var myScripts = () => kvGet("scripts").list.map((s) => s.id === ELITRA_ID ? { ...s, match: ["*"], auto: S.console } : s).filter((s) => (s.match || []).some((p) => hostMatches(p, location.hostname.toLowerCase())));
   var byId = (id) => myScripts().find((s) => s.id === id);
@@ -2816,7 +2816,7 @@
     }));
   }
 
-  // src/console.js
+  // extension/src/console.js
   var SHARED = ["tchat", "order"];
   var consoleLoaded = () => isActive(ELITRA_ID);
   function initView(view) {
@@ -2906,7 +2906,7 @@
   }, true);
   var keyFromFrame = () => consoleLoaded() ? toggle() : openConsole();
 
-  // src/badge.js
+  // extension/src/badge.js
   var host = null;
   var sHost = null;
   var box = null;
@@ -3441,7 +3441,7 @@
     if (note) box.appendChild(note);
   }
 
-  // src/media.js
+  // extension/src/media.js
   function mediaOp(d) {
     const answer = (o) => {
       try {
@@ -3581,7 +3581,7 @@
     }
   }
 
-  // src/frames.js
+  // extension/src/frames.js
   var wanted = false;
   var useful = () => window.innerWidth * window.innerHeight >= 3e4 && !!document.querySelector('input:not([type=hidden]),textarea,select,button,[contenteditable=""],[contenteditable=true]');
   async function frameState({ tab, shared }) {
@@ -3649,7 +3649,7 @@
     f.contentWindow.postMessage({ cbBridge: 1, kind: "media", key: KEY, rid: m.rid, op: m.op, arg: m.arg }, "*");
   });
 
-  // src/pagebus.js
+  // extension/src/pagebus.js
   var ORIGIN = location.origin && location.origin !== "null" ? location.origin : "*";
   var post2 = (kind, m) => window.postMessage({ __elitra: kind, ...m }, ORIGIN);
   var NO = "нет консоли на странице";
@@ -3695,7 +3695,7 @@
     }
   });
 
-  // src/main.js
+  // extension/src/main.js
   async function init() {
     for (let i = 1; ; i++) try {
       return await bg("init");

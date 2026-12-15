@@ -2,6 +2,7 @@
 
 HTTP tests start a COPY of server.py in a temp dir on a free port (no bridge, no watcher): the live server (8790/8766) is not touched.
 """
+import json
 import os
 import shutil
 import socket
@@ -89,10 +90,9 @@ class Match(unittest.TestCase):
         self.assertFalse(bb.host_matches("file", "github.com"))
         self.assertTrue(bb.host_matches("*", "file"))
 
-    def test_userscript_declares_file(self):
-        src = (ROOT / "bridge" / "browser-elitra.user.js").read_text(encoding="utf-8")
-        self.assertIn("// @match        file:///*", src)
-        self.assertIn("p === 'file' ? IS_FILE", src)
+    def test_extension_runs_on_files(self):
+        m = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("file:///*", m["content_scripts"][0]["matches"])
 
 
 class Server(unittest.TestCase):

@@ -1,8 +1,6 @@
-// Cursor lab runtime: runs the REAL agent cursor of bridge/browser-elitra.user.js in a lab page, without Tampermonkey.
-// Served by tests/cursor_lab/run.py as /lab/runtime.js; every lab page loads it. It fetches the userscript, cuts out the
-// «agent cursor» block (from its banner to `async function run(cmd)`, like bridge/tests/agent_cursor_demo.html) plus the
-// real execute() / run() and the helpers they use (found by name, see PIECES), stubs the GM_* API and the bridge
-// transport, and plays ops exactly the way a shared tab does: execute(cmd) → acBegin → run(cmd) → acEnd.
+// Cursor lab runtime: the REAL agent cursor of the extension in a lab page. Served by tests/cursor_lab/run.py as /lab/runtime.js;
+// every lab page loads it. It stands in for the extension's service worker (a small chrome.runtime), loads /lab/agent.js (agent.js
+// bundled with extension/src/) and sends it commands the way the worker does.
 // It also measures (window.lab.dump()): rAF frame times, long tasks, the cursor's visible parts every 100 ms,
 // head positions, op checks (frame on the target, pointer-events, typed values).
 (function () {
@@ -12,76 +10,40 @@
   const T = () => performance.timeOrigin + performance.now();  // epoch ms, sub-ms, comparable across pages
   const lab = window.lab = { ready: false, sc: SC, ops: [], checks: [], samples: [], heads: [], frames: [], longtasks: [], marks: [], errors: [], typed: [] };
 
-  // ---- the parts of the userscript the lab runs (top-level names inside its boot(); 2-space indented)
-  const PIECES = ['sleep', 'clip', 'squash', 'labelOf', 'cssPath', 'describe', 'SECRET', 'valueOf', 'NOTICE', 'visible', 'ref',
-    'find', 'setValue', 'setEditable', 'as_bool', 'norm', 'comboOptions', 'bestOption', 'waitOptions', 'press', 'pickCombo',
-    'looksLikeSend', 'findTarget', 'snapshot', 'run', 'execute'];
-  function grab(src, name) {
-    const re = new RegExp('\\n  (?:async )?function ' + name + '\\(|\\n  const ' + name + ' = ');
-    const m = re.exec(src);
-    if (!m) throw new Error('lab: `' + name + '` not found in the userscript');
-    const start = m.index + 1, eol = src.indexOf('\n', start), line = src.slice(start, eol);
-    if (/^  const /.test(line) && /;\s*(\/\/.*)?$/.test(line)) return line;  // a one-liner
-    const end = /\n  \}[;)]*\n/g;
-    end.lastIndex = start;
-    const e = end.exec(src);
-    return src.slice(start, e.index + e[0].length);
-  }
-  function extract(src) {
-    const a = src.indexOf('  // ------------------------------------------------------------------------------------------ agent cursor');
-    const b = src.indexOf('  async function run(cmd) {');
-    if (a < 0 || b < a) throw new Error('lab: agent cursor block not found');
-    const cursor = src.slice(a, b);
-    // the cursor block may define some pieces itself (then they are not taken twice)
-    const extra = PIECES.filter((n) => !new RegExp('\\n  (?:async )?function ' + n + '\\(|\\n  const ' + n + ' = ').test(cursor)).map((n) => grab(src, n));
-    return cursor + '\n' + extra.join('\n');
-  }
-
-  // ---- stubs: GM_*, the bridge transport, the badge
-  const store = { cbGlow: true };
-  const GM = {
-    GM_getValue: (k, d) => (k in store ? store[k] : d),
-    GM_setValue: (k, v) => { store[k] = v; },
-    GM_addElement: undefined,  // the cursor falls back to a plain <style>
-    GM_addStyle: (css) => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); return s; },
-    GM_openInTab: () => null,
+  // ---- the service worker's side: the port that brings commands and takes results, and requests to the bridge. /agents (the turn
+  // state of sessions) and /event (which sessions a click was forwarded to) are answered by the lab server, like the bridge does.
+  const waiting = new Map();
+  let toPage = null;
+  const port = {
+    postMessage: (m) => { if (m.result) { const done = waiting.get(m.result.id); waiting.delete(m.result.id); if (done) done(m.result); } },
+    onMessage: { addListener: (fn) => { toPage = fn; } }, onDisconnect: { addListener: () => {} }, disconnect: () => {},
   };
-  // api(): the bridge. /result and /event are swallowed; /agents (the turn state of sessions) asks the lab server,
-  // which plays what the real bridge reads from the session transcripts.
-  function api(method, path) {
-    const p = (async () => {
-      if (/^\/agents\b/.test(path)) {
-        try {
-          const r = await fetch('/lab/agents' + path.slice('/agents'.length) + (path.includes('?') ? '&' : '?') + 'sc=' + encodeURIComponent(SC));
-          return { status: r.status, responseText: await r.text() };
-        } catch (e) { return null; }
-      }
-      return { status: 200, responseText: '{}' };
-    })();
-    p.abort = () => {};
-    return p;
+  const execute = (cmd) => new Promise((done) => { waiting.set(cmd.id, done); toPage({ cmd }); });
+  async function bridge({ method, path, data }) {
+    if (!/^\/(agents|event)\b/.test(path)) return {};
+    const r = await fetch('/lab' + path + (path.includes('?') ? '&' : '?') + 'sc=' + encodeURIComponent(SC), { method, body: data ? JSON.stringify(data) : undefined });
+    return r.json();
   }
-  const preamble = `
-    const IS_TOP = window.top === window; const S = { tab: 'tlab', frame: IS_TOP ? 'top' : 'flab', page: 'p', done: [], busy: false, leaving: false, shared: true };
-    const setStatus = () => {}; let refCounter = 0; const refPrefix = 'r'; const host = null, sHost = null;
-    const armChild = () => {}; const upload = async () => ({ files: 0 }); const extAsk = async () => ({});
-    const evalViaScript = async () => null; const syncScripts = async () => true; const myScripts = () => []; const scriptAction = async () => ({ state: 'off' });
-  `;
+  window.chrome = Object.assign(window.chrome || {}, {
+    runtime: { id: 'lab', connect: () => port, sendMessage: async (m) => {
+      try { return { ok: true, data: m.cmd === 'bridge' ? await bridge(m) : {} }; } catch (e) { return { ok: false, error: String(e) }; }
+    } },
+    storage: { local: { get: async (d) => d, set: async () => {} } },
+  });
 
   async function boot() {
-    const src = (await (await fetch('/lab/userscript', { cache: 'no-store' })).text()).replace(/\r\n/g, '\n');
-    const code = extract(src);
-    const names = ['actionGlow', 'acBegin', 'acEnd', 'glowHide', 'acCursors', 'hvEnter', 'hvAway', 'execute', 'run', 'AC', 'acFed', 'acFeedLog'];
-    const fn = new Function('GM_getValue', 'GM_setValue', 'GM_addElement', 'GM_addStyle', 'GM_openInTab', 'api', '__labT',  // eslint-disable-line no-new-func
-      preamble + code + `\nreturn { ${names.join(', ')}, get root() { return typeof acRoot === 'undefined' ? null : acRoot; }, get host() { return typeof acHost === 'undefined' ? null : acHost; } };`);
-    const C = lab.C = fn(GM.GM_getValue, GM.GM_setValue, GM.GM_addElement, GM.GM_addStyle, GM.GM_openInTab, api, T);
-    lab.store = store;
+    await new Promise((ok, no) => {
+      const e = document.createElement('script');
+      e.src = '/lab/agent.js'; e.onload = ok; e.onerror = () => no(new Error('/lab/agent.js did not load'));
+      document.head.appendChild(e);
+    });
+    const C = lab.C = window.labAgent;
     if (!Q.get('noprobe')) startProbes(C);
     lab.ready = true;
     document.documentElement.setAttribute('data-lab-ready', '1');
   }
 
-  // ---- ops: one at a time, like the userscript's poll loop (`await execute(cmd)`)
+  // ---- ops: one at a time, like a session's
   const queue = [];
   let running = false;
   async function pump() {
@@ -95,7 +57,8 @@
       rec.hadTarget = !!target;
       const r0 = target ? visRect(target) : null;
       rec.startRect = r0;
-      try { await lab.C.execute(cmd); } catch (e) { rec.error = String(e && e.message || e); }
+      const r = await execute(cmd);
+      if (!r.ok) rec.error = r.error;
       rec.t1 = T();
       afterOp(cmd, rec, target);
     }
@@ -236,16 +199,9 @@
       if (lab.heads.length < 300000) requestAnimationFrame(heads);
     };
     requestAnimationFrame(heads);
-    // real (trusted) clicks reach the page: nothing of the cursor takes them. Each one is also «reported» the way the
-    // userscript's emit / flush do: the lab server answers like the bridge's POST /event ({fwd, to, on}, per scenario)
+    // real (trusted) clicks reach the page: nothing of the cursor takes them (the content script reports them to /lab/event)
     lab.clicks = [];
-    document.addEventListener('click', (e) => {
-      if (!e.isTrusted) return;
-      lab.clicks.push((e.target && e.target.id) || e.target.tagName);
-      const at = { x: e.clientX, y: e.clientY };
-      fetch('/lab/event?sc=' + encodeURIComponent(SC), { method: 'POST', body: JSON.stringify({ events: [{ type: 'click', el: { tag: e.target.tagName.toLowerCase(), text: e.target.textContent || '' } }] }) })
-        .then((r) => r.json()).then((r) => { if (lab.C && lab.C.acFed) lab.C.acFed([at], r); }).catch(() => {});
-    }, true);
+    document.addEventListener('click', (e) => { if (e.isTrusted) lab.clicks.push((e.target && e.target.id) || e.target.tagName); }, true);
     // page errors
     window.addEventListener('error', (e) => lab.errors.push(String(e.message)));
     window.addEventListener('unhandledrejection', (e) => lab.errors.push('rejection: ' + String(e.reason && e.reason.message || e.reason)));
@@ -308,12 +264,17 @@
       }
     }
     if (!target || !/^(fill|type|click|select|check|hover|scroll|text|radio)$/.test(cmd.op)) return;
-    // one check right after the op returned (+150 ms) and one when its flight has surely landed (≥ 1 s after the start)
-    const later = Math.max(150, 1000 - (rec.t1 - rec.t0));
-    setTimeout(() => lab.checks.push(frameCheck(cmd, rec, target, 'land')), later);
+    // the frame must be on the target at some moment until its flight has surely landed (>= 1 s after the start): it becomes
+    // the thinking particle again 0.4 s after the op (AC.IDLE_MS)
+    const end = T() + Math.max(150, 1000 - (rec.t1 - rec.t0));
+    const look = () => {
+      const c = frameCheck(cmd, rec, target, 'land');
+      if (c.ok || c.skip || T() >= end) lab.checks.push(c); else setTimeout(look, 50);
+    };
+    look();
   }
 
-  lab.setGlow = (on) => { store.cbGlow = !!on; lab.mark('glow', !!on); };
+  lab.setGlow = (on) => { lab.C.setGlow(!!on); lab.mark('glow', !!on); };
   // the series not sent yet (lab.part takes them: a later dump has only the rest)
   const sent = { samples: 0, heads: 0, frames: 0 };
   const take = (k) => { const a = lab[k].slice(sent[k]); sent[k] = lab[k].length; return a; };

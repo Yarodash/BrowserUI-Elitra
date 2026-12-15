@@ -8,7 +8,7 @@ Steps (gap = seconds of «thinking» before the step, like an LLM between tool c
   ("reload", gap)                      the user reloads the page
   ("turn", gap, agent, "done")         the session's turn ended (what the bridge reads from the transcript)
   ("assert", gap, js, label)           a JS expression that must be true (typed values, React state, …)
-Agents: "A", "B", "C" (see AGENTS). Pages load /lab/runtime.js, which runs the real cursor code of the userscript.
+Agents: "A", "B", "C" (see AGENTS). Pages load /lab/runtime.js, which runs the real cursor code of the extension.
 """
 import json
 import random
@@ -355,7 +355,7 @@ scenario("date-picker", "Custom date picker popup + native date input", "rose",
           fill(3, "A", "#nd", "2026-12-18"), fill(2, "A", "#tm", "14:30"), check_value("#nd", "2026-12-18")] + done(5))
 
 # ------------------------------------------------------------------------------------------ 18 autocomplete
-scenario("autocomplete", "Autocomplete combobox (role=combobox / listbox, the userscript's pickCombo path)", "github",
+scenario("autocomplete", "Autocomplete combobox (role=combobox / listbox, the content script's pickCombo path)", "github",
          page("City", '<div class="wrap" style="max-width:560px"><div class="card"><h2>Where do you live?</h2>'
               '<div class="f"><span class="mut">City</span><input id="city-input" role="combobox" aria-controls="city-lb" autocomplete="off"><ul id="city-lb" role="listbox" hidden style="list-style:none;margin:2px 0;padding:4px;border:1px solid #ccc;border-radius:6px"></ul></div>' + fld("Street", "street") + '</div></div>', "github",
               js="""const C=['Warsaw','Wrocław','Kraków','Gdańsk','Lviv','Kyiv','Berlin','Vienna'];const i=document.getElementById('city-input'),l=document.getElementById('city-lb');

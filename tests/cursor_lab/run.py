@@ -1,9 +1,8 @@
-"""Cursor lab: plays the agent cursor of bridge/browser-elitra.user.js on 50+ lab pages in headless Chromium and measures it.
+"""Cursor lab: plays the extension's agent cursor (extension/src/cursor.js) on 50+ lab pages in headless Chromium and measures it.
 
   python tests/cursor_lab/run.py                 all scenarios, realistic «thinking» gaps (~10 min with -j 4)
   python tests/cursor_lab/run.py --quick         the quick subset (gaps scaled down; also run by tests/test_cursor_lab.py)
   python tests/cursor_lab/run.py -k job,modal    scenarios whose slug contains one of these
-  python tests/cursor_lab/run.py --rev dfecb4f   measure the userscript of that git revision (e.g. a baseline)
   options: -j N (parallel pages, default 4), --scale F (multiply the gaps), --label NAME (results-NAME.json),
            --baseline NAME (compare with results-NAME.json in the report), --no-frames, --port P (default: a free one)
 
@@ -35,7 +34,7 @@ sys.path.insert(0, str(HERE))
 import lab_pages as LP  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the lab server
-STATE = {"userscript": None, "turn": {}, "probes": {}, "scn": {}, "react": b"", "feed": {}}
+STATE = {"agent": b"", "turn": {}, "probes": {}, "scn": {}, "react": b"", "feed": {}}
 LOCK = threading.Lock()
 
 
@@ -58,8 +57,8 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/lab/runtime.js":
             return self._send(200, (HERE / "runtime.js").read_bytes(), "text/javascript; charset=utf-8")
-        if u.path == "/lab/userscript":
-            return self._send(200, STATE["userscript"], "text/javascript; charset=utf-8")
+        if u.path == "/lab/agent.js":
+            return self._send(200, STATE["agent"], "text/javascript; charset=utf-8")
         if u.path == "/lab/react_form.js":
             return self._send(200, STATE["react"], "text/javascript; charset=utf-8")
         if u.path == "/lab/agents":  # what the bridge's /agents answers: the turn state of each session
@@ -115,6 +114,15 @@ def build_react():
         subprocess.run(["node", str(esb), str(src), "--bundle", "--minify", "--format=iife", "--jsx=automatic",
                         "--define:process.env.NODE_ENV=\"production\"", "--outfile=" + str(out)], check=True, cwd=ROOT)
     return out.read_bytes()
+
+
+def build_agent():
+    """agent.js with the extension's modules; the badge is left out (what it exports reads as undefined)."""
+    js = """import('esbuild').then(({ build }) => build({ entryPoints: [process.argv[1]], bundle: true, format: 'iife', target: 'chrome135', charset: 'utf8',
+        logLevel: 'error', write: false, plugins: [{ name: 'no-badge', setup: (b) => b.onLoad({ filter: /[\\\\/]src[\\\\/]badge\\.js$/ },
+          () => ({ contents: 'module.exports = { host: null, sHost: null, setStatus() {}, render() {} };', loader: 'js' })) }] }))
+        .then((r) => process.stdout.write(r.outputFiles[0].contents)).catch((e) => { console.error(e); process.exit(1); });"""
+    return subprocess.run(["node", "-e", js, str(HERE / "agent.js")], cwd=ROOT, capture_output=True, check=True).stdout
 
 
 def browser_exe():
@@ -702,7 +710,6 @@ def main():
     ap.add_argument("-j", type=int, default=4)
     ap.add_argument("--scale", type=float, default=None)
     ap.add_argument("--tail", type=float, default=7.0)
-    ap.add_argument("--rev", default="")
     ap.add_argument("--label", default="")
     ap.add_argument("--baseline", default="baseline")
     ap.add_argument("--no-frames", action="store_true")
@@ -712,11 +719,9 @@ def main():
     args = RUN_ARGS = ap.parse_args()
     if args.scale is None:
         args.scale = 0.3 if args.quick else 1.0
-    args.label = args.label or ("quick" if args.quick else args.rev or "current")
+    args.label = args.label or ("quick" if args.quick else "current")
     OUT.mkdir(parents=True, exist_ok=True)
-    us = ROOT / "bridge" / "browser-elitra.user.js"
-    STATE["userscript"] = (subprocess.run(["git", "show", f"{args.rev}:bridge/browser-elitra.user.js"], cwd=ROOT, capture_output=True, check=True).stdout
-                           if args.rev else us.read_bytes())
+    STATE["agent"] = build_agent()
     STATE["react"] = build_react()
     t = time.time()
     results = asyncio.run(main_async(args))

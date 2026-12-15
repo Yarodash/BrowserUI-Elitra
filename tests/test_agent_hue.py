@@ -44,7 +44,7 @@ def server_funcs():
 
 
 def js_hues(ids):
-    us = (ROOT / "bridge" / "browser-elitra.user.js").read_text(encoding="utf-8")
+    us = (ROOT / "extension" / "src" / "cursor.js").read_text(encoding="utf-8").replace("export ", "")
     a, b = us.index("// agent-cursor:pure:begin"), us.index("// agent-cursor:pure:end")
     app = (ROOT / "ui" / "App.jsx").read_text(encoding="utf-8")
     i = app.index("function agentHue(id) {")

@@ -1,4 +1,4 @@
-"""The cursor lab's quick subset (8 scenarios, gaps scaled to 0.3): the agent cursor of bridge/browser-elitra.user.js in
+"""The cursor lab's quick subset (8 scenarios, gaps scaled to 0.3): the extension's agent cursor in
 headless Chromium — smooth, always visibly working, frames on the right elements, typing, colours, no console errors.
 Run: python -I tests/test_cursor_lab.py   (needs Python Playwright + a Chromium in Playwright's cache; skipped without)
 Full lab (52 scenarios, report): python tests/cursor_lab/run.py, see tests/cursor_lab/README.md.
