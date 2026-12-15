@@ -1,5 +1,5 @@
-"""Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares, through the Tampermonkey script
-bridge/browser-elitra.user.js (badge in the bottom-left corner: «Раздать доступ к вкладке» / «Забрать доступ»).
+"""Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares, through the Chrome extension (extension/: badge in
+the bottom-left corner or the console's menu, «Раздать вкладку» / «Забрать»).
 Yarik presses Send / Submit himself. Docs and examples: docs/BRIDGE.md.
 It is part of Browser Elitra: server.py (127.0.0.1:8790) hosts this HTTP API (127.0.0.1:8766) in a thread, so there is
 ONE server process; `start` below starts that server.py. The CLI/`watch` side is stdlib-only and works against it.
@@ -19,10 +19,12 @@ fill/type also {instant} (else the page shows it typed letter by letter, ≤ 1.5
 radio {name, text}, click {selector | text}, hover {selector | text, note, events, hold} (points without clicking),
 select {selector, value | text}, check {selector, checked},
 upload {selector, path under cv/}, scroll {selector}, wait {ms}, eval {js}.
-screenshot {fullPage?, clip?} and ext_reload need the Chrome extension (extension/): the userscript hands them to it,
-the extension asks the bridge (POST /ext/check) whether the bridge really sent that command, captures the tab (also a
-background one) and uploads the PNG itself (POST /ext/shot); the bridge saves it under uploads/shots/ and answers
-{path, width, height}. The pixels never pass through the page.
+screenshot {fullPage?, clip?}: the extension's service worker captures the tab (also a background one) and uploads the PNG itself
+(POST /shot); the bridge saves it under uploads/shots/ and answers {path, width, height}. ext_reload reloads the extension.
+
+The extension's worker holds ONE long poll for all shared tabs and frames: POST /next {link, seq, wait, clients: [{tab, frame, page,
+url, title, bind, bindl}]} -> {cmds: [{tab, frame, cmd, ttl}], srev}. A newer poll of the same link (its list of clients changed)
+makes the older one return empty. Results come by POST /result, events by POST /event.
 Without --frame, element ops try the top page first, then each frame of the tab (Greenhouse / Lever embeds).
 
 GET /agents?ids=<session ids>: each session's turn (busy | done | unknown), its latest request (task) and console tab
@@ -36,11 +38,10 @@ yet) as a session of the terminal host (termhost/: the Elitra console shows its 
 an error with can_window, and the badge offers «открыть в окне терминала» (launch {window: true}), never by itself.
 Ops: launchers, bind {folder, label}, unbind {id}, launch {id, tab, window?}.
 
-Safety: 127.0.0.1 only and the Host header is checked (no DNS rebinding); every endpoint except /ping and the
-script download needs the header X-Claude-Bridge, which a web page cannot send without a CORS preflight (never
+Safety: 127.0.0.1 only and the Host header is checked (no DNS rebinding); every endpoint except /ping needs
+the header X-Claude-Bridge, which a web page cannot send without a CORS preflight (never
 allowed); /file serves only files under data/cv/; the script refuses to click submit / send buttons.
-/ext/* take only requests whose Origin is a Chrome extension (a web page cannot forge Origin) and only for a command
-the bridge has just delivered (one check, one upload per command id).
+/shot takes one upload for a screenshot command the bridge has just delivered.
 """
 import atexit
 import base64
@@ -72,30 +73,26 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = pathlib.Path(__file__).resolve().parent.parent   # the Browser Elitra project folder
 DATA = ROOT / "data"                                    # gitignored: page scripts, launchers, logs, CV files, autofill
 HOST, PORT = "127.0.0.1", int(os.environ.get("ELITRA_BRIDGE_PORT") or os.environ.get("CLAUDE_BRIDGE_PORT") or 8766)  # another port only for tests
-VERSION = "2.3"
+VERSION = "3.0"
 FILE_ROOT = (DATA / "cv").resolve()
-USERSCRIPT = ROOT / "bridge" / "browser-elitra.user.js"
 SERVER_PY = ROOT / "server.py"      # the merged server that hosts this bridge
 HOSTED = False                      # True inside server.py: `stop` over HTTP must not shut the whole server down
 LOG_DIR = pathlib.Path(os.environ.get("ELITRA_LOG_DIR") or DATA / "logs")  # gitignored: holds what Yarik types in shared tabs (another dir only for tests)
 EVENT_LOG = LOG_DIR / "bridge-events.jsonl"     # every event and every command, one JSON per line
 SERVER_LOG = LOG_DIR / "elitra-server.log"
 BOOT = secrets.token_hex(3)   # command ids stay unique across bridge restarts
-LIVE_S = 75                   # a shared tab without any request for this long is gone
-FRAME_LIVE_S = 30
+LIVE_S = 75                   # a shared tab no poll has named for this long is gone
 DEBUG = bool(os.environ.get("CLAUDE_BRIDGE_DEBUG"))
-HOLD_S = 10                   # long poll: a command reaches the tab at once, also in throttled background tabs
-MAX_HELD = 4                  # Chrome allows 6 connections per host: never hold more than 4 polls
-HOT_S = 120                   # a tab that got a command this recently keeps a held poll first (an idle tab's poll yields)
+HOLD_S = 25                   # the longest long poll (the extension asks for 20 s)
 DEFAULT_TIMEOUT = 20
 KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection", "bind"}
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
 SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll"}
-EXT_OPS = {"screenshot", "ext_reload"}   # ops the userscript passes on to the Chrome extension (extension/)
+EXT_OPS = {"screenshot", "ext_reload"}   # ops of the extension itself, not of the page
 EXT_TIMEOUT = 45                         # a full-page capture of a big page takes a while
 SHOTS = ROOT / "uploads" / "shots"       # screenshots: <tab>-<YYYYmmdd-HHMMSS>.png
 MAX_BODY = 5_000_000
-MAX_SHOT = 80_000_000                    # /ext/shot: base64 PNG of a full page can be tens of MB
+MAX_SHOT = 80_000_000                    # /shot: base64 PNG of a full page can be tens of MB
 
 # Autofill plans (kept for old flows): data/autofill.json = [{"match": "<url prefix>", "label", "vacancy",
 #   "steps": [{"op": ..., "selector": ..., "value"|"text"|"path"|"ms"|"file": ...}]}]; "file" = value from that repo
@@ -192,8 +189,8 @@ def find_plan(url):
 # («▶ name» runs it, «авто» runs it on every load). data/page-scripts/index.json = [{"id", "name",
 # "match": [hosts], "auto", "updated", "scene"?}], the code in data/page-scripts/<id>.js (the body of an async function;
 # it may return a function that stops it). "scene": true marks a scene (one per tab, switched seamlessly, see
-# docs/SCENES.md). The userscript keeps a copy (GET /scripts) and learns of changes from the `srev` of every /next
-# answer (shared tabs) and of /ping (any tab running a page script polls it, so a re-saved script hot-swaps there).
+# docs/SCENES.md). The extension keeps a copy (GET /scripts) and learns of changes from the `srev` of every /next
+# answer and of /ping (on every page load), so a re-saved script hot-swaps in the open pages.
 PAGE_SCRIPTS = DATA / "page-scripts"
 SCRIPT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 HOST_RE = re.compile(r"^(\*|[a-z0-9-]+(\.[a-z0-9-]+)*)$")
@@ -263,7 +260,7 @@ def load_scripts(with_code=False, host=None):
         if with_code:
             d["code"] = code
             if css:
-                d["css"] = css  # static CSS: the userscript injects it before the first paint while the script is «авто»
+                d["css"] = css  # static CSS: the extension injects it before the first paint while the script is «авто»
         else:
             if css:
                 d["css_bytes"] = len(css.encode())
@@ -317,7 +314,7 @@ def check_js(code):
 
 
 # The script's controls on the badge, like Explorer Panels' widgets. Left to right; without `widgets` a script
-# gets [{"type": "run"}, {"type": "auto"}]. `value` names a setting kept per script in Tampermonkey storage and
+# gets [{"type": "run"}, {"type": "auto"}]. `value` names a setting the extension keeps per script and
 # handed to the running script (panel.get / panel.on); `do` is run | stop | toggle | auto or an action of the
 # script (panel.on(name, fn)). See BRIDGE.md «Page scripts».
 WIDGET_KEYS = {
@@ -419,7 +416,7 @@ def parse_header(code):
 def save_script(name="", match="", code="", auto=None, id=None, widgets=None, css=None, scene=None):
     """Add or replace a page script. auto: None keeps the current value (False for a new script); widgets: None
     keeps the current ones, [] or "" goes back to the default ▶ / авто. css: static stylesheet of the script, stored as
-    <id>.css and injected by the userscript before the first paint while the script is «авто»; None keeps it,
+    <id>.css and injected by the extension before the first paint while the script is «авто»; None keeps it,
     "" removes it. scene: True marks a scene (one per tab, a new one replaces the old seamlessly); None keeps it.
     A header in the code (parse_header) fills what is not given here; its @auto only counts for a new script (later
     the badge's «авто» decides)."""
@@ -611,7 +608,7 @@ def claude_project_dir(folder):
 
 
 # ---------------------------------------------------------------------------------------------- turn state
-# GET /agents?ids=<session ids>: is each Claude session still working on its turn? The userscript's agent cursor asks
+# GET /agents?ids=<session ids>: is each Claude session still working on its turn? The agent cursor in the page asks
 # while it shows a session's «думает» particle: busy → the particle stays (with a live counter), done → «готово ✓», then
 # it goes away. Read from the tail of the session transcript (~/.claude/projects/*/<id>.jsonl, the one Claude Code
 # appends to): the last assistant / user entry decides — assistant with stop_reason end_turn / stop_sequence /
@@ -978,17 +975,17 @@ def jsonl(rec):
 # ---------------------------------------------------------------------------------------------- state
 cv = threading.Condition()  # guards everything below; notify_all on every change
 tabs = {}       # tab id -> {"url", "title", "shared_at", "active_at", "seen"}
-clients = {}    # (tab, frame) -> {"url", "title", "seen", "page", "gen", "queue": deque}
+clients = {}    # (tab, frame) -> {"url", "title", "page", "link": its extension ('' = away: the page is loading), "queue": deque}
+links = {}      # extension (one per Chrome profile) -> {"seq": its newest poll, "gen", "at"}
 pending = {}    # command id -> {"state": "queued"|"delivered", "result"}
 events = collections.deque(maxlen=5000)
-unshared = {}   # tab id -> time: a poll that was already on its way must not register the tab again
+unshared = {}   # tab id -> time: a poll already on its way must not register the tab again
 counter = itertools.count(1)
 seq = 0
-held = 0
 
 
 def new_client():
-    return {"url": "", "title": "", "seen": 0, "page": "", "gen": 0, "queue": collections.deque(), "retired": set()}
+    return {"url": "", "title": "", "page": "", "link": "", "queue": collections.deque()}
 
 
 def touch_tab(tab, now):
@@ -1001,7 +998,7 @@ def touch_tab(tab, now):
 
 
 def set_owner(t, sid, label, now):
-    """The tab's binding as its userscript reports it (3.26+: /next?bind=…&bindl=…, the `bind` event): the Claude session
+    """The tab's binding as the extension reports it (every poll, the `bind` event): the Claude session
     (its id) responsible for the tab; '' = none, or the main one bound by a console that did not know its id (= unbound).
     Only that session may work with a bound tab (run_command); caller holds cv."""
     sid = str(sid or "").strip()
@@ -1074,7 +1071,7 @@ def tab_list(agent=""):
         out = {}
         for t, v in alive_tabs(now).items():
             frames = [{"frame": f, "url": c["url"]} for (tt, f), c in clients.items()
-                      if tt == t and f != "top" and now - c["seen"] < FRAME_LIVE_S]
+                      if tt == t and f != "top" and c["link"]]
             out[t] = {"url": v["url"], "title": v["title"], "seen_s": round(now - v["seen"]), "frames": frames}
             if v.get("owner"):  # bound: only that session works with the tab
                 out[t]["bound"] = {"session": v["owner"], "label": v.get("owner_label", "")}
@@ -1099,15 +1096,17 @@ def reaper():
                 info = tabs[t]
                 drop_tab(t)
                 emit({"type": "gone", "tab": t, "url": info["url"], "title": info["title"]})
-            for k in [k for k, c in clients.items() if k[1] != "top" and now - c["seen"] >= FRAME_LIVE_S and not c["queue"]]:
-                clients.pop(k, None)
+            for k in [k for k, v in links.items() if now - v["at"] >= LIVE_S]:
+                links.pop(k)
+            for k in [k for k, c in clients.items() if k[1] != "top" and c["link"] not in links]:
+                clients.pop(k)
             for t in [t for t, ts in unshared.items() if now - ts > 10]:
                 unshared.pop(t, None)
 
 
 # Who gets a tab's events: each live follower of /events (elitra_link's channel pushes, inbox_watch.py) says in its poll
 # which session it is and which tabs it watches (&sid=<session id>&tabs=t1,t2 | *). The answer to a tab's POST /event
-# then tells the userscript which of its events become `#tab …` lines (fwd: indices, tab_events.describe) and for which
+# then tells the page which of its events become `#tab …` lines (fwd: indices, tab_events.describe) and for which
 # sessions (to), so the agent cursor shows them flying into those sessions' cursors; «События в консоль» off: to = [].
 FOLLOWERS = {}  # sid -> {"tabs": None (all) | set, "at": last poll}
 FOLLOW_TTL = 60  # s; the followers long-poll for 25 s
@@ -1162,20 +1161,24 @@ def handle_events(body):
             typ = ev.get("type")
             if typ not in EVENT_TYPES:
                 continue
-            if typ == "unshare":
+            if typ in ("unshare", "gone"):
+                if typ == "gone" and tab in tabs:
+                    ev = {"url": tabs[tab]["url"], "title": tabs[tab]["title"], **ev}
+                elif typ == "gone":
+                    continue
                 unshared[tab] = now
                 drop_tab(tab)
             elif typ == "share":
                 unshared.pop(tab, None)
             elif tab in unshared:
                 continue
-            if typ != "unshare":
+            if typ not in ("unshare", "gone"):
                 t = touch_tab(tab, now)
                 if frame == "top" and typ in ("page", "share"):
                     t["url"], t["title"] = str(ev.get("url", "")), str(ev.get("title", ""))
                 if typ in ("share", "active", "page", "click", "input", "selection"):
                     t["active_at"] = now  # commands without --tab go to the tab Yarik used last
-                if typ == "bind" and frame == "top":  # the tab was bound to a session / unbound (userscript 3.26+)
+                if typ == "bind" and frame == "top":  # the tab was bound to a session / unbound
                     set_owner(t, ev.get("session"), ev.get("label"), now)
             out = {"type": typ, "tab": tab, "frame": frame}
             if frame != "top":
@@ -1201,67 +1204,61 @@ def peer_closed(sock):
         return True
 
 
-def poll(q, sock):
-    """GET /next from a shared tab or frame -> (command or None, retry_ms, unshared)."""
-    global held
-    tab, frame, page = q.get("tab", ""), q.get("frame", "top"), q.get("page", "")
+def poll(body, sock):
+    """POST /next: one long poll of an extension for all its shared tabs and frames -> the commands for any of them."""
+    link, my = str(body.get("link", "")), int(body.get("seq") or 0)
+    wait = min(float(body.get("wait") or 0), HOLD_S)
     now = time.time()
     with cv:
-        if tab in unshared:
-            return None, 1000, True
-        t = touch_tab(tab, now)
-        key = (tab, frame)
-        c = clients.setdefault(key, new_client())
-        if page in c["retired"]:  # this page answered "navigate" and is leaving: it gets nothing more
-            return None, 1000, False
-        if frame == "top" and c["page"] and c["page"] != page:  # a new page: the old page's frames are gone
-            for k in [k for k in clients if k[0] == tab and k[1] != "top"]:
-                clients.pop(k)  # live frames register again with their next poll
-        c.update(url=q.get("url", ""), title=q.get("title", ""), seen=now, page=page)
-        if frame == "top" and q.get("url"):
-            t["url"], t["title"] = q["url"], q.get("title", "")
-        if frame == "top" and "bind" in q:  # the tab's binding (3.26+; also restores it after a bridge restart)
-            set_owner(t, q["bind"], q.get("bindl", ""), now)
-        c["gen"] += 1
-        gen = c["gen"]
-        cv.notify_all()  # an older held poll of this client (or of its previous page) returns now
-        wait = min(float(q.get("wait", 0) or 0), HOLD_S)
-        hot = now - c.get("hot", 0) < HOT_S  # a tab (frame) that got a command lately: Claude is working with it
-        full = held >= MAX_HELD or (frame != "top" and held >= MAX_HELD - 1)
-        if full and hot and wait:
-            # every slot is held: free the one of an idle tab (its poll returns, it polls again every second), so the
-            # tab Claude works with gets each command at once instead of on its next 1 s retry (2 s per op with >4 tabs)
-            idle = [x for x in clients.values() if x.get("holding") and now - x.get("hot", 0) >= HOT_S]
-            if idle:
-                victim = min(idle, key=lambda x: x.get("hot", 0))
-                victim["gen"] += 1
-                cv.notify_all()
-                full = False
-        if full:
-            wait = 0
+        lk = links.setdefault(link, {"seq": 0, "gen": 0, "at": now})
+        if my < lk["seq"]:  # overtaken on its way by a newer poll
+            return []
+        lk["seq"], lk["at"] = my, now
+        lk["gen"] += 1
+        gen = lk["gen"]
+        keys = []
+        for x in body.get("clients", [])[:500]:
+            tab, frame = str(x.get("tab", "")), str(x.get("frame", "top"))
+            if not tab or tab in unshared:
+                continue
+            t = touch_tab(tab, now)
+            clients.setdefault((tab, frame), new_client()).update(
+                url=str(x.get("url", "")), title=str(x.get("title", "")), page=str(x.get("page", "")), link=link)
+            keys.append((tab, frame))
+            if frame == "top":
+                t["url"], t["title"] = str(x.get("url", "")), str(x.get("title", ""))
+                if "bind" in x:  # also restores it after a bridge restart
+                    set_owner(t, x["bind"], x.get("bindl", ""), now)
+        for k in [k for k, c in clients.items() if c["link"] == link and k not in keys]:
+            if k[1] == "top":
+                clients[k]["link"] = ""  # its page is being replaced: what is queued waits for the new one
+            else:
+                clients.pop(k)
+        cv.notify_all()  # the older poll of this link returns now
         end = now + wait
-        held += 1
-        if wait:
-            c["holding"] = c.get("holding", 0) + 1
-        try:
-            while True:
-                if clients.get(key) is not c or c["gen"] != gen or c["page"] != page:
-                    return None, 0, False
-                if c["queue"]:
-                    if peer_closed(sock):
-                        return None, 0, False
-                    cmd = c["queue"].popleft()
-                    if cmd["id"] in pending:
-                        pending[cmd["id"]].update(state="delivered", page=page, at=time.time())
-                    return cmd, 0, False
-                rem = end - time.time()
-                if rem <= 0:
-                    return None, (0 if wait > 0 else 250 if hot else 1000), False
-                cv.wait(rem)
-        finally:
-            held -= 1
-            if wait:
-                c["holding"] -= 1
+        while True:
+            if lk["gen"] != gen:
+                return []
+            ready = [k for k in keys if k in clients and clients[k]["link"] == link and clients[k]["queue"]]
+            if ready:
+                if peer_closed(sock):
+                    return []
+                out, at = [], time.time()
+                for k in ready:
+                    while clients[k]["queue"]:
+                        cmd = clients[k]["queue"].popleft()
+                        p = pending.get(cmd["id"])
+                        if p is not None:
+                            p.update(state="delivered", at=at)
+                            out.append({"tab": k[0], "frame": k[1], "cmd": cmd, "ttl": round(max(0, p["end"] - at), 1)})
+                return out
+            rem = end - time.time()
+            if rem <= 0:
+                return []
+            for k in keys:
+                if k[0] in tabs:
+                    tabs[k[0]]["seen"] = time.time()
+            cv.wait(min(rem, 10))
 
 
 def send_to(key, cmd, timeout):
@@ -1272,17 +1269,16 @@ def send_to(key, cmd, timeout):
     with cv:
         cl = clients.setdefault(key, new_client())
         cl["queue"].append(c)
-        cl["hot"] = t0  # its polls keep a held slot first (see poll)
-        pending[cid] = {"state": "queued", "result": None, "key": key, "op": cmd.get("op")}
-        cv.notify_all()
         end = time.time() + timeout
+        pending[cid] = {"state": "queued", "result": None, "key": key, "op": cmd.get("op"), "end": end}
+        cv.notify_all()
         while pending[cid]["result"] is None and time.time() < end:
             cv.wait(end - time.time())
         p = pending.pop(cid)
         if p["result"] is not None:
             res = dict(p["result"])
             res.pop("id", None)
-            # where the time went (ms): queued = until the tab took it, page = running in the page (userscript 3.35+),
+            # where the time went (ms): queued = until the tab took it, page = running in the page,
             # back = the rest (the result's way back)
             total, queued = (time.time() - t0) * 1000, ((p.get("at") or t0) - t0) * 1000
             page = res.pop("ms", None)
@@ -1308,10 +1304,8 @@ def send_to(key, cmd, timeout):
 
 
 def frames_for(tab, frame, op):
-    now = time.time()
     with cv:
-        frames = sorted((f for (t, f), c in clients.items() if t == tab and f != "top" and now - c["seen"] < FRAME_LIVE_S),
-                        key=lambda f: -clients[(tab, f)]["seen"])
+        frames = [f for (t, f), c in clients.items() if t == tab and f != "top" and c["link"]]
         if frame in (None, "", "auto"):
             keys = ["top"] + frames if op in SEARCH_OPS else ["top"]
         elif frame == "top":
@@ -1358,26 +1352,14 @@ def png_size(raw):
     return int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")
 
 
-def ext_check(body):
-    """POST /ext/check {id, op} from the extension: is this a command the bridge has just handed to a tab? A page
-    could post the same request to the extension's content script; it gets nothing without a live command id."""
-    cid, op = str(body.get("id", "")), body.get("op")
-    with cv:
-        p = pending.get(cid)
-        if p is None or op not in EXT_OPS or p["op"] != op or p["state"] != "delivered" or p.get("ext"):
-            return 403, {"ok": False, "error": "no such command"}
-        p["ext"] = "checked"
-    return 200, {"ok": True}
-
-
-def ext_shot(body):
-    """POST /ext/shot {id, data: base64 PNG (or data URL), method?, truncated?} from the extension -> saved file."""
+def save_shot(body):
+    """POST /shot {id, data: base64 PNG (or data URL), method?, truncated?} from the extension -> saved file; once per command."""
     cid = str(body.get("id", ""))
     with cv:
         p = pending.get(cid)
-        if p is None or p["op"] != "screenshot" or p.get("ext") != "checked":
+        if p is None or p["op"] != "screenshot" or p["state"] != "delivered" or p.get("uploaded"):
             return 403, {"ok": False, "error": "no such command"}
-        p["ext"] = "uploaded"
+        p["uploaded"] = True
         tab = p["key"][0]
     data = str(body.get("data", ""))
     if data.startswith("data:"):
@@ -1443,7 +1425,7 @@ def run_command(body):
                          "error": "every shared tab is bound to another Claude session ("
                                   + ", ".join(f"{t} → {owner_name(v)}" for t, v in taken.items()) + "). " + ASK_BIND}
         return 409, {"ok": False, "tabs": tab_list(aid),
-                     "error": "no shared tab: Yarik presses «Раздать доступ к вкладке» in the badge (bottom left)"}
+                     "error": "no shared tab: Yarik presses «Раздать вкладку» in the badge (bottom left) or in the console's ⋮ menu"}
     other = foreign_owner(tab, aid)
     if other:  # bound to another session: only that one works with the tab
         jsonl({"ts": now_iso(), "type": "command", "tab": tab, "cmd": {"op": op, "agent": agent}, "ok": False,
@@ -1523,7 +1505,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = getattr(self, "_t0", time.time())
             log(f"[{time.strftime('%H:%M:%S', time.localtime(t0))}.{int(t0 % 1 * 1000):03d} +{time.time() - t0:.2f}s]",
                 self.path[:90], fmt % a)
-        elif not any(p in self.path for p in ("/next", "/event", "/result", "/ext/", "/ping")):
+        elif not any(p in self.path for p in ("/next", "/event", "/result", "/shot", "/ping")):
             log(self.address_string(), fmt % a)
 
     def _allowed(self, needs_header=True):
@@ -1545,28 +1527,11 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/ping":
             if self._allowed(False):
-                # srev: the page-scripts revision, polled by tabs that run a page script (hot update of its code)
+                # srev: the page-scripts revision (the extension's copy follows it)
                 self._json(200, {"ok": True, "boot": BOOT, "version": VERSION, "srev": scripts_rev()})
-            return
-        if u.path in ("/claude-bridge.user.js", "/browser-elitra.user.js"):  # Tampermonkey installs and updates the script from here (old path kept: the installed v2 script updates from it)
-            if self._allowed(False):
-                data = USERSCRIPT.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
             return
         if not self._allowed():
             return
-        if u.path == "/next":
-            if not q.get("tab"):
-                return self._json(400, {"error": "tab"})
-            cmd, retry, stop = poll(q, self.connection)
-            try:
-                return self._json(200, {"cmd": cmd, "retry": retry, "boot": BOOT, "unshared": stop, "srev": scripts_rev()})
-            except OSError:  # the page went away meanwhile; a command was not handed out to a closed socket
-                return None
         if u.path == "/events":
             if q.get("sid"):
                 follower_seen(q["sid"], q.get("tabs", ""))
@@ -1589,7 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/agents":  # the turn state of Claude sessions (the agent cursor's «думает» / «готово»)
             ids = [i for i in q.get("ids", "").split(",") if i][:12]
             return self._json(200, {"agents": {i: turn_state(i) for i in ids}})
-        if u.path == "/scripts":  # page scripts with their code: the userscript keeps a copy in GM storage
+        if u.path == "/scripts":  # page scripts with their code: the extension keeps a copy
             return self._json(200, {"rev": scripts_rev(), "scripts": load_scripts(with_code=True)})
         if u.path == "/autofill":
             return self._json(200, {"plan": find_plan(q.get("url", ""))})
@@ -1605,50 +1570,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._json(404, {"error": "not found"})
 
-    def _ext(self):
-        """/ext/check, /ext/shot: from the Chrome extension's service worker. It sends a plain text/plain POST (no
-        custom header, so never a CORS preflight); a web page cannot forge its Origin chrome-extension://."""
-        origin = self.headers.get("Origin") or ""
-        if not self._allowed(False):
-            return
-        if not origin.startswith("chrome-extension://"):
-            return self._json(403, {"error": "extension only"})
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > (MAX_SHOT if self.path == "/ext/shot" else MAX_BODY):
-            return self._json(413, {"error": "too large"})
-        try:
-            body = json.loads(self.rfile.read(length) or b"{}")
-        except ValueError:
-            return self._json(400, {"error": "bad json"})
-        code, res = ext_check(body) if self.path == "/ext/check" else ext_shot(body)
-        data = json.dumps(res, ensure_ascii=False).encode("utf-8", "replace")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", origin)  # only that extension may read the answer
-        self.end_headers()
-        self.wfile.write(data)
-
     def _do_post(self):
         self._t0 = time.time()
-        if self.path in ("/ext/check", "/ext/shot"):
-            return self._ext()
-        if not self._allowed():
-            return
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+        if not self._allowed():
+            self.rfile.read(min(length, 65536))  # closing with an unread body would reset the connection before the 403 is read
+            return
+        if length > (MAX_SHOT if self.path == "/shot" else MAX_BODY):
             return self._json(413, {"error": "too large"})
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return self._json(400, {"error": "bad json"})
-        if self.path == "/result":  # from the userscript
+        if self.path == "/next":
+            cmds = poll(body, self.connection)
+            return self._json(200, {"cmds": cmds, "boot": BOOT, "srev": scripts_rev()})
+        if self.path == "/shot":
+            code, res = save_shot(body)
+            return self._json(code, res)
+        if self.path == "/result":
             with cv:
                 p = pending.get(body.get("id"))
                 if p is not None:
                     p["result"] = body
-                    if p["op"] == "navigate" and body.get("ok") and p["key"] in clients:
-                        clients[p["key"]]["retired"].add(p.get("page"))  # the next command goes to the new page
                     cv.notify_all()
             if p is None:  # logged outside cv: nothing slow may ever run while every command waits for cv
                 log("late result ignored:", clip(body, 200))

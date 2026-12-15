@@ -1,4 +1,4 @@
-"""Tests for bridge/elitra_bridge.py with a fake userscript client (no browser).
+"""Tests for bridge/elitra_bridge.py with a fake extension (no browser).
 
 Run from the project root:  python -I bridge/tests/test_elitra_bridge.py -v
 """
@@ -39,28 +39,31 @@ def http(method, path, data=None, headers=None, timeout=30):
 
 
 class FakeTab:
-    """What the userscript does: poll /next, run the command, post /result."""
+    """What the extension does for one shared tab (or frame): poll /next, run the commands, post /result. Each fake tab is an
+    extension of its own (`link`); see test_one_poll_for_all_tabs for several tabs in one poll."""
     all = []  # every fake tab: setUp stops the earlier ones, or their polls re-register tabs in the next test
 
     def __init__(self, tab, frame="top", page="p1", url="https://example.com/a", handler=None, bind=None):
         self.tab, self.frame, self.page, self.url = tab, frame, page, url
-        self.bind = bind  # (session id, label) the tab is bound to, '' = unbound (3.26+); None = an older userscript
+        self.bind = bind  # (session id, label) the tab is bound to, '' = unbound; None = not said
         self.handler = handler or (lambda cmd: {"echo": cmd["op"]})
         self.got, self.stop = [], False
+        self.link, self.seq = f"{tab}-{frame}-{page}-{id(self)}", 0
         FakeTab.all.append(self)
 
+    def client(self):
+        sid, label = self.bind or ("", "")
+        return {"tab": self.tab, "frame": self.frame, "page": self.page, "url": self.url, "title": "T",
+                **({"bind": sid, "bindl": label} if self.bind is not None else {})}
+
     def poll_once(self, wait=5):
-        q = f"/next?wait={wait}&tab={self.tab}&frame={self.frame}&page={self.page}&url={self.url}&title=T"
-        if self.bind is not None:
-            sid, label = self.bind or ("", "")
-            q += "&" + urllib.parse.urlencode({"bind": sid, "bindl": label})
-        return http("GET", q)[1]
+        self.seq += 1
+        return http("POST", "/next", {"link": self.link, "seq": self.seq, "wait": wait, "clients": [self.client()]})[1]
 
     def run(self):
         while not self.stop:
-            d = self.poll_once(2)
-            cmd = d.get("cmd")
-            if cmd:
+            for x in self.poll_once(2)["cmds"]:
+                cmd = x["cmd"]
                 self.got.append(cmd)
                 try:
                     res = {"id": cmd["id"], "ok": True, "data": self.handler(cmd)}
@@ -101,6 +104,7 @@ class BridgeTest(unittest.TestCase):
         with bb.cv:
             bb.tabs.clear()
             bb.clients.clear()
+            bb.links.clear()
             bb.unshared.clear()
 
     # ---------------------------------------------------------------- watch --tab follows child tabs
@@ -117,46 +121,58 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(w, {"ta", "tb", "tc"})
         self.assertTrue(bb.follow(None, {"type": "click", "tab": "tz"}))  # no --tab: every tab
 
-    # ---------------------------------------------------------------- latency (bridge 2.3)
-    def test_hot_tab_takes_a_held_slot_and_timing_split(self):
-        """More shared tabs than held polls: the tab Claude works with gets an idle tab's slot, so each of its commands
-        is delivered at once (not on its next 1 s retry); results carry `t` = {queued, page, back}."""
-        idle = [FakeTab(f"ti{i}") for i in range(bb.MAX_HELD)]
-        for t in idle:
-            t.start()
-        time.sleep(0.4)  # the idle tabs hold every slot
-        hot = FakeTab("thot", handler=lambda cmd: {"echo": cmd["op"]})
-        polls = []
-
-        def run():  # like the userscript: a held poll answered with retry -> sleep, else poll again at once
-            while not hot.stop:
-                d = hot.poll_once(5)
-                polls.append(d.get("retry"))
-                if d.get("cmd"):
-                    http("POST", "/result", {"id": d["cmd"]["id"], "ok": True, "data": {}, "ms": 3})
-                elif d.get("retry"):
-                    time.sleep(d["retry"] / 1000)
-        threading.Thread(target=run, daemon=True).start()
+    # ---------------------------------------------------------------- one long poll per extension
+    def test_one_poll_for_all_tabs(self):
+        """One poll names every shared tab and frame: a command for any of them comes at once, with the time it may still run;
+        a newer poll (the list changed) sends the older one home empty; results carry `t` = {queued, page, back}."""
+        names = [f"t{i}" for i in range(12)]
+        for t in names:
+            share(t)
+        cl = [{"tab": t, "frame": "top", "page": "p", "url": "https://example.com/" + t, "title": t} for t in names]
+        cl.append({"tab": "t3", "frame": "f1", "page": "p", "url": "https://embed.example/x", "title": ""})
+        ask = lambda seq, clients, wait=10: http("POST", "/next", {"link": "L", "seq": seq, "wait": wait, "clients": clients})[1]
+        got = {}
+        old = threading.Thread(target=lambda: got.setdefault("old", ask(1, cl[:5])))
+        old.start()
         time.sleep(0.3)
-        self.assertIn(1000, polls, "with every slot held, an idle tab polls every second")
-        times = []
-        for _ in range(5):
-            t0 = time.time()
-            r = bb.send({"op": "text", "tab": "thot", "timeout": 5})
-            times.append(time.time() - t0)
-            self.assertTrue(r["ok"], r)
-            time.sleep(0.05)
-        hot.stop = True
-        self.assertEqual(set(r["t"]), {"queued", "page", "back"})
-        self.assertEqual(r["t"]["page"], 3)
-        # the first one may wait for the 1 s retry; from then on the tab holds a slot
-        self.assertLess(max(times[1:]), 0.5, times)
+        new = threading.Thread(target=lambda: got.setdefault("new", ask(2, cl)))
+        new.start()
+        old.join(2)
+        self.assertEqual(got["old"]["cmds"], [])
+        self.assertEqual(ask(1, cl[:5])["cmds"], [], "a poll overtaken on its way changes nothing")
+        self.assertEqual(set(bb.send({"op": "tabs"})["tabs"]), set(names))
+        t0 = time.time()
+        sent = threading.Thread(target=lambda: got.setdefault("res", bb.send({"op": "text", "tab": "t11", "timeout": 5})))
+        sent.start()
+        new.join(5)
+        [x] = got["new"]["cmds"]
+        self.assertEqual((x["tab"], x["frame"], x["cmd"]["op"]), ("t11", "top", "text"))
+        self.assertTrue(0 < x["ttl"] <= 5, x)
+        http("POST", "/result", {"id": x["cmd"]["id"], "ok": True, "data": {}, "ms": 3})
+        sent.join(5)
+        self.assertLess(time.time() - t0, 1)
+        self.assertEqual(set(got["res"]["t"]), {"queued", "page", "back"})
+        self.assertEqual(got["res"]["t"]["page"], 3)
+        # a frame that is no longer named is gone at once; a tab stays (its page may be loading)
+        ask(3, cl[:12], 0)
+        tabs = bb.send({"op": "tabs"})["tabs"]
+        self.assertEqual(tabs["t3"]["frames"], [])
+        ask(4, cl[1:12], 0)
+        self.assertIn("t0", bb.send({"op": "tabs"})["tabs"])
+
+    def test_closed_tab_is_gone_at_once(self):
+        share("tZ")
+        last = http("GET", "/events?since=999999999")[1]["last"]
+        http("POST", "/event", {"tab": "tZ", "frame": "top", "events": [{"type": "gone"}]})
+        self.assertNotIn("tZ", bb.send({"op": "tabs"})["tabs"])
+        [ev] = http("GET", f"/events?since={last}&all=1")[1]["events"]
+        self.assertEqual((ev["type"], ev["tab"], ev["url"]), ("gone", "tZ", "https://example.com/a"))
 
     # ---------------------------------------------------------------- security
     def test_security(self):
         self.assertEqual(http("GET", "/ping", headers={})[0], 200)
         self.assertEqual(http("POST", "/cmd", {"op": "tabs"}, headers={"Content-Type": "application/json"})[0], 403)
-        self.assertEqual(http("GET", "/next?tab=x", headers={})[0], 403)
+        self.assertEqual(http("POST", "/next", {"link": "x", "seq": 1}, headers={"Content-Type": "application/json"})[0], 403)
         self.assertEqual(http("POST", "/cmd", {"op": "tabs"}, headers={"X-Claude-Bridge": "1", "Host": "evil.example:80"})[0], 403)
         self.assertEqual(http("OPTIONS", "/cmd", headers={})[0], 403)
         self.assertEqual(http("GET", "/file?path=FACTS.md")[0], 403)
@@ -164,14 +180,11 @@ class BridgeTest(unittest.TestCase):
         pdf = next((bb.DATA / "cv").rglob("*.pdf"), None)
         if pdf:
             self.assertEqual(http("GET", "/file?path=" + str(pdf.relative_to(bb.DATA)).replace("\\", "/"))[0], 200)
-        code, body = http("GET", "/claude-bridge.user.js", headers={})
-        self.assertEqual(code, 200)
-        self.assertIn(b"==UserScript==", body)
 
     def test_no_shared_tab(self):
         code, res = http("POST", "/cmd", {"op": "snapshot"})
         self.assertEqual(code, 409)
-        self.assertIn("Раздать доступ", res["error"])
+        self.assertIn("Раздать вкладку", res["error"])
 
     # ---------------------------------------------------------------- commands
     def test_roundtrip_and_default_tab(self):
@@ -195,7 +208,7 @@ class BridgeTest(unittest.TestCase):
 
     def test_agent_field_reaches_tab(self):
         """The MCP server stamps page ops with `agent` ({id, name} of the session): the bridge hands it to the page
-        unchanged (the userscript draws that session's cursor); ops without it still work (one shared cursor)."""
+        unchanged (it draws that session's cursor); ops without it still work (one shared cursor)."""
         share("tAg")
         t = FakeTab("tAg").start()
         time.sleep(0.2)
@@ -207,7 +220,7 @@ class BridgeTest(unittest.TestCase):
         self.assertNotIn("agent", t.got[-1])
         t.stop = True
 
-    # ---------------------------------------------------------------- the tab binding, both ways (userscript 3.26+)
+    # ---------------------------------------------------------------- the tab binding, both ways
     SA, SB, SC = "aaaa1111-0000-4000-8000-00000000000a", "bbbb2222-0000-4000-8000-00000000000b", "cccc3333-0000-4000-8000-00000000000c"
 
     def bound_to(self, tab, sid, t=5):  # the tab's first poll (with its binding) has reached the bridge
@@ -224,7 +237,7 @@ class BridgeTest(unittest.TestCase):
                         **({"agent": {"id": sid, "name": "proj"}} if sid else {})})
 
     def test_binding_routes_and_refuses(self):
-        """A tab bound to a session (its userscript sends the binding with every poll): that session's commands without
+        """A tab bound to a session (the extension says so in every poll): that session's commands without
         `tab` go there, another session's commands on it are refused naming the owner; an unbound tab and commands
         without a session id (CLI, Explorer panel, the console) work as before."""
         share("tA")
@@ -269,10 +282,9 @@ class BridgeTest(unittest.TestCase):
 
     def test_bind_event_rebinds_at_once(self):
         """The `bind` event (sent when Yarik binds / unbinds in the console) takes effect at once, without waiting for
-        the next poll; a re-bind moves the tab to the other session, '' unbinds it; an older userscript (no `bind` in
-        its polls) leaves the tab unbound."""
+        the next poll; a re-bind moves the tab to the other session, '' unbinds it."""
         share("tE")
-        e = FakeTab("tE").start()  # an older userscript: no binding reported
+        e = FakeTab("tE").start()
         time.sleep(0.2)
         self.assertTrue(self.op(self.SB, "tE")["ok"])
         bind = lambda sid, label: http("POST", "/event", {"tab": "tE", "frame": "top",
@@ -337,31 +349,12 @@ class BridgeTest(unittest.TestCase):
     def _not_found(cmd):
         raise LookupError("not found: " + cmd.get("selector", ""))
 
-    def test_userscript_hover(self):
-        """The userscript's hover op: the cursor's hover look, the mouse-over sequence with spec flags, the leave
-        sequence on the next op elsewhere, never a click / focus / key; the CLI and the MCP server know the op."""
-        src = (pathlib.Path(bb.__file__).parent / "browser-elitra.user.js").read_text(encoding="utf-8")
-        run = src[src.index("  async function run(cmd) {"):]
-        self.assertIn("case 'hover': return hoverOp(cmd);", run)
-        hv = src[src.index(" hover\n  // op hover:"):src.index("  async function run(cmd) {")]
-        self.assertIn("actionGlow(el, clip(squash(cmd.note), 60) || 'наведение', 'hover')", hv)
-        enter = hv[hv.index("function hvEnter("):hv.index("function hvAway(")]
-        order = [enter.index(f"'{t}'") for t in ("pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove")]
-        self.assertEqual(order, sorted(order), "enter sequence out of order")
-        leave = hv[hv.index("function hvLeave("):hv.index("function hvEnter(")]
-        order = [leave.index(f"'{t}'") for t in ("pointerout", "pointerleave", "mouseout", "mouseleave")]
-        self.assertEqual(order, sorted(order), "leave sequence out of order")
-        self.assertIn("bubbles: !quiet, cancelable: !quiet, composed: !quiet", hv)  # enter / leave: no bubbling
-        for bad in (".click(", ".focus(", "KeyboardEvent", "pointerdown", "mousedown"):
-            self.assertNotIn(bad, hv)
-        for op in ("click", "fill", "select", "check", "radio"):
-            seg = run[run.index(f"case '{op}'"):][:900]
-            self.assertIn("hvAway(", seg, f"op {op} does not move the virtual mouse away")
+    def test_hover_is_known_everywhere(self):
         self.assertEqual(bb.ARGS["hover"], ["selector", "note"])
         self.assertIn("hover", bb.SEARCH_OPS)
-        mcp_src = (pathlib.Path(bb.__file__).parent.parent / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
+        mcp_src = (bb.ROOT / "mcp" / "browser_elitra_mcp.py").read_text(encoding="utf-8")
         self.assertIn("async def hover(selector: str, note: str = \"\", events: bool = True, hold: float = 4", mcp_src)
-        self.assertIn("`hover` to show Yarik an element", mcp_src)
+        self.assertIn("`hover` points without clicking", mcp_src)
 
     def test_mcp_agent_info(self):
         """elitra_link.agent_info: the session id (the registered one once hello ran) and the project folder's name."""
@@ -396,24 +389,23 @@ class BridgeTest(unittest.TestCase):
         res = bb.send({"op": "click", "selector": "#x", "timeout": 1})
         self.assertFalse(res["ok"])
         self.assertIs(res["executed"], False)
-        self.assertIsNone(FakeTab("tC").poll_once(0)["cmd"], "a timed-out command must not run later")
+        self.assertEqual(FakeTab("tC").poll_once(0)["cmds"], [], "a timed-out command must not run later")
 
     def test_navigation_keeps_commands(self):
-        """navigate answers before the page leaves; the next command waits for the new page and reaches it,
-        even while the old page's poll was still held when it unloaded."""
+        """The page leaves (the extension no longer names its tab): the next command waits for the new page and reaches it, also
+        when a held poll died on the way (the worker was stopped, the socket is closed)."""
         share("tN")
         old = FakeTab("tN", page="old")
         old.start()
         time.sleep(0.3)
         res = bb.send({"op": "navigate", "url": "https://other.example/x", "timeout": 5})
         self.assertTrue(res["ok"], res)
-        old.stop = True  # the old page leaves ...
-        # ... but a poll of it may still arrive: it must not take the next command
-        self.assertIsNone(old.poll_once(0)["cmd"])
-        # a held poll whose page unloaded (socket closed by the browser) must not swallow a command either
+        old.stop = True
+        http("POST", "/next", {"link": old.link, "seq": 10**6, "wait": 0, "clients": []})
+        body = json.dumps({"link": "dead", "seq": 1, "wait": 10, "clients": [old.client()]})
         raw = socket.create_connection(("127.0.0.1", bb.PORT))
-        raw.sendall(("GET /next?wait=10&tab=tN&frame=top&page=gone HTTP/1.1" + CRLF + f"Host: 127.0.0.1:{bb.PORT}" + CRLF
-                     + "X-Claude-Bridge: 1" + CRLF + CRLF).encode())
+        raw.sendall(("POST /next HTTP/1.1" + CRLF + f"Host: 127.0.0.1:{bb.PORT}" + CRLF + f"Content-Length: {len(body)}" + CRLF
+                     + "X-Claude-Bridge: 1" + CRLF + CRLF + body).encode())
         time.sleep(0.3)
         raw.close()
         out = {}
@@ -467,8 +459,7 @@ class BridgeTest(unittest.TestCase):
         self.assertLessEqual(len(evs[2]["value"]), 4000)
         http("POST", "/event", {"tab": "tE", "frame": "top", "events": [{"type": "unshare"}]})
         self.assertNotIn("tE", bb.send({"op": "tabs"})["tabs"])
-        d = FakeTab("tE").poll_once(0)  # a poll that was already on its way
-        self.assertTrue(d["unshared"])
+        FakeTab("tE").poll_once(0)  # a poll that was already on its way
         self.assertNotIn("tE", bb.send({"op": "tabs"})["tabs"])
         logged = [json.loads(x) for x in bb.EVENT_LOG.read_text(encoding="utf-8").splitlines()]
         self.assertIn("unshare", [r["type"] for r in logged])
@@ -535,12 +526,11 @@ def tiny_png(w=3, h=2):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-EXT = {"Origin": "chrome-extension://abcdefghijklmnop", "Content-Type": "text/plain;charset=UTF-8"}
 
 
 class ScreenshotTest(unittest.TestCase):
-    """op screenshot: the userscript hands it to the extension, which checks the id with /ext/check and uploads the
-    PNG to /ext/shot itself; the bridge saves it under SHOTS and answers {path, width, height}."""
+    """op screenshot: the extension's worker uploads the PNG to /shot itself; the bridge saves it under SHOTS and answers
+    {path, width, height}."""
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -560,18 +550,15 @@ class ScreenshotTest(unittest.TestCase):
     def setUp(self):
         BridgeTest.setUp(self)
 
-    def ext_tab(self, tab, upload=True, check=True, forged_path=None):
-        """A fake tab whose 'extension' does what extension/background.js does."""
+    def ext_tab(self, tab, upload=True, forged_path=None):
         seen = {}
 
         def handler(cmd):
             seen["cmd"] = cmd
-            if check:
-                seen["check"] = http("POST", "/ext/check", {"id": cmd["id"], "op": cmd["op"]}, headers=EXT)
-                seen["check2"] = http("POST", "/ext/check", {"id": cmd["id"], "op": cmd["op"]}, headers=EXT)
             if upload:
                 data = "data:image/png;base64," + __import__("base64").b64encode(tiny_png(3, 2)).decode()
-                seen["shot"] = http("POST", "/ext/shot", {"id": cmd["id"], "data": data, "method": "debugger"}, headers=EXT)
+                seen["shot"] = http("POST", "/shot", {"id": cmd["id"], "data": data, "method": "debugger"})
+                seen["shot2"] = http("POST", "/shot", {"id": cmd["id"], "data": data, "method": "debugger"})
             return {"width": 3, "height": 2, "method": "debugger", **({"path": forged_path} if forged_path else {})}
         share(tab)
         return FakeTab(tab, handler=handler).start(), seen
@@ -582,8 +569,8 @@ class ScreenshotTest(unittest.TestCase):
         t.stop = True
         self.assertTrue(res["ok"], res)
         self.assertIs(seen["cmd"]["fullPage"], True)
-        self.assertEqual(seen["check"][0], 200)
-        self.assertEqual(seen["check2"][0], 403, "one check per command id")
+        self.assertEqual(seen["shot"][0], 200)
+        self.assertEqual(seen["shot2"][0], 403, "one upload per command")
         d = res["data"]
         self.assertEqual((d["width"], d["height"], d["method"]), (3, 2, "debugger"))
         path = pathlib.Path(d["path"])
@@ -599,24 +586,19 @@ class ScreenshotTest(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertIn("no image", res["error"])
 
-    def test_ext_endpoints_refuse_strangers(self):
+    def test_shot_only_for_a_screenshot_command(self):
         png = __import__("base64").b64encode(tiny_png()).decode()
-        self.assertEqual(http("POST", "/ext/check", {"id": "x", "op": "screenshot"}, headers=EXT)[0], 403)  # no such command
-        self.assertEqual(http("POST", "/ext/shot", {"id": "x", "data": png}, headers=EXT)[0], 403)
-        page = {"Origin": "https://evil.example", "Content-Type": "text/plain"}
-        self.assertEqual(http("POST", "/ext/check", {"id": "x", "op": "screenshot"}, headers=page)[0], 403)
-        self.assertEqual(http("POST", "/ext/check", {"id": "x", "op": "screenshot"}, headers={"Content-Type": "text/plain"})[0], 403)
-        # a page posting the request to the content script: the bridge never sent that id, so nothing is captured
-        t, seen = self.ext_tab("tS3", upload=False)
-        res = bb.send({"op": "text", "timeout": 5})  # an op that is not an extension op
+        self.assertEqual(http("POST", "/shot", {"id": "x", "data": png})[0], 403)  # no such command
+        self.assertEqual(http("POST", "/shot", {"id": "x", "data": png}, headers={"Content-Type": "text/plain"})[0], 403)
+        t, seen = self.ext_tab("tS3")
+        res = bb.send({"op": "text", "timeout": 5})
         t.stop = True
         self.assertTrue(res["ok"])
-        self.assertEqual(seen["check"][0], 403, "only screenshot / ext_reload commands may be checked")
+        self.assertEqual(seen["shot"][0], 403, "not a screenshot command")
 
     def test_upload_must_be_png(self):
         def handler(cmd):
-            http("POST", "/ext/check", {"id": cmd["id"], "op": "screenshot"}, headers=EXT)
-            r = http("POST", "/ext/shot", {"id": cmd["id"], "data": "aGVsbG8="}, headers=EXT)
+            r = http("POST", "/shot", {"id": cmd["id"], "data": "aGVsbG8="})
             self.assertEqual(r[0], 400)
             return {}
         share("tS4")
@@ -627,7 +609,7 @@ class ScreenshotTest(unittest.TestCase):
 
 
 class ScriptsTest(unittest.TestCase):
-    """Page scripts: the registry, /scripts for the userscript, srev in /next, the `script` op."""
+    """Page scripts: the registry, /scripts for the extension, srev in /next, the `script` op."""
 
     @classmethod
     def setUpClass(cls):
@@ -651,6 +633,7 @@ class ScriptsTest(unittest.TestCase):
         with bb.cv:
             bb.tabs.clear()
             bb.clients.clear()
+            bb.links.clear()
             bb.unshared.clear()
 
     def tearDown(self):
@@ -695,7 +678,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertTrue(bb.save_script("", "", "return () => 2;", id="hall")["script"]["scene"])   # None keeps it
         self.assertNotIn("scene", bb.save_script("", "", "return () => 3;", id="hall", scene=False)["script"])
         self.assertNotIn("scene", bb.save_script("Plain", "kinogo.org", "1;", id="plain")["script"])
-        code, body = http("GET", "/ping", headers={})   # no header needed: tabs poll it for hot updates
+        code, body = http("GET", "/ping", headers={})   # no header needed
         self.assertEqual(code, 200)
         self.assertEqual(body["srev"], bb.scripts_rev())
         r = bb.send({"op": "script_save", "name": "Hall", "match": "kinogo.org", "code": "return () => 4;", "id": "hall", "scene": True})
@@ -745,53 +728,6 @@ class ScriptsTest(unittest.TestCase):
             self.skipTest("node not installed")
         self.assertTrue(bb.save_script("p", "github.com", "panel.on('x', () => {}); return 1;")["ok"])
         self.assertFalse(bb.save_script("p", "github.com", "const panel = 1;")["ok"])  # it is the parameter
-
-    def test_userscript_has_no_shadowed_functions(self):
-        """Two `function x` in the userscript's one scope: the later one silently replaces the first
-        (a widget `setValue` once turned every `fill` into a no-op)."""
-        import collections
-        import re
-        src = (pathlib.Path(bb.__file__).parent / "browser-elitra.user.js").read_text(encoding="utf-8")
-        names = re.findall(r"^  (?:async )?function (\w+)\(", src, re.M)
-        dup = [n for n, c in collections.Counter(names).items() if c > 1]
-        self.assertEqual(dup, [], f"functions declared twice in browser-elitra.user.js: {dup}")
-
-    def test_userscript_action_glow(self):
-        """The agent cursor: called by the read / write ops, told whose op runs (cmd.agent), a pointer-events:none
-        Shadow DOM host under <html> (not in <body>, so text / snapshot never contain it), hidden for screenshots,
-        watches page changes only in <body>, switchable; the file parses. Its pure helpers: tests/test_agent_cursor.mjs."""
-        import re
-        import subprocess
-        import tempfile
-        path = pathlib.Path(bb.__file__).parent / "browser-elitra.user.js"
-        src = path.read_text(encoding="utf-8")
-        run = src[src.index("  async function run(cmd) {"):]
-        for op in ("snapshot", "text", "fill", "click", "select", "scroll", "eval"):
-            seg = run[run.index(f"case '{op}'"):][:1600]
-            self.assertIn("actionGlow(", seg, f"op {op} does not light the page")
-        glow = src[src.index(" agent cursor\n"):src.index("  async function run(cmd) {")]
-        self.assertIn("pointer-events:none", glow)
-        self.assertIn("attachShadow", glow)
-        self.assertIn("de.appendChild(acHost)", glow)
-        self.assertNotIn("document.body.append", glow)
-        self.assertIn("prefers-reduced-motion", glow)
-        self.assertIn("acObs.observe(document.body", glow)  # our host under <html> never counts as a page change
-        self.assertIn("cmd.agent", glow)
-        self.assertIn("agent-cursor:pure:begin", glow)
-        self.assertIn("agent-cursor:pure:end", glow)
-        execute = src[src.index("  async function execute(cmd) {"):][:1200]
-        self.assertIn("acBegin(cmd)", execute)
-        self.assertIn("acEnd(cmd, res.ok)", execute)
-        self.assertIn("glowHide(true)", run)  # screenshots do not show it
-        self.assertIn("cbGlow", src)
-        ver = re.search(r"@version\s+(\S+)", src).group(1)
-        self.assertTrue(ver)
-        if bb.shutil.which("node"):
-            with tempfile.TemporaryDirectory() as d:
-                f = pathlib.Path(d) / "u.js"
-                f.write_text(src, encoding="utf-8")
-                r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_syntax_checked(self):
         if not bb.shutil.which("node"):
