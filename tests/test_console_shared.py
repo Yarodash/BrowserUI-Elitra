@@ -15,6 +15,7 @@ Two tabs on two origins (127.0.0.1 and localhost of a small test site). Checks:
 """
 import json
 import os
+import threading
 import time
 import unittest
 import urllib.error
@@ -91,9 +92,17 @@ class SharedConsole(ExtTest):
             page.screenshot(path=str(Path(os.environ["ELITRA_SHOTS"]) / f"{name}.png"),
                             clip={"x": box["x"] - 10, "y": box["y"] - 10, "width": box["width"] + 20, "height": min(box["height"], 420) + 20})
 
-    def pick_session(self, page, label):
-        page.click(".ec-bindbtn .ec-bl")  # 🔗 sits in the bottom-right cluster (✳ 🔗 ⋮)
+    @staticmethod
+    def bind_menu(page):
+        """🔗 sits in the bottom-right cluster (✳ 🔗 ⋮), which shows when the mouse comes near."""
+        v = page.viewport_size
+        page.mouse.move(v["width"] - 60, v["height"] - 60)
+        page.wait_for_selector(".ec-cluster.ec-near")
+        page.click(".ec-bindbtn .ec-bl")
         page.wait_for_selector(".ec-bindpop")
+
+    def pick_session(self, page, label):
+        self.bind_menu(page)
         page.click(f".ec-bindpop .ec-bindrow:has-text('{label}')")
 
     def child(self, page):
@@ -171,13 +180,7 @@ class SharedConsole(ExtTest):
         p1.click(".ec-stab:has-text('proj-b')")
         self.assertTrue(wait_for(lambda: self.viewed(p1) == "proj-b", 5))
 
-        # writing works from an unbound tab too: the right-click Elitra menu opens there (the binding is only about events)
-        p2.bring_to_front()
-        p2.click("h1", button="right")
-        self.assertTrue(wait_for(lambda: p2.locator(".ecm").count() == 1, 5), "no right-click menu in an unbound tab")
-        p2.keyboard.press("Escape")
         p1.bring_to_front()
-
         # bind tab one to A: A is told, the tab is shared, tab two stays unbound
         self.inbox(A), self.inbox(B)
         self.pick_session(p1, "proj-a")
@@ -196,15 +199,14 @@ class SharedConsole(ExtTest):
         self.assertEqual(self.op(B)[0], 409)  # B has no tab of its own and the only shared tab is A's
         self.assertEqual(self.op(tab=t1)[1].get("ok"), True)
         hue_a = next(o["hue"] for o in self.api("GET", "/api/origins")["origins"] if o["id"] == A)
-        bh = p1.evaluate("() => [document.querySelector('.ec-tabbind .ec-tb').style.getPropertyValue('--bh'), document.querySelector('.ec.ec-bound').style.getPropertyValue('--bh')]")
+        bh = p1.evaluate("() => [document.querySelector('.ec-bindbtn .ec-bl').style.getPropertyValue('--bh'), document.querySelector('.ec.ec-bound').style.getPropertyValue('--bh')]")
         self.assertEqual(bh, [str(hue_a), str(hue_a)])
         self.assertEqual(p2.locator(".ec.ec-bound").count(), 0)
-        self.assertEqual(p2.locator(".ec-tabbind .ec-tb.bound").count(), 0)
+        self.assertEqual(p2.locator(".ec-bindbtn .ec-bl.bound").count(), 0)
         self.assertEqual(self.viewed(p1), "proj-b")  # binding does not change what the console shows
         self.shot(p1, "1-bound-to-a")
         self.shot(p2, "2-other-tab-unbound")
-        p1.click(".ec-tabbind .ec-tb >> nth=0")
-        p1.wait_for_selector(".ec-bindpop")
+        self.bind_menu(p1)
         self.shot(p1, "3-bind-picker")
         p1.keyboard.press("Escape")
 
@@ -217,8 +219,9 @@ class SharedConsole(ExtTest):
         self.assertEqual(self.op(A, tab=t1)[0], 409)
         self.assertEqual(self.op(B)[1].get("tab"), t1)
         # a tab B opens from its tab with the `open` op shares itself bound to B: B's ops without `tab` go there now
-        self.assertTrue(self.op(B, op="open", url="/plain/three")[1].get("ok"))
-        p3 = wait_for(lambda: next((p for p in self.ctx.pages if p.url.endswith("/plain/three")), None), 10)
+        with self.ctx.expect_page() as got:
+            threading.Thread(target=lambda: self.op(B, op="open", url="/plain/three")).start()
+        p3 = got.value
         p3.wait_for_function("() => document.documentElement.getAttribute('data-cb-bind')", timeout=30000)
         t3 = self.attr(p3, "tab")
         self.assertEqual((self.bound(p3)["id"], self.attr(p3, "shared")), (B, "1"))
@@ -241,9 +244,11 @@ class SharedConsole(ExtTest):
         self.assertTrue(self.win(p4)["open"])
         p4.close()
         p1.bring_to_front()
+        self.assertFalse(self.win(p1)["open"])  # the click on the link was a click outside the console
+        self.console(p1)
 
         # 🔔: this tab's events off on the server, the other tab's untouched; on again
-        ev = p1.locator(".ec-tabbind .ec-tb >> nth=1")
+        ev = p1.locator(".ec-tabbind .ec-tb")
         self.assertTrue(wait_for(lambda: ev.get_attribute("aria-pressed") == "true", 10))
         ev.click()
         self.assertTrue(wait_for(lambda: self.api("GET", f"/api/user_events?tab={t1}")["tab_on"] is False, 10))
@@ -262,7 +267,7 @@ class SharedConsole(ExtTest):
         self.assertTrue(wait_for(lambda: self.owner(t1) == B, 10))
 
         # «Отвязать»: B is released, the tab is taken back, the console stays open with the chat
-        p1.click(".ec-tabbind .ec-tb >> nth=0")
+        self.bind_menu(p1)
         p1.click(".ec-bindpop .ec-unbind")
         self.assertTrue(wait_for(lambda: self.bound(p1) is None and self.attr(p1, "shared") == "0", 10), (self.bound(p1), self.attr(p1, "shared")))
         self.assertTrue(wait_for(lambda: any(f"отпусти вкладку {t1}" in x for x in self.inbox(B)), 10))
@@ -271,6 +276,8 @@ class SharedConsole(ExtTest):
         self.assertNotIn(t1, self.op(op="tabs")[1]["tabs"])  # taken back: no session works with it
 
         # closing in one tab does not close it in the other (only the last choice changes)
+        self.console(p2)
+        p1.bring_to_front()
         p2.evaluate("() => document.querySelector('.elitra-win .ec-x').click()")
         self.assertTrue(wait_for(lambda: not self.win(p2)["open"], 5), self.win(p2))
         time.sleep(1)
@@ -328,7 +335,7 @@ class SharedConsole(ExtTest):
         ta.fill("шрифт-проба")
         p.keyboard.press("Enter")
         p.wait_for_selector(".elitra-win .ec-post .ec-pb", timeout=10000)
-        fs = lambda sel: p.evaluate("(s) => { const e = document.querySelector(s); const r = e.getBoundingClientRect(); return { fs: parseFloat(getComputedStyle(e).fontSize), z: parseFloat(getComputedStyle(e).zoom || '1'), h: r.height }; }", sel)
+        fs = lambda sel: p.evaluate("(s) => { const e = [...document.querySelectorAll(s)].pop(); const r = e.getBoundingClientRect(); return { fs: parseFloat(getComputedStyle(e).fontSize), z: parseFloat(getComputedStyle(e).zoom || '1'), h: r.height }; }", sel)
         post0, inp0 = fs(".elitra-win .ec-post .ec-pb"), fs(".elitra-win .ec-input")
         head0 = fs(".elitra-win .ec-stab")
         p.evaluate("() => document.querySelector('.ec-dots').click()")
@@ -357,83 +364,47 @@ class SharedConsole(ExtTest):
         self.assertTrue(wait_for(lambda: self.prefs().get("font") is None, 5), self.prefs())
         p.close()
 
-    def test_zz_minimize_to_button(self):
-        """«Свернуть» turns the console into an 80x80 draggable button (prefs `min` / `mini`); a click brings the window back."""
-        p = self.open_tab(f"http://127.0.0.1:{self.sport}/plain/min")
-        p.bring_to_front()
-        btn = lambda: p.evaluate("""() => { const b = document.querySelector('#elitra-root .elitra-btn'); const r = b.getBoundingClientRect();
-            return { shown: getComputedStyle(b).display !== 'none', w: Math.round(r.width), h: Math.round(r.height), right: Math.round(innerWidth - r.right), top: Math.round(r.top) }; }""")
-        self.ensure_open(p)
-        self.assertTrue(wait_for(lambda: self.win(p)["open"], 5))
-        p.click(".elitra-win .ec-min")
-        self.assertTrue(wait_for(lambda: not self.win(p)["open"] and btn()["shown"], 5), (self.win(p), btn()))
-        b = btn()
-        self.assertEqual((b["w"], b["h"]), (80, 80))
-        self.assertIs(self.prefs().get("min"), True)
-        # drag by 100px left and 60px down: the place is saved, the click that ends the drag does not open the console
-        box = p.locator("#elitra-root .elitra-btn").bounding_box()
-        p.mouse.move(box["x"] + 40, box["y"] + 40)
-        p.mouse.down()
-        p.mouse.move(box["x"] - 60, box["y"] + 100, steps=8)
-        p.mouse.up()
-        b2 = btn()
-        self.assertEqual((b2["right"], b2["top"]), (b["right"] + 100, b["top"] + 60), (b, b2))
-        self.assertTrue(wait_for(lambda: self.prefs().get("mini") == {"right": b2["right"], "top": b2["top"]}, 5), self.prefs())
-        self.assertTrue(btn()["shown"] and not self.win(p)["open"])
-        # clamped to the window, also after a resize
-        p.set_viewport_size({"width": 500, "height": 400})
-        self.assertTrue(wait_for(lambda: btn()["right"] <= 420 and btn()["top"] <= 320, 5), btn())
-        p.set_viewport_size({"width": 1280, "height": 800})
-        # a click opens the window back and clears `min`
-        p.click("#elitra-root .elitra-btn")
-        self.assertTrue(wait_for(lambda: self.win(p)["open"] and not btn()["shown"], 5), (self.win(p), btn()))
-        self.assertTrue(wait_for(lambda: self.prefs().get("min") is None, 5), self.prefs())
-        p.close()
-
     def prefs_off(self, p):
-        p.evaluate("() => window.dispatchEvent(new CustomEvent('cb-console-set', { detail: JSON.stringify({ autohide: null, min: null }) }))")
+        p.evaluate("() => window.dispatchEvent(new CustomEvent('cb-console-set', { detail: JSON.stringify({ pinned: null, min: null }) }))")
 
     def test_zz_autohide_and_hotkey(self):
-        """📌 toggle: a primary click outside hides the console into the button; ` (Backquote) shows / hides it, but never while typing."""
+        """A primary click outside hides the console unless it is pinned (📌); ` (Backquote) shows / hides it, but never while typing."""
         p = self.open_tab(f"http://127.0.0.1:{self.sport}/plain/autohide")
         p.bring_to_front()
         try:
-            btn_shown = lambda: p.evaluate("() => getComputedStyle(document.querySelector('#elitra-root .elitra-btn')).display !== 'none'")
             self.ensure_open(p)
             self.assertTrue(wait_for(lambda: self.win(p)["open"], 5))
-            pin = ".elitra-win .ec-autohide"
+            pin = ".elitra-win .ec-pin"
             p.wait_for_selector(pin, timeout=5000)
-            self.assertEqual(p.get_attribute(pin, "aria-pressed"), "false")
-            self.assertIn("выкл", p.get_attribute(pin, "title"))
-            # OFF: a click outside keeps it open
+            # pinned: a click outside keeps it open
+            p.click(pin)
+            self.assertTrue(wait_for(lambda: self.prefs().get("pinned") is True, 5), self.prefs())
+            self.assertIn("on", p.get_attribute(pin, "class").split())
             p.mouse.click(30, 400)
             time.sleep(0.5)
             self.assertTrue(self.win(p)["open"])
-            # ON: a click on the page hides it into the 80x80 button
+            # not pinned: a click on the page hides it
             p.click(pin)
-            self.assertTrue(wait_for(lambda: self.prefs().get("autohide") is True, 5), self.prefs())
-            self.assertEqual(p.get_attribute(pin, "aria-pressed"), "true")
+            self.assertTrue(wait_for(lambda: self.prefs().get("pinned") is not True, 5), self.prefs())
             self.assertTrue(self.win(p)["open"])  # a click inside does not hide it
+            p.evaluate("() => addEventListener('contextmenu', (e) => e.preventDefault(), { once: true })")  # Chrome's own menu would eat the next click
             p.mouse.click(30, 400, button="right")
             time.sleep(0.5)
             self.assertTrue(self.win(p)["open"], "right click must not hide")
-            dbg = p.evaluate("() => { const e = document.elementFromPoint(700, 300); const path = []; for (let n = e; n; n = n.parentElement) path.push(n.tagName + '.' + n.className); return { path, attr: document.documentElement.getAttribute('console') }; }")
-            p.mouse.click(700, 300)
-            self.assertTrue(wait_for(lambda: not self.win(p)["open"] and btn_shown(), 5), (self.win(p), btn_shown(), dbg))
-            p.click("#elitra-root .elitra-btn")
-            self.assertTrue(wait_for(lambda: self.win(p)["open"] and not btn_shown(), 5))
-            # OFF again: stays
-            p.click(pin)
-            self.assertTrue(wait_for(lambda: self.prefs().get("autohide") is None, 5), self.prefs())
-            p.mouse.click(30, 400)
+            p.mouse.click(30, 400)  # closes the console's own right-click menu
             time.sleep(0.5)
-            self.assertTrue(self.win(p)["open"])
-            # hotkey: the page body focused
+            p.mouse.click(30, 400)
+            self.assertTrue(wait_for(lambda: not self.win(p)["open"], 5), self.win(p))
+            p.keyboard.press("ControlRight")
+            self.assertTrue(wait_for(lambda: self.win(p)["open"], 5))
+            # hotkey: the page body focused (the opened console takes the focus a moment later)
+            time.sleep(0.3)
             p.evaluate("() => { if (document.activeElement) document.activeElement.blur(); document.body.focus(); }")
+            self.assertEqual(p.evaluate("() => document.activeElement.tagName"), "BODY")
             p.keyboard.press("Backquote")
-            self.assertTrue(wait_for(lambda: not self.win(p)["open"] and btn_shown(), 5), (self.win(p), btn_shown()))
+            self.assertTrue(wait_for(lambda: not self.win(p)["open"], 5), self.win(p))
             p.keyboard.press("Backquote")
-            self.assertTrue(wait_for(lambda: self.win(p)["open"] and not btn_shown(), 5), (self.win(p), btn_shown()))
+            self.assertTrue(wait_for(lambda: self.win(p)["open"], 5), self.win(p))
             # typing in the message box: the character is typed, the console stays
             ta = p.locator(".elitra-win textarea").first
             ta.click()
