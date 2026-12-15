@@ -110,6 +110,7 @@ export function createStore(ctx) {
     tabEv: null,         // this tab's «События в консоль» (the 🔔 button): {on: global, tabOn: this tab (undefined: an old server)} | null
     cprefs: prefs ? prefs.all() : null,  // the console's settings shared by all tabs (ctx.prefs), null = an older userscript
     bindNote: '',        // a short note under the tab's 🔗 / 🔔 buttons
+    sharedTabs: null,    // the Chrome tabs shared with Claude (the «Вкладки N» button): {tabs: [{id, url, host, title, seen_s, bound: {session, label} | null}], bridge, old?} | null = not asked yet; old = the server has no /api/shared_tabs (restart it)
     ui: { title: '', pinned: [], task: null, questions: [], thread: null },
     tasks: [],
     inbox: [],           // [{id, ts, text}] the user's own messages from the server
@@ -795,6 +796,18 @@ export function createStore(ctx) {
     recSync();
     refreshOrigins();
   }
+  // GET /api/shared_tabs: which browser tabs are shared and which session each is bound to. A server started before this endpoint
+  // existed answers 404 / not JSON: then `old` is set and the button says so instead of breaking.
+  async function refreshSharedTabs() {
+    try {
+      const d = await api.get('/api/shared_tabs');
+      if (stopped) return;
+      if (!d || !Array.isArray(d.tabs)) throw new Error('old');
+      set({ sharedTabs: { tabs: d.tabs, bridge: d.bridge !== false, error: d.ok === false ? String(d.error || 'ошибка моста') : '' } });
+    } catch (e) {
+      if (!stopped) set({ sharedTabs: { tabs: (state.sharedTabs && state.sharedTabs.tabs) || [], bridge: true, old: true, error: '' } });
+    }
+  }
   async function refreshOrigins() {  // the light fetch behind the ⋮ session list while not connected
     try {
       const d = await api.get('/api/origins');
@@ -1040,7 +1053,7 @@ export function createStore(ctx) {
   return {
     subscribe, getState, stop, flash, onCollapse: ctx.onCollapse, expand: ctx.expand, startMove: ctx.startMove, resetDock: ctx.resetDock, popOut: ctx.popOut, minimize: ctx.minimize, refit: ctx.refit, autohide: ctx.autohide, quake: ctx.quake, popBack: ctx.popBack, poppedOut: !!ctx.poppedOut, docked: !!ctx.docked, doc, sized: ctx.sized, isShown: ctx.isShown, setShown: ctx.setShown && ((v) => { ctx.setShown(v); set({ shownAt: Date.now() }); syncRead(); }), dismissToast, expireToast, openToast, setWindowHeight: ctx.setWindowHeight,
     send, upload, drawShot, photo, asset, hold, answer, pin, unpin, taskAction, siteDraft, themes, themePreviews, setTheme, userEvents, setUserEvents, sendContext, startMic,
-    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, pickFolder, addProject, launchProject, removeProject, closeTab, renameTab,
+    setAutoRec, recHold, watchAgent, agentSend, switchProject, switchOrigin, watchTab, unbindTab, refreshTabEvents, setTabEvents, refreshOrigins, refreshSharedTabs, pickFolder, addProject, launchProject, removeProject, closeTab, renameTab,
     termApi, termSocket, openTerm, setTermView, setTermChat, newTerm, resumeTerm, termAction, restartTerm, termFolders, termResumable, termSubagents,
     prefs: ctx.prefs && ctx.prefs.on() ? ctx.prefs : null,
     draftKey: DRAFT_KEY,

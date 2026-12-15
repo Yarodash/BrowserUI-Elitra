@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Browser Elitra
 // @namespace    yarik-job-search
-// @version      3.35
+// @version      3.37
 // @description  Shares a tab with Claude only after you press «Раздать доступ к вкладке» (badge, bottom left): Claude then sees what happens in that tab and can read, fill fields and upload a CV through the local Browser Elitra server (bridge API on 127.0.0.1:8766). Tabs opened from a shared tab are shared too. «Консоль ▾» lists the Claude sessions connected to the Elitra console (connect to one) and the bound folders (Alt+Shift+C opens Claude --continue in the last one). Page scripts Claude saved for a site get a «▶» button and an «авто» switch on the badge. Send / Submit and captchas stay with you.
 // @match        *://*/*
 // @match        file:///*
@@ -43,7 +43,17 @@
   // '*' means every site including local files.
   const IS_FILE = location.protocol === 'file:';
   const hostMatches = (p, h) => p === '*' || (p === 'file' ? IS_FILE : (!IS_FILE && (h === p || h.endsWith('.' + p))));
-  const scriptCache = () => GM_getValue(SCRIPTS_KEY, null) || { rev: '', scripts: [] };
+  // 3.37: the cache holds every script's code (about 2 MB) and Tampermonkey parses a stored value on every GM_getValue
+  // (4–8 ms a call); it used to be read many times per page load and on every /ping and /next answer. The parsed copy
+  // is kept here and dropped when the value changes (syncScripts in this tab, the value-change listener for another
+  // tab's write). It also expires on its own (5 s without that listener, 60 s with it), so a missed change heals.
+  let scriptMemo = null, scriptMemoAt = 0, scriptMemoTtl = 5000;
+  const dropScriptMemo = () => { scriptMemo = null; };
+  const scriptCache = () => {
+    const now = Date.now();
+    if (!scriptMemo || now - scriptMemoAt > scriptMemoTtl) { scriptMemo = GM_getValue(SCRIPTS_KEY, null) || { rev: '', scripts: [] }; scriptMemoAt = now; }
+    return scriptMemo;
+  };
   // BrowserUI Elitra = the page script elitra-console: on every site, always running, whatever its stored match / auto
   // say; it has no controls of its own on the badge (no выкл / вкл / авто) and nothing here stops it
   const ELITRA_ID = 'elitra-console';
@@ -2092,7 +2102,9 @@
         const r = await api('GET', '/scripts', null, 10000);
         const d = r && r.status === 200 ? json(r) : null;
         if (d && Array.isArray(d.scripts)) {
-          GM_setValue(SCRIPTS_KEY, { rev: d.rev || '', scripts: d.scripts });
+          // 3.37: only a changed copy is written. Writing the same 2 MB again made every open tab read it back, re-render
+          // its badge and re-check its scripts (the value-change listener) on every page load anywhere
+          if (!d.rev || d.rev !== scriptCache().rev) { GM_setValue(SCRIPTS_KEY, { rev: d.rev || '', scripts: d.scripts }); dropScriptMemo(); }
         }
         syncing = null;
         render();
@@ -2101,6 +2113,17 @@
       })();
     }
     return syncing;
+  }
+  // 3.37: a page load asks /ping (a few bytes) whether the scripts changed and downloads them only then. Before, every
+  // load of every page fetched all of them with their code (about 2 MB) and rewrote the stored copy. A bridge whose
+  // /ping has no srev gets the full sync, as before; no answer: the next /ping or /next check syncs.
+  async function syncIfChanged() {
+    const r = await api('GET', '/ping', null, 3000);
+    const d = r && r.status === 200 ? json(r) : null;
+    if (!d) return false;
+    if (d.srev === undefined || d.srev !== scriptCache().rev) return syncScripts();
+    queueReconcile();  // nothing changed: only what a sync would do next (an «авто» script that has not started yet)
+    return true;
   }
   // After a sync: the page keeps running; what changed on the server is applied in place, never by a reload.
   //  - css: the early style follows (render -> syncEarlyCss);
@@ -2957,7 +2980,7 @@ ${defs}
       w.reply(d.error ? { error: String(d.error) } : { r: d.r });
     });
     // another tab synced the scripts (remote): this one hot-swaps what changed too
-    try { GM_addValueChangeListener(SCRIPTS_KEY, (k, o, n, remote) => { render(); if (remote && PS.injected) queueReconcile(); }); } catch (e) { /* older Tampermonkey: next load */ }
+    try { GM_addValueChangeListener(SCRIPTS_KEY, (k, o, n, remote) => { dropScriptMemo(); render(); if (remote && PS.injected) queueReconcile(); }); scriptMemoTtl = 60000; } catch (e) { /* older Tampermonkey: next load */ }
     // hot update in a tab that is not shared (a shared one learns the revision from /next): while a page script runs
     // here and the tab is visible, /ping's srev is checked every 2 s (one short request; a bridge without srev in
     // /ping: nothing happens)
@@ -3324,7 +3347,31 @@ ${defs}
     if (IS_TOP && d.kind === 'hello' && e.source) e.source.postMessage({ cbBridge: 1, kind: 'state', tab: S.tab, shared: S.shared, key: MEDIA_KEY }, '*');
     if (!IS_TOP && d.kind === 'state' && (e.source === window.parent || e.source === window.top)) { if (d.key) parentKey = d.key; frameState(d.tab, !!d.shared); }
     if (!IS_TOP && d.kind === 'media' && parentKey && d.key === parentKey && e.source === window.parent) mediaOp(d);
+    // right Ctrl pressed alone inside one of this page's frames (below): the console toggles as if it were pressed here
+    if (IS_TOP && d.kind === 'console-key' && e.source && e.source !== window && ownFrame(e.source)) {
+      try { document.dispatchEvent(new Event('elitra-console-toggle')); } catch (_) { /* ignore */ }
+    }
   });
+  function ownFrame(w) {  // a window nested (at any depth) in this top page
+    try { for (let i = 0; w && i < 12; i++) { if (w === window) return true; if (w === w.parent) return false; w = w.parent; } } catch (_) { /* ignore */ }
+    return false;
+  }
+  // Right Ctrl alone shows / hides the console WHATEVER has the focus (asked 2026-12-11), also when the focus is inside an iframe
+  // (a video player, …), where the top page never sees the keys: frames tell the top page (kind 'console-key'). A key pressed in
+  // between (Ctrl+C, …) or a mouse button cancels it, like the console's own handler (browser/mount.js).
+  if (!IS_TOP) {
+    let solo = false;
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ControlRight' && !e.repeat) solo = !(e.shiftKey || e.metaKey || e.altKey);
+      else if (!e.repeat) solo = false;
+    }, true);
+    window.addEventListener('pointerdown', () => { solo = false; }, true);
+    window.addEventListener('blur', () => { solo = false; });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ControlRight' && solo) { try { window.top.postMessage({ cbBridge: 1, kind: 'console-key' }, '*'); } catch (_) { /* ignore */ } }
+      solo = false;
+    }, true);
+  }
   // a page script of the top page drives the media player in this frame (panel.frame): only frames with a <video>
   let parentKey = '';
   function mediaOp(d) {
@@ -3927,7 +3974,7 @@ ${defs}
       // what changed on the server in place (reconcile)
       PS.autoDone = new Set();
       for (const s of myScripts()) if (s.auto) autoRun(s);
-      syncScripts();
+      syncIfChanged();
     })();
   }); else {
     getTab().then((t) => { if (t.shared && t.id && !S.shared) frameState(t.id, true); });

@@ -42,7 +42,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   min-height: 0;
 }
 #side header { padding: 12px; border-bottom: 1px solid var(--line); }
-#side h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+#side h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+#side h1 .claude-mark { width: 18px; height: 18px; flex: none; fill: #d97757; }
 #new { width: 100%; background: var(--accent); border-color: var(--accent); color: #1b1410; font-weight: 600; }
 #list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
 #list li {
@@ -116,3 +117,11 @@ dialog .check { font-size: 13px; color: var(--dim); }
 #form-error { color: var(--waiting); min-height: 1.2em; margin: 8px 0 0; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 12px 0 0; }
 #create { background: var(--accent); border-color: var(--accent); color: #1b1410; font-weight: 600; }
+
+.media-box { position: absolute; top: 2px; left: 8px; display: flex; flex-wrap: wrap; gap: 6px; width: max-content; max-width: min(960px, 80vw); padding: 4px;
+  background: #101014f2; border: 1px solid var(--line); border-radius: 6px; pointer-events: auto; }
+.media-box .media { display: block; max-width: 480px; max-height: 240px; border-radius: 4px; }
+.media-box a { display: block; line-height: 0; }
+.media-box a.media-link { line-height: 1.4; color: var(--accent); }
+.media-x { position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; padding: 0; line-height: 1; font-size: 13px; border-radius: 50%; opacity: .6; }
+.media-x:hover { opacity: 1; }

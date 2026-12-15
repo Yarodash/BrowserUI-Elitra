@@ -600,6 +600,7 @@ function mountFloat() {
       else win.style.display = 'none';
     } else win.style.display = 'none';
     showBtn();
+    if (document.fullscreenElement) fsLayer();  // opened / minimized during fullscreen: up into the top layer / hidden
   };
   float.show = show;
   float.minimize = () => { minimized = true; setMin(true); show(false); };
@@ -725,6 +726,7 @@ function mountFloat() {
 }
 function unmountFloat() {
   if (!float) return;
+  lowerTop(); unhostIn();  // never leave the full-window fullscreen dialog behind (it would block the page)
   float.stop();
   float.root.remove();
   float = null;
@@ -746,7 +748,90 @@ function ensure() {
     if (!float) mountFloat();
     else if (!float.root.isConnected) document.documentElement.appendChild(float.root);  // the site dropped it: keep the React state
   }
-  if (float) float.root.style.display = document.fullscreenElement ? 'none' : '';
+  fsLayer();
+}
+// Fullscreen (a video, a player iframe, …) lives in the browser's top layer, above any z-index, and Chrome makes the rest of
+// the page INERT (seen, not clickable: whatwg/fullscreen#197). So the OPEN console (asked 2026-12-11: «консоль открытая всегда
+// поверх всего, выше фулскрин видео даже … должна быть кликабельна») moves into a transparent full-window <dialog> opened with
+// showModal() AFTER the fullscreen: the topmost modal of the top layer is the one that stays interactive. Its page-level popups
+// (.ec-pagehost: menus, toasts, viewer) move in with it. While it is up the film is inert: a click anywhere outside the console
+// (= on the dialog itself) minimizes the console, the dialog goes away and the player takes clicks again. Minimized: hidden in
+// fullscreen as before (no ✳ over the film). Outside fullscreen nothing changes (z-index, under <html>).
+const CAN_TOP = typeof HTMLDialogElement !== 'undefined' && 'showModal' in HTMLDialogElement.prototype;
+let fsDlg = null;  // {dlg, fs: the fullscreen element it was opened over}
+const phOf = () => document.documentElement.querySelector(':scope > .ec-pagehost');
+function raiseTop(fs) {
+  lowerTop();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'elitra-fsdlg';
+  dlg.style.cssText = 'all:initial;display:block;position:fixed;left:0;top:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;' +
+    'border:0;background:transparent;overflow:visible;pointer-events:auto;';
+  const st = document.createElement('style');
+  st.textContent = '#elitra-fsdlg::backdrop{background:transparent!important}';
+  dlg.append(st, float.root);
+  const ph = phOf();
+  if (ph) dlg.append(ph);
+  dlg.addEventListener('cancel', (e) => e.preventDefault());  // Esc: the browser leaves fullscreen itself (then this goes away)
+  dlg.addEventListener('pointerdown', (e) => { if (e.target === dlg && float && float.minimize) float.minimize(); });
+  document.documentElement.appendChild(dlg);
+  try { dlg.showModal(); } catch (e) { /* refused: the console stays visible but the film keeps the clicks */ }
+  fsDlg = { dlg, fs };
+}
+function lowerTop() {
+  if (!fsDlg) return;
+  const { dlg } = fsDlg;
+  fsDlg = null;
+  const ph = dlg.querySelector(':scope > .ec-pagehost');
+  if (float && float.root.parentNode === dlg) document.documentElement.appendChild(float.root);
+  if (ph) document.documentElement.appendChild(ph);
+  try { dlg.close(); } catch (e) { /* ignore */ }
+  dlg.remove();
+}
+// A fullscreen element that can hold children (a page scene like the YouTube «магия» cinema, YouTube's own player box, …):
+// the console and its page-level popups (.ec-pagehost: the right-click radial menu, region / drawing overlays, prompt) simply
+// move INTO it, so they are part of the fullscreen subtree and stay interactive without making the page inert (asked 2026-12-12:
+// «пкм в кинотеатре работает как на обычном сайте: меню, выделить регион, нарисовать, вписать промпт»). They go back under
+// <html> when fullscreen ends. Replaced elements (video, iframe, …) can't hold children: the <dialog> way above.
+const FS_REPLACED = /^(VIDEO|IFRAME|IMG|CANVAS|EMBED|OBJECT|AUDIO|INPUT|TEXTAREA|SELECT|svg)$/i;
+let fsIn = null;  // the fullscreen element the console was moved into
+function unhostIn() {
+  if (!fsIn) return;
+  const fs = fsIn;
+  fsIn = null;
+  if (float && float.root.parentNode === fs) document.documentElement.appendChild(float.root);
+  const ph = fs.querySelector(':scope > .ec-pagehost');
+  if (ph) document.documentElement.appendChild(ph);
+}
+// moving the console's root (into / out of a fullscreen element or the dialog) resets its scroll boxes to the top without any
+// resize: tell the feed (ui/App.jsx Feed listens) so a stuck-to-bottom / «автоскролл» feed goes back to the bottom
+let rootParent = null;  // where the console root was the last time (a page scene removed with the console inside → re-appended by ensure)
+function fsLayer() {
+  fsLayer0();
+  const now = float && float.root.parentNode;
+  const was = rootParent;
+  rootParent = now;
+  if (float && now !== was) {
+    const fire = () => document.dispatchEvent(new CustomEvent('elitra-console-moved'));
+    fire(); requestAnimationFrame(fire);
+  }
+}
+function fsLayer0() {
+  if (!float) { lowerTop(); unhostIn(); return; }
+  const fs = document.fullscreenElement;
+  if (fs && !pip && fs !== document.documentElement && !FS_REPLACED.test(fs.tagName)) {
+    lowerTop();
+    if (fsIn !== fs || float.root.parentNode !== fs) { unhostIn(); fs.appendChild(float.root); fsIn = fs; }
+    const ph = phOf(); if (ph) fs.appendChild(ph);  // made (or re-attached under <html>) after the move
+    float.root.style.display = float.isOpen && float.isOpen() ? '' : 'none';
+    return;
+  }
+  unhostIn();
+  const open = !!fs && CAN_TOP && !pip && !!float.isOpen && float.isOpen();
+  float.root.style.display = fs && !open ? 'none' : '';
+  if (open) {
+    if (!fsDlg || fsDlg.fs !== fs || !fsDlg.dlg.open || float.root.parentNode !== fsDlg.dlg) raiseTop(fs);
+    else { const ph = phOf(); if (ph) fsDlg.dlg.append(ph); }  // a popup host made after the raise
+  } else lowerTop();
 }
 ensure();
 watcher = setInterval(ensure, 1500);
@@ -792,24 +877,54 @@ on(document, 'keydown', (e) => {
 // right Ctrl pressed and released ALONE: show / hide the console too (works while typing: alone it types nothing).
 // A key pressed in between (Ctrl+C, ...) or a mouse button cancels it, so the usual shortcuts keep working.
 // (right Alt alone is the pen-drawing overlay: ui/App.jsx)
-let soloKey = '';
-on(document, 'keydown', (e) => {
-  if (e.code === 'ControlRight' && !e.repeat) { soloKey = e.shiftKey || e.metaKey || e.altKey ? '' : e.code; return; }
-  if (!e.repeat) soloKey = '';
-}, true);
-on(document, 'pointerdown', () => { soloKey = ''; }, true);
+// Always, whatever has the focus (asked 2026-12-11): listened on window in the capture phase (before any site handler can stop
+// it), also inside same-origin iframes (hooked below: players without the userscript, e.g. kinogo's datavex) and, through the
+// userscript (3.36+: kind 'console-key' to the top page -> the elitra-console-toggle event), inside cross-origin iframes.
+let soloKey = '', toggledAt = 0;
+const toggleConsole = () => {
+  const now = Date.now();
+  if (now - toggledAt < 250) return;  // one press seen twice (a same-origin frame hooked here AND running the userscript)
+  toggledAt = now;
+  if (!float || pip || !float.isOpen) return;
+  if (float.isOpen()) { float.minimize(); return; }
+  float.show(true);
+  // opened: the message field gets the focus at once, caret at the end (asked 2026-12-11); a terminal tab: its xterm input
+  setTimeout(() => {
+    if (!float || !float.isOpen()) return;
+    const ta = float.win.querySelector('textarea.ec-input') || float.win.querySelector('.xterm-helper-textarea');
+    if (!ta) return;
+    try { ta.focus({ preventScroll: true }); if (ta.classList.contains('ec-input')) { const n = ta.value.length; ta.setSelectionRange(n, n); } } catch (e) { /* ignore */ }
+  }, 60);
+};
+const keyHooks = (w) => {
+  on(w, 'keydown', (e) => {
+    if (e.code === 'ControlRight' && !e.repeat) { soloKey = e.shiftKey || e.metaKey || e.altKey ? '' : e.code; return; }
+    if (!e.repeat) soloKey = '';
+  }, true);
+  on(w, 'pointerdown', () => { soloKey = ''; }, true);
+  on(w, 'keyup', (e) => {
+    if (e.code !== soloKey) { soloKey = ''; return; }
+    soloKey = '';
+    toggleConsole();
+  }, true);
+};
+keyHooks(window);
 on(window, 'blur', () => { soloKey = ''; });
-on(document, 'keyup', (e) => {
-  if (e.code !== soloKey) { soloKey = ''; return; }
-  soloKey = '';
-  if (!float || pip || !float.isOpen) return;
-  if (float.isOpen()) float.minimize(); else float.show(true);
-}, true);
-// the right-click radial menu's «Консоль» petal (ui/App.jsx Radial): show / hide the console like right Ctrl
-on(document, 'elitra-console-toggle', () => {
-  if (!float || pip || !float.isOpen) return;
-  if (float.isOpen()) float.minimize(); else float.show(true);
-});
+const hookedDocs = new WeakSet();
+const hookFrames = (doc, depth) => {  // same-origin iframes (any depth up to 3): the key listeners above; cross-origin: skipped
+  if (depth > 3) return;
+  for (const f of doc.querySelectorAll('iframe, frame')) {
+    let w, d;
+    try { w = f.contentWindow; d = w && w.document; if (!d || !d.documentElement) continue; } catch (e) { continue; }
+    if (!hookedDocs.has(d)) { hookedDocs.add(d); keyHooks(w); }
+    hookFrames(d, depth + 1);
+  }
+};
+const hookTimer = setInterval(() => { try { hookFrames(document, 0); } catch (e) { /* ignore */ } }, 1500);
+listeners.push(() => clearInterval(hookTimer));
+// the right-click radial menu's «Консоль» petal (ui/App.jsx Radial) and right Ctrl inside a cross-origin frame (the userscript):
+// show / hide the console like right Ctrl
+on(document, 'elitra-console-toggle', toggleConsole);
 for (const t of ['yt-navigate-finish', 'turbo:render', 'turbo:load', 'popstate']) on(document, t, () => { navAt = Date.now(); ensure(); });
 on(document, 'fullscreenchange', ensure);
 let stopped = false;

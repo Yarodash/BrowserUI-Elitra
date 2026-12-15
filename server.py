@@ -75,6 +75,8 @@ Origins (running Claude sessions with the elitra MCP, see mcp/elitra_link.py): G
 Tab names (data/tab_labels.json, see tab_rename()): POST /api/tabs/rename {kind, id | target, label} -> {ok, kind, id, label,
   origins, projects}; GET /api/tabs -> {tabs}; origin and project rows carry "label" ("" = the folder name); origin rows also
   "hue", "color" (hsl, = its page cursor) and "task". POST /api/origins/hello answers {ok, hue}.
+GET /api/shared_tabs -> {ok, bridge, tabs: [{id, url, host, title, seen_s, bound: {session, label} | null}]}: the Chrome tabs shared
+  with Claude (the bridge's tab list), behind the console's «Вкладки N» button.
 POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send it to 127.0.0.1 without a CORS
 preflight, which this server never answers, so no other site can post into the Claude session.
 
@@ -824,6 +826,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"projects": projects_info()})
         if url.path == "/api/tabs":
             return self.send_json({"tabs": tabs_info()})
+        if url.path == "/api/shared_tabs":
+            return self.send_json(shared_tabs_info())
         if url.path == "/api/inbox":
             if not self.trusted():
                 return self.send(403, "forbidden", "text/plain")
@@ -1932,6 +1936,28 @@ def voice_watchdog():
         time.sleep(1)
         if VOICE["proc"] is not None and time.time() - VOICE["seen"] > VOICE_IDLE_S:
             voice_stop("микрофон выключен: меню закрылось")
+
+
+def shared_tabs_info():
+    """The Chrome tabs shared with Claude right now (the bridge's tab list, what the MCP `tabs` returns) -> {ok, bridge, tabs: [{id, url,
+    host, title, seen_s, bound: {session, label} | None}]}. Behind the console's «Вкладки N» button; GET /api/shared_tabs."""
+    bb = sys.modules.get("elitra_bridge")
+    if bb is None:
+        return {"ok": True, "bridge": False, "tabs": []}
+    try:
+        rows = []
+        for tid, v in bb.tab_list().items():
+            url = str(v.get("url") or "")
+            try:
+                host = urlparse(url).hostname or ""
+            except ValueError:
+                host = ""
+            b = v.get("bound")
+            rows.append({"id": tid, "url": url, "host": host, "title": str(v.get("title") or ""), "seen_s": v.get("seen_s"),
+                         "bound": {"session": str(b.get("session") or ""), "label": str(b.get("label") or "")} if b else None})
+        return {"ok": True, "bridge": True, "tabs": rows}
+    except Exception as e:  # noqa: BLE001 - a hint list, never breaks the console
+        return {"ok": False, "bridge": True, "tabs": [], "error": str(e)[:200]}
 
 
 def draw_shot(tab):

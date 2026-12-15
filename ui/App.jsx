@@ -211,7 +211,14 @@ const CSS = /* css */ `/*@elitra-css*/
 /* the session's own tool calls: a quiet grey run between its posts */
 .ec-tools { margin: 0 0 8px 12px; padding: 0 0 0 8px; border-left: 2px solid var(--line); opacity: .8; }
 .ec-tools .ec-subt { margin: 0; font: 11.5px/1.45 var(--mono); color: var(--muted); }
-.ec-down { position: absolute; right: 22px; bottom: 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.ec-auto { position: absolute; right: 26px; bottom: 6px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; box-sizing: border-box;
+  border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; opacity: .8; }   /* над «отправить», места по вертикали не занимает */
+.ec-auto:hover { opacity: 1; }
+.ec-auto input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; pointer-events: none; }   /* a real checkbox (keyboard, a11y), drawn as the icon */
+.ec-auto:has(input:checked) { color: #fff; background: #4c7bd9; border-color: #4c7bd9; opacity: 1; }
+.ec-auto:has(input:focus-visible) { outline: 2px solid #4c7bd9; outline-offset: 1px; }
+.ec-auto svg { width: 14px; height: 14px; display: block; }
+.ec-down { position: absolute; right: 22px; bottom: 30px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .ec .ec-down { background: #4c7bd9; border-color: transparent; color: #fff; padding: 6px 14px; }
 .ec .ec-down:hover { background: #5f8ae6; color: #fff; }
 
@@ -761,6 +768,28 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec-bindrow-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ec .ec-bindrow.ec-unbind { color: var(--err); }
 .ec-bindsep { flex: none; height: 1px; background: var(--line); margin: 3px 2px; }
+/* «Вкладки N»: the Chrome tabs shared with Claude; first those bound to the session this console shows, then the rest */
+.ec-shtabs { flex: none; position: relative; align-self: center; margin: 2px 2px 2px 4px; }
+.ec .ec-shbtn { position: relative; height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 16px; white-space: nowrap;
+  border: 1px solid var(--line2); border-radius: 6px; background: transparent; color: var(--muted); }
+.ec .ec-shbtn:hover, .ec .ec-shbtn[aria-expanded="true"] { background: #ffffff14; color: var(--fg-strong); }
+.ec .ec-shbtn.mine { color: var(--fg-strong); border-color: var(--accent); }
+.ec-shpop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; width: 340px; max-width: 86vw; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding: 5px;
+  background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.ec-shpop-h { padding: 4px 6px 2px; font-size: 11px; color: var(--muted); }
+.ec-shrow { display: flex; align-items: flex-start; gap: 7px; padding: 5px 8px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--fg); }
+.ec-shrow:hover { background: #ffffff0f; }
+.ec-shrow > i { flex: none; margin-top: 4px; width: 8px; height: 8px; border-radius: 50%; background: #6b7480; }
+.ec-shrow.bound > i { background: hsl(var(--ah) 92% 58%); }
+.ec-shrow-b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ec-shrow-l { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ec-shrow-h { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg-strong); }
+.ec-shrow-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ec-shrow-m { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 11px; color: var(--muted); }
+.ec-shrow-id { flex: none; font-size: 10px; opacity: .75; font-family: ui-monospace, Consolas, monospace; }
+.ec-shrow-s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-shrow.bound .ec-shrow-s { color: hsl(var(--ah) 85% 72%); }
+.ec-shrow-here { flex: none; font-size: 10px; padding: 0 5px; border: 1px solid var(--line2); border-radius: 8px; color: var(--muted); }
 .ec-bindnote { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; width: max-content; max-width: 260px; padding: 5px 9px; font-size: 11.5px; line-height: 15px;
   color: var(--fg-strong); background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; box-shadow: 0 6px 18px rgba(0,0,0,.45); pointer-events: none; }
 /* a bound tab: a thin line in its session's colour along the console's top edge (the visible difference between tabs) */
@@ -791,6 +820,13 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-stab-in { width: auto; min-width: 0; padding: 0 3px; margin: -1px 0; border: 1px solid var(--accent); border-radius: 3px; background: var(--bg);
   color: var(--fg-strong); font: inherit; line-height: 16px; outline: none; box-shadow: none; }
 .ec .ec-stab .ec-stab-u { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4c7bd9; box-shadow: 0 0 0 2px #4c7bd966; }
+.ec .ec-curctl { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px 6px 0; align-self: center; }
+.ec .ec-curctl > span { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px; box-sizing: border-box; border-radius: 5px; color: var(--muted); opacity: .8; cursor: pointer; font-size: 12px; line-height: 16px; user-select: none; }
+.ec .ec-curctl > span svg { width: 15px; height: 15px; flex: none; }
+.ec .ec-curctl > span:hover, .ec .ec-curctl > span:focus-visible { opacity: 1; background: var(--accent, #3b82f6); color: #fff; outline: none; }
+.ec .ec-curctl > span.stop:hover, .ec .ec-curctl > span.x:hover, .ec .ec-curctl > span.x.arm { opacity: 1; background: #e5484d; color: #fff; }
+.ec .ec-curctl > span.r.arm { opacity: 1; background: var(--accent, #3b82f6); color: #fff; font-weight: 600; }
+.ec .ec-curctl > span.x.arm { font-weight: 600; }
 .ec .ec-stab-add { flex: none; min-width: 0; padding: 2px 9px; margin: 0 0 3px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 16px; }
 .ec .ec-stab-add:hover, .ec .ec-stab-add[aria-expanded="true"] { color: var(--fg-strong); background: #ffffff0d; }
 .ec-stabs-wrap .ec-addpop { margin: 4px 6px 6px; }
@@ -1143,6 +1179,15 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
   const stick = useRef(true);
   const prev = useRef({ n: 0, seq: 0, session: '' });
   const [showDown, setShowDown] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(() => { try { return localStorage.getItem('elitra-autoscroll') !== '0'; } catch (_) { return true; } });  // «автоскролл»: forces the stick-to-bottom below (default on)
+  const autoRef = useRef(autoScroll);
+  autoRef.current = autoScroll;
+  const toggleAuto = (on) => {
+    setAutoScroll(on);
+    autoRef.current = on;
+    try { localStorage.setItem('elitra-autoscroll', on ? '1' : '0'); } catch (_) { /* storage off */ }
+    if (on) scrollDown();
+  };
   const posts = useMemo(() => groupThreads(buildPosts(entries, session)), [entries, session]);  // threads: ui/Threads.jsx
   const [openThread, setOpenThread] = useState(0);  // root no whose «write in the thread» box is open
   useEffect(() => { setOpenThread(0); }, [session]);
@@ -1156,7 +1201,7 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
   const onScroll = () => {
     const b = bodyRef.current;
     if (!b.clientHeight) return;  // hidden (display:none resets the scroll): keep the intent, not the reset position
-    stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
+    stick.current = autoRef.current || b.scrollHeight - b.scrollTop - b.clientHeight < 60;  // «автоскролл» on: always stuck to the bottom
     if (stick.current) setShowDown(false);
   };
   useLayoutEffect(() => {  // the console was shown / resized / re-laid out: a reader at the bottom stays at the bottom, instantly
@@ -1173,7 +1218,7 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
     const forced = seq !== p.seq || session !== p.session || p.n === 0;
     prev.current = { n: posts.length, seq, session };
     const lr = posts.lastReply, el = lr && !forced && bodyRef.current && bodyRef.current.querySelector('[data-no="' + lr.no + '"]');
-    if (el && grew && stick.current) { el.scrollIntoView({ block: 'nearest' }); stick.current = false; setShowDown(true); }  // a reply inside an old thread: show it, not the bottom
+    if (el && grew && stick.current && !autoRef.current) { el.scrollIntoView({ block: 'nearest' }); stick.current = false; setShowDown(true); }  // a reply inside an old thread: show it, not the bottom
     else if (forced || (grew && stick.current)) {
       scrollDown();
     }
@@ -1186,6 +1231,11 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
     return () => DOC.removeEventListener('keydown', k, true);
   }, [zoom]);
   const fscale = useContext(FontCtx).scale;
+  useEffect(() => {  // browser/mount.js moved the console (fullscreen game / video in, out): the move reset the scroll to the top
+    const d = DOC, f = () => { const b = bodyRef.current; if (b && (stick.current || autoRef.current) && b.clientHeight) b.scrollTop = b.scrollHeight; };
+    d.addEventListener('elitra-console-moved', f);
+    return () => d.removeEventListener('elitra-console-moved', f);
+  }, []);
   useEffect(() => { const b = bodyRef.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [fscale]);  // a new text size keeps the feed at the bottom
   const fc = useMemo(() => ({
     zoom: setZoom,
@@ -1216,6 +1266,12 @@ function Feed({ entries, session, seq, height, limit, store, onQuoteNo, tail }) 
             {tail}
           </div>
         </div>
+        <label className="ec-auto" title="Автоскролл: держать ленту прокрученной до самого низа">
+          <input type="checkbox" aria-label="Автоскролл до низа" checked={autoScroll} onChange={(e) => toggleAuto(e.target.checked)} />
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13.5h10" />
+          </svg>
+        </label>
         {showDown ? <button className="ec-down" onClick={scrollDown}>↓ Вниз</button> : null}
       </div>
       {zoom ? createPortal(<div className="ecm-light" onClick={() => setZoom('')}><img src={zoom} alt="" /></div>, pageHost()) : null}
@@ -2489,7 +2545,9 @@ function ContextMenuHost({ s, store }) {
       e.preventDefault(); e.stopImmediatePropagation();  // anywhere but the 4 buttons closes the radial menu (close() guards the clicks after it)
       close();
     };
-    const onKey = (e) => { if (cur.current && e.key === 'Escape') close(); };
+    // Esc with our menu open (radial, prompt, region pick, drawing) closes it and goes NO further (asked 2026-12-12): window capture,
+    // registered at console start, so it runs before a page's / scene's own window-capture Esc (the YouTube cinema closing itself…)
+    const onKey = (e) => { if (cur.current && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
     // right Alt, the console's «Рисовать» (App: elitra-draw-window): the drawing window at the pointer; again = close it
     const last = { x: innerWidth / 2, y: innerHeight / 2 };
     const onMove = (e) => { last.x = e.clientX; last.y = e.clientY; };
@@ -2508,13 +2566,13 @@ function ContextMenuHost({ s, store }) {
     WIN.addEventListener('contextmenu', onContext, true);
     WIN.addEventListener('pointermove', onMove, { capture: true, passive: true });
     DOC.addEventListener('mousedown', onDown, true);
-    DOC.addEventListener('keydown', onKey, true);
+    WIN.addEventListener('keydown', onKey, true);
     return () => {
       WIN.removeEventListener('contextmenu', onContext, true);
       WIN.removeEventListener('pointermove', onMove, { capture: true, passive: true });
       document.removeEventListener('elitra-draw-window', onDrawWin);
       DOC.removeEventListener('mousedown', onDown, true);
-      DOC.removeEventListener('keydown', onKey, true);
+      WIN.removeEventListener('keydown', onKey, true);
       clearTimeout(toastTimer.current);
     };
   }, [close]);
@@ -2722,6 +2780,26 @@ function sessionTabs(s) {
   const ownTab = !!viewT && !viewT.origin;
   const hasDefault = s.origins.some((o) => o.default);
   const liveCwd = new Set(s.origins.filter((o) => !o.default && (o.live || o.chat)).map((o) => normPath(o.cwd)));
+  // host sessions without an origin that get a tab: running ones, lost ones (to continue) and the ones that ended lately. One
+  // folder = one tab (asked 2026-12-11, «двойная консоль после выключения»): of the ended ones only the newest per folder, none
+  // when that folder still has a running session; and a project whose folder has such a tab is not shown again as a project tab
+  const now = Date.now();
+  const runFolders = new Set([...liveCwd, ...terms.filter((t) => t.state !== 'dead').map((t) => normPath(t.folder))]);
+  const newestEnded = new Map();
+  for (const t of terms) {
+    if (t.origin || t.state !== 'dead') continue;
+    const k = normPath(t.folder), b = newestEnded.get(k);
+    if (!b || (t.exitedAt || t.created || 0) > (b.exitedAt || b.created || 0)) newestEnded.set(k, t);
+  }
+  const termShown = terms.filter((t) => {
+    if (t.origin) return false;
+    if (ownTab && viewT.id === t.id) return true;
+    if (t.state !== 'dead') return true;
+    if (!(t.lost || (t.exitedAt && now - t.exitedAt < 30 * 60000))) return false;
+    const k = normPath(t.folder);
+    return newestEnded.get(k) === t && !runFolders.has(k);
+  });
+  const termFolders = new Set(termShown.map((t) => normPath(t.folder)));
   for (const o of s.origins) {
     const on = !ownTab && (o.default ? !s.origin && s.proj === 'elitra' : s.origin === o.id);
     const alive = o.default ? !!o.live : !!(o.live || o.chat);  // the default row is always chat: true on the server
@@ -2736,16 +2814,13 @@ function sessionTabs(s) {
   for (const p of s.projects) {
     if (p.id === 'elitra' && hasDefault) continue;  // the main session tab is this project
     const on = !ownTab && !s.origin && s.proj === p.id;
-    if (!on && liveCwd.has(normPath(p.path))) continue;  // its session is already a tab of its own
+    if (!on && (liveCwd.has(normPath(p.path)) || termFolders.has(normPath(p.path)))) continue;  // its session (or its terminal) is already a tab of its own
     const base = baseName(p.path) || p.name;
     tabs.push({ key: 'p:' + p.id, kind: 'project', id: p.id, on, live: !!p.listening, base, own: p.label || '', label: p.label || base, act: 0,
       tip: 'проект ' + p.name + '\n' + p.path + (p.has_session ? (p.listening ? '\nClaude слушает' : '\nClaude не слушает') : '\nсессия запускается…') });
   }
-  const now = Date.now();
-  for (const t of terms) {  // host sessions without an origin: running ones, lost ones (to continue) and the ones that ended lately
-    if (t.origin) continue;
+  for (const t of termShown) {  // host sessions without an origin (chosen above)
     const on = ownTab && viewT.id === t.id;
-    if (!(on || t.state !== 'dead' || t.lost || (t.exitedAt && now - t.exitedAt < 30 * 60000))) continue;
     const base = baseName(t.folder) || t.id;
     tabs.push({ key: 't:' + t.id, kind: 'term', id: t.id, on, live: t.state !== 'dead', base, own: '', label: t.title || base, act: 0, term: t,
       tip: 'терминал в консоли: ' + termText(t) + '\n' + (t.folder || '') + (t.claudeSessionId ? '\nclaude ' + t.claudeSessionId : '') });
@@ -2907,11 +2982,11 @@ function SessionTabs({ s, store }) {
     if (el.offsetLeft < row.scrollLeft) row.scrollLeft = el.offsetLeft - 4;
     else if (el.offsetLeft + el.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = el.offsetLeft + el.offsetWidth - row.clientWidth + 4;
   }, [cur && cur.key]);
-  // a session run by the host: the active tab's click switches terminal / chat
+  // a session run by the host: terminal or chat, per tab (s.termChat), switched by the mode button of the controls at the right
   const termShown = (t) => !!t.term && !(s.termChat || []).includes(t.term.id);
   const pick = (t) => {
     if (t.kind === 'term') { store.setTermView(t.id); return; }
-    if (t.on) { if (t.term) store.setTermChat(t.term.id, termShown(t)); return; }
+    if (t.on) return;  // chat / terminal: the mode button at the right (per tab), not a click on the tab (asked 2026-12-11)
     if (t.kind === 'project') store.switchProject(t.id);
     else if (t.def) { if (s.proj !== 'elitra') store.switchProject('elitra'); else store.switchOrigin(''); }
     else store.switchOrigin(t.id);
@@ -2964,10 +3039,9 @@ function SessionTabs({ s, store }) {
           }
           const wait = !!t.term && termKey(t.term) === 'waiting';
           const mode = t.term && t.kind === 'origin' ? (termShown(t) ? 'term' : 'chat') : '';
-          const modeTip = mode === 'term' ? 'Сейчас терминал — нажми, чтобы открыть чат' : 'Сейчас чат — нажми, чтобы открыть терминал';
           return (
             <button key={t.key} role="tab" aria-selected={t.on} className={'ec-stab' + (t.on ? ' on' : '') + (t.live ? ' live' : ' off') + (wait ? ' ec-stab-wait' : '') + (dropMark && dropMark.key === t.key ? ' ec-drop-' + dropMark.side : '')} data-tab={t.key}
-              title={t.tip + (unread ? '\nесть новое' : '') + (mode ? '\nсейчас: ' + (mode === 'chat' ? 'чат' : 'терминал') + (t.on ? ' (клик — переключить)' : '') : '')
+              title={t.tip + (unread ? '\nесть новое' : '') + (mode ? '\nсейчас: ' + (mode === 'chat' ? 'чат' : 'терминал') : '')
                 + (t.kind === 'term' ? '' : '\nдвойной щелчок или F2 — переименовать') + '\nперетащить или Alt+Shift+←/→ — переставить'} onClick={() => { if (!swallow.current) pick(t); }}
               onPointerDown={(e) => dragDown(e, t)} onPointerMove={dragMove} onPointerUp={() => dragEnd(true)} onPointerCancel={() => dragEnd(false)} onLostPointerCapture={() => { if (dragRef.current && dragRef.current.on) dragEnd(true); }}
               onDoubleClick={() => { if (t.kind !== 'term' && !swallow.current) startEdit(t); }}
@@ -2977,46 +3051,57 @@ function SessionTabs({ s, store }) {
               }}>
               <div className="ec-stab-top">
                 <i className={t.hue != null ? 'ag' : undefined} style={t.hue != null ? { '--ah': String(t.hue) } : undefined} /><span className="ec-stab-t">{t.label}</span>
-                {t.term ? <TermLight t={t.term} /> : null}
-                {watches(t) ? <span className="ec-stab-w" title="следит за этой вкладкой браузера" aria-label="следит за вкладкой" /> : null}
-                {unread ? <span className="ec-stab-u" aria-label="есть новое" /> : null}
               </div>
-              {t.term && t.kind === 'origin' ? (
-                <div className="ec-stab-ctl">
-                  {['dead', 'lost'].includes(termKey(t.term))
-                    ? <span className="ec-stab-s go" role="button" aria-label="Продолжить сессию с историей" title="Продолжить сессию с историей (claude --resume: тот же разговор)"
-                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); store.restartTerm(t.term.id); }} onDoubleClick={(e) => e.stopPropagation()}>
-                      <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 2l6 4-6 4z" /></svg></span>
-                    : <span className="ec-stab-s stop" role="button" aria-label="Остановить сессию" title="Остановить сессию (потом можно продолжить с историей)"
-                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); store.termAction(t.term.id, 'kill').catch((err) => store.flash && store.flash('не остановилась: ' + String((err && err.message) || err))); }} onDoubleClick={(e) => e.stopPropagation()}>
-                      <svg width="15" height="15" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3" y="3" width="6" height="6" rx="1" /></svg></span>}
-                  <span className="ec-tmode" role="button" data-mode={mode} title={modeTip} aria-label={modeTip}
-                    onClick={(e) => { if (!t.on) return; e.stopPropagation(); store.setTermChat(t.term.id, mode === 'term'); }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                      {mode === 'term'
-                        ? <><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></>
-                        : <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />}
-                    </svg>
-                  </span>
-                  <span className={'ec-stab-r' + (restarting === t.key ? ' arm' : '')} role="button" aria-label="Перезапустить Claude (продолжит этот же разговор)"
-                    title={restarting === t.key ? 'Нажми ещё раз: Claude остановится и запустится заново с этим же разговором' : 'Перезапустить Claude (продолжит этот же разговор)'}
-                    onClick={(e) => restartClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>
-                    {restarting === t.key ? 'перезапуск?' : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>}
-                  </span>
-                </div>
-              ) : null}
-              {canClose(t) ? <span className={'ec-stab-x' + (closing === t.key ? ' arm' : '')} role="button" aria-label={closing === t.key ? 'Точно остановить сессию?' : 'Остановить сессию и убрать вкладку'}
-                title={closing === t.key ? 'Нажми ещё раз: сессия Claude остановится, вкладка уберётся' : 'Остановить сессию и убрать вкладку'}
-                onClick={(e) => closeClick(e, t)} onDoubleClick={(e) => e.stopPropagation()}>{closing === t.key ? 'стоп?' : '✕'}</span> : null}
             </button>
           );
         })}
         <button className="ec-stab-add" aria-expanded={adding} title="Открыть проект: папка + новая сессия Claude" aria-label="Открыть проект"
           onClick={() => setAdding((v) => !v)}>+</button>
       </div>
+      {cur ? <CurTabCtl t={cur} mode={cur.term && cur.kind === 'origin' ? (termShown(cur) ? 'term' : 'chat') : ''} store={store}
+        restarting={restarting === cur.key} closing={closing === cur.key} canClose={canClose(cur)}
+        onRestart={(e) => restartClick(e, cur)} onClose={(e) => closeClick(e, cur)} /> : null}
       <TermNew s={s} store={store} />
+      <SharedTabs s={s} store={store} />
       {hasTab ? <TabBind s={s} store={store} mode="bell" /> : null}
       {adding ? <ProjectAdd s={s} store={store} onClose={() => setAdding(false)} /> : null}
+    </div>
+  );
+}
+
+// The controls of the CURRENT tab only, at the right of the tab row (asked 2026-12-11: the tabs carry just the name and the colour):
+// stop / continue, chat ↔ terminal (remembered per tab), restart Claude (press twice), stop the session and drop the tab (press twice).
+function CurTabCtl({ t, mode, store, restarting, closing, canClose, onRestart, onClose }) {
+  const term = t.term && t.kind === 'origin' ? t.term : null;
+  const ended = !!term && ['dead', 'lost'].includes(termKey(term));
+  const modeTip = mode === 'term' ? 'Сейчас терминал — открыть чат' : 'Сейчас чат — открыть терминал';
+  const fail = (err) => store.flash && store.flash('не остановилась: ' + String((err && err.message) || err));
+  if (!term && !canClose) return null;
+  return (
+    <div className="ec-curctl" aria-label={'Управление вкладкой «' + t.label + '»'}>
+      {term ? (ended
+        ? <span className="go" role="button" tabIndex={0} title="Продолжить сессию с историей (claude --resume: тот же разговор)" aria-label="Продолжить сессию с историей"
+          onClick={() => store.restartTerm(term.id)}>
+          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3.5 2l6 4-6 4z" /></svg></span>
+        : <span className="stop" role="button" tabIndex={0} title="Остановить сессию (потом можно продолжить с историей)" aria-label="Остановить сессию"
+          onClick={() => store.termAction(term.id, 'kill').catch(fail)}>
+          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" focusable="false"><rect x="3" y="3" width="6" height="6" rx="1" /></svg></span>) : null}
+      {term ? (
+        <span className="ec-tmode" role="button" tabIndex={0} data-mode={mode} title={modeTip} aria-label={modeTip} onClick={() => store.setTermChat(term.id, mode === 'term')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            {mode === 'term'
+              ? <><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></>
+              : <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />}
+          </svg>
+        </span>) : null}
+      {term ? (
+        <span className={'r' + (restarting ? ' arm' : '')} role="button" tabIndex={0} aria-label="Перезапустить Claude (продолжит этот же разговор)"
+          title={restarting ? 'Нажми ещё раз: Claude остановится и запустится заново с этим же разговором' : 'Перезапустить Claude (продолжит этот же разговор)'} onClick={onRestart}>
+          {restarting ? 'перезапуск?' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>}
+        </span>) : null}
+      {canClose ? (
+        <span className={'x' + (closing ? ' arm' : '')} role="button" tabIndex={0} aria-label={closing ? 'Точно остановить сессию?' : 'Остановить сессию и убрать вкладку'}
+          title={closing ? 'Нажми ещё раз: сессия Claude остановится, вкладка уберётся' : 'Остановить сессию и убрать вкладку'} onClick={onClose}>{closing ? 'стоп?' : '✕'}</span>) : null}
     </div>
   );
 }
@@ -3119,6 +3204,74 @@ function TabBind({ s, store, mode }) {  // mode 'link': the 🔗 button of the b
         onClick={() => { if (evKnown) store.setTabEvents(!ev.tabOn); }}>
         <Ico d={evKnown && !ev.tabOn ? ICO_BELL_OFF : ICO_BELL} />
       </button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ «Вкладки N»: which browser tabs are shared with Claude
+// GET /api/shared_tabs (the bridge's tab list, polled while the console is up: store.refreshSharedTabs). First the tabs bound to the
+// session THIS console shows (s.origin; '' = the main one), then the rest with the session each one is bound to, or «не привязана».
+function SharedTabs({ s, store }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  useEffect(() => {
+    const tick = () => { if (!DOC.hidden) store.refreshSharedTabs(); };
+    tick();
+    const t = setInterval(tick, open ? 3000 : 8000);
+    return () => clearInterval(t);
+  }, [open, store]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const dn = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    DOC.addEventListener('pointerdown', dn, true);
+    DOC.addEventListener('keydown', k, true);
+    store.refreshOrigins();
+    return () => { DOC.removeEventListener('pointerdown', dn, true); DOC.removeEventListener('keydown', k, true); };
+  }, [open, store]);
+  const st = s.sharedTabs;
+  const tabs = (st && st.tabs) || [];
+  const cur = s.origins.find((x) => x.id === s.origin) || (!s.origin && s.origins.find((x) => x.default)) || null;
+  const curId = cur ? cur.id : s.origin || '';
+  const curName = cur ? originName(cur) : s.origin ? s.origin.slice(0, 8) : 'главная';
+  const mine = tabs.filter((t) => t.bound && curId && t.bound.session === curId);
+  const rest = tabs.filter((t) => !mine.includes(t));
+  const here = document.documentElement.getAttribute('data-cb-tab') || '';
+  const sessOf = (id) => s.origins.find((x) => x.id === id) || null;
+  const row = (t) => {
+    const o = t.bound ? sessOf(t.bound.session) : null;
+    const hue = t.bound ? (o && Number.isInteger(o.hue) ? o.hue : agentHue(t.bound.session)) : null;
+    const sess = t.bound ? 'привязана к «' + (o ? originName(o) : t.bound.label || t.bound.session.slice(0, 8)) + '»' : 'не привязана';
+    return (
+      <div key={t.id} className={'ec-shrow' + (t.bound ? ' bound' : '')} style={hue != null ? { '--ah': String(hue) } : undefined} role="listitem" title={(t.title || t.host) + '\n' + t.url + '\n' + t.id}>
+        <i aria-hidden="true" />
+        <div className="ec-shrow-b">
+          <div className="ec-shrow-l"><span className="ec-shrow-h">{t.host || t.url || t.id}</span><span className="ec-shrow-t">{t.title}</span></div>
+          <div className="ec-shrow-m"><span className="ec-shrow-s">{sess}</span><span className="ec-shrow-id">{t.id}</span>{t.id === here ? <span className="ec-shrow-here">эта вкладка</span> : null}</div>
+        </div>
+      </div>
+    );
+  };
+  const n = !st ? '…' : st.old ? '?' : tabs.length;
+  const tip = st && st.old ? 'Сервер консоли старый: перезапусти его, и здесь появится список расшаренных вкладок'
+    : 'Вкладки Chrome, расшаренные Claude' + (mine.length ? '\nПривязано к «' + curName + '»: ' + mine.length : '') + '\nКлик: список';
+  return (
+    <div className="ec-shtabs" ref={boxRef}>
+      <button className={'ec-shbtn' + (mine.length ? ' mine' : '')} aria-haspopup="true" aria-expanded={open} title={tip} aria-label={'Расшаренные вкладки: ' + n}
+        onClick={() => setOpen((v) => !v)}>Вкладки {n}</button>
+      {open ? (
+        <div className="ec-shpop" role="list" aria-label="Расшаренные вкладки" onKeyDown={(e) => e.stopPropagation()}>
+          {!st ? <div className="ec-shpop-h">Загружаю…</div>
+            : st.old ? <div className="ec-shpop-h">Сервер консоли старый: перезапусти его, и здесь появится список расшаренных вкладок.</div>
+              : st.error ? <div className="ec-shpop-h">Мост не ответил: {st.error}</div>
+                : !st.bridge ? <div className="ec-shpop-h">Мост вкладок не запущен в этом сервере.</div>
+                  : !tabs.length ? <div className="ec-shpop-h">Ни одна вкладка не расшарена: на странице нажми бейдж «Elitra: раздать доступ к вкладке».</div> : null}
+          {mine.length ? <div className="ec-shpop-h">Привязаны к «{curName}» (эта консоль)</div> : null}
+          {mine.map(row)}
+          {rest.length ? <div className="ec-shpop-h">{mine.length ? 'Остальные расшаренные' : 'Расшаренные, к этой сессии не привязаны'}</div> : null}
+          {rest.map(row)}
+        </div>
+      ) : null}
     </div>
   );
 }

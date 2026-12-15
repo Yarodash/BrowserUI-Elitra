@@ -118,6 +118,19 @@ const loadImage = (src) => new Promise((resolve, reject) => {
   im.onerror = () => reject(new Error('скриншот не открылся'));
   im.src = src;
 });
+// A page scene drawn on a WebGL canvas (the YouTube «магия» cinema) answers «elitra-page-snapshot» by putting a picture of
+// itself into <html data-elitra-snap> (synchronous DOM event, works across the userscript / page worlds): the fallback when the
+// server's tab screenshot is unavailable (the tab isn't shared) — the drawing then lands on the game, not on a white sheet.
+async function pageSnap(doc) {
+  try {
+    const d = doc || document, h = d.documentElement;
+    h.removeAttribute('data-elitra-snap');
+    d.dispatchEvent(new CustomEvent('elitra-page-snapshot'));
+    const url = h.getAttribute('data-elitra-snap');
+    h.removeAttribute('data-elitra-snap');
+    return url ? await loadImage(url) : null;
+  } catch (e) { return null; }
+}
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errText = (e) => String((e && e.message) || e || 'ошибка').slice(0, 120);
@@ -440,8 +453,10 @@ export function DrawOverlay({ store, host, onClose, onDone, embedded, barHost, a
       if (!keep || hid.length) { await frame(); await frame(); await sleep(keep ? 60 : 150); } else await frame();
       const r = await store.drawShot();
       if (r && r.ok && r.data) return { img: await loadImage('data:image/png;base64,' + r.data) };
+      const own = await pageSnap(host.ownerDocument);  // the tab isn't shared: a page scene (the YouTube cinema) can draw itself
+      if (own) return { img: own };
       return { note: (r && r.error) || 'нет ответа' };
-    } catch (e) { return { note: errText(e) }; } finally {
+    } catch (e) { const own = await pageSnap(host.ownerDocument); return own ? { img: own } : { note: errText(e) }; } finally {
       for (const [el, v] of hid) el.style.visibility = v;
       setHidden(false); setShotting(false);
     }
@@ -563,8 +578,8 @@ export function DrawOverlay({ store, host, onClose, onDone, embedded, barHost, a
           await frame(); await frame(); await sleep(150);
           const r = await store.drawShot();
           if (r && r.ok && r.data) shot = await loadImage('data:image/png;base64,' + r.data);
-          else note = (r && r.error) || 'нет ответа';
-        } catch (e) { note = errText(e); } finally {
+          else { shot = await pageSnap(host.ownerDocument); if (!shot) note = (r && r.error) || 'нет ответа'; }
+        } catch (e) { shot = await pageSnap(host.ownerDocument); if (!shot) note = errText(e); } finally {
           for (const [el, v] of hid) el.style.visibility = v;
           setHidden(false);
         }

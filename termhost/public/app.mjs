@@ -36,6 +36,157 @@ const fit = new FitAddon();
 term.loadAddon(fit);
 term.open($('term'));
 
+// ---------------------------------------------------------------- pictures and videos under tool lines
+// A tool line that names a local media file (`Read(D:\x.png)`, a path in `Bash(...)`, `[фото: path]`) gets the file shown right under it,
+// as an overlay (xterm decoration) anchored to the line below, so it scrolls with the history. The files come from GET /api/media (host
+// restart needed once for that route; until then a failed load just shows nothing). The picture is fetched only when its line is on screen.
+const MEDIA_EXT = 'png|jpe?g|gif|webp|bmp|svg|avif|ico|tiff?|mp4|webm|mov|m4v|mkv|ogv';
+const MEDIA_RE = new RegExp(`\\.(?:${MEDIA_EXT})$`, 'i');
+const VIDEO_RE = /\.(?:mp4|webm|mov|m4v|mkv|ogv)$/i;
+const ABS_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
+const TOOL_LINE = /^\s*[^\w\s]{0,2}\s*[A-Za-z_][\w.:-]*\(/; // `● Read(`, `▸ Bash(`, `mcp__x__y(`
+const PATH_ARG = new RegExp(`[A-Za-z]:[\\\\/][^\\s"'<>|?*()\\[\\]]*?\\.(?:${MEDIA_EXT})(?![\\w.])`, 'gi');
+const media = []; // { marker (the line below the tool line), deco, text, paths, box }
+let mediaTimer = null;
+let mediaFull = true; // the next scan covers the whole buffer (after a reset); else only the lines near the bottom
+
+function mediaPaths(text) {
+  const out = [];
+  const add = (raw, rel) => {
+    let p = raw.trim().replace(/^["']|["']$/g, '');
+    if (!MEDIA_RE.test(p)) return;
+    if (!ABS_RE.test(p)) { // Claude shows a path inside the session folder relative to it
+      const dir = rel && sel()?.folder;
+      p = dir ? `${dir.replace(/[\\/]+$/, '')}\\${p}` : '';
+    }
+    if (p && !out.includes(p)) out.push(p);
+  };
+  for (const m of text.matchAll(/\[фото:\s*([^\]]+)\]/g)) add(m[1], false);
+  if (TOOL_LINE.test(text)) {
+    const r = /\bRead\((.+?)\)(?:\s|$)/.exec(text);
+    if (r) add(r[1], true);
+    for (const m of text.matchAll(PATH_ARG)) add(m[0], false);
+  }
+  return out.slice(0, 3);
+}
+
+function mediaBox(e) {
+  const box = document.createElement('div');
+  box.className = 'media-box';
+  box.hidden = true; // shown once something loaded: no broken icons, nothing for a file that is gone
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'media-x';
+  x.textContent = '×';
+  x.title = 'Скрыть';
+  x.onclick = () => {
+    e.deco?.dispose();
+    box.remove();
+  };
+  box.append(x);
+  for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu']) box.addEventListener(ev, (a) => a.stopPropagation());
+  const shown = () => {
+    box.hidden = false;
+  };
+  for (const p of e.paths) {
+    const url = `/api/media?path=${encodeURIComponent(p)}`;
+    const video = VIDEO_RE.test(p);
+    const el = document.createElement(video ? 'video' : 'img');
+    el.className = 'media';
+    if (video) {
+      Object.assign(el, { controls: true, muted: true, preload: 'metadata', src: url });
+      el.onloadedmetadata = shown;
+    } else {
+      el.alt = '';
+      el.onload = shown;
+      el.src = url;
+    }
+    el.onerror = () => {
+      el.remove();
+      // a file the browser cannot show (tiff, mkv, mov...) but the host has: a link instead; a missing file: nothing
+      if (!/\.(?:tiff?|mkv|mov|m4v)$/i.test(p)) return;
+      fetch(url, { method: 'HEAD', cache: 'no-store' }).then((r) => {
+        if (!r.ok) return;
+        const a = document.createElement('a');
+        a.className = 'media-link';
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = p.split(/[\\/]/).pop();
+        box.append(a);
+        shown();
+      }, () => {});
+    };
+    if (video) box.append(el);
+    else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.title = p;
+      a.append(el);
+      el.addEventListener('error', () => a.remove());
+      box.append(a);
+    }
+  }
+  return box;
+}
+
+function dropMedia(e) {
+  e.deco?.dispose();
+  e.marker.dispose();
+  media.splice(media.indexOf(e), 1);
+}
+
+function clearMedia() {
+  for (const e of media.slice()) dropMedia(e);
+  mediaFull = true;
+}
+
+function scanMedia() {
+  const buf = term.buffer.active;
+  const from = mediaFull ? 0 : Math.max(0, buf.length - term.rows - 300);
+  mediaFull = false;
+  for (const e of media.slice()) if (e.marker.isDisposed) dropMedia(e);
+  const byLine = new Map(media.map((e) => [e.marker.line, e]));
+  for (let y = from; y < buf.length; y++) {
+    const line = buf.getLine(y);
+    if (!line || line.isWrapped) continue;
+    let text = line.translateToString(true);
+    let rows = 1;
+    if (buf.getLine(y + 1)?.isWrapped) { // a wrapped line is one line of text
+      text = line.translateToString(false);
+      for (let l; (l = buf.getLine(y + rows))?.isWrapped; rows++) text += l.translateToString(!buf.getLine(y + rows + 1)?.isWrapped);
+    }
+    const old = byLine.get(y + rows);
+    if (old && old.text === text) {
+      y += rows - 1;
+      continue;
+    }
+    if (old) dropMedia(old); // the line was rewritten
+    const paths = mediaPaths(text);
+    if (paths.length && y + rows < buf.length) {
+      const marker = term.registerMarker(y + rows - (buf.baseY + buf.cursorY));
+      const e = { marker, text, paths, deco: null, box: null };
+      e.deco = marker && term.registerDecoration({ marker, x: 0, width: 1, height: 1, layer: 'top' });
+      if (!e.deco) marker?.dispose();
+      else {
+        media.push(e);
+        e.deco.onRender((el) => {
+          e.box ??= mediaBox(e); // built (and its files fetched) the first time the line is on screen
+          el.append(e.box);
+        });
+      }
+    }
+    y += rows - 1;
+  }
+}
+
+term.onWriteParsed(() => {
+  clearTimeout(mediaTimer);
+  mediaTimer = setTimeout(scanMedia, 150);
+});
+
 let sessions = [];
 let rev = 0;
 let current = null; // selected session id
@@ -82,6 +233,7 @@ new ResizeObserver(() => {
 
 /** Writes a snapshot into a reset terminal at the snapshot's size, then fits to this page (which may resize the pty). */
 function applySnapshot(snap) {
+  clearMedia();
   term.reset();
   if (snap.cols !== term.cols || snap.rows !== term.rows) term.resize(snap.cols, snap.rows);
   term.write(snap.data, () => claimSize());
@@ -208,6 +360,7 @@ function select(id) {
   conn = null;
   current = id;
   history.replaceState(null, '', id ? `#${id}` : location.pathname + location.search);
+  clearMedia();
   term.reset();
   $('empty').hidden = !!id;
   $('term').style.visibility = id ? 'visible' : 'hidden';

@@ -31,6 +31,13 @@ const STATIC = {
   '/vendor/addon-fit.mjs': [path.join(MODULES, '@xterm', 'addon-fit', 'lib', 'addon-fit.mjs'), 'text/javascript; charset=utf-8'],
 };
 
+// /api/media: local pictures and videos by absolute path (the page shows what Claude reads under its tool line). Read-only, these extensions only.
+const MEDIA = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif',
+  ico: 'image/x-icon', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', ogv: 'video/ogg',
+};
+
 const num = (v, dflt, lo, hi) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.floor(n))) : dflt;
@@ -82,6 +89,41 @@ export function createServer(o) {
     return ac.signal;
   };
 
+  /** A local picture / video, with Range (206) so a video seeks and a big file is not read whole. No listing, no other extensions. */
+  function media(req, res, file) {
+    const type = MEDIA[path.extname(file).slice(1).toLowerCase()];
+    if (!path.isAbsolute(file) || /^[\\/]{2}/.test(file) || !type) throw new HttpError(400, 'path: an absolute local path of a picture or video');
+    if (req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'forbidden'); // another site's <img>/<video>
+    let st;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      throw new HttpError(404, 'file not found');
+    }
+    if (!st.isFile()) throw new HttpError(404, 'file not found');
+    const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'Last-Modified': st.mtime.toUTCString(),
+      'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'" }; // an svg opened in a tab runs no script
+    const since = Date.parse(req.headers['if-modified-since'] || '');
+    if (since >= Math.floor(st.mtimeMs / 1000) * 1000) return void res.writeHead(304, head).end();
+    let start = 0;
+    let end = st.size - 1;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+    if (m && (m[1] || m[2])) {
+      if (m[1]) {
+        start = Number(m[1]);
+        if (m[2]) end = Math.min(end, Number(m[2]));
+      } else start = Math.max(0, st.size - Number(m[2])); // bytes=-N: the last N
+      if (start > end || start >= st.size) return void res.writeHead(416, { ...head, 'Content-Range': `bytes */${st.size}` }).end();
+    }
+    const partial = !!m && (start > 0 || end < st.size - 1);
+    res.writeHead(partial ? 206 : 200, { ...head, 'Content-Length': st.size ? end - start + 1 : 0, ...(partial ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}) });
+    if (req.method === 'HEAD' || !st.size) return void res.end();
+    const rs = fs.createReadStream(file, { start, end });
+    rs.on('error', () => res.destroy());
+    res.on('close', () => rs.destroy());
+    rs.pipe(res);
+  }
+
   async function get(req, res, url) {
     const p = url.pathname;
     const q = url.searchParams;
@@ -110,6 +152,7 @@ export function createServer(o) {
       if (!path.isAbsolute(folder)) throw new HttpError(400, 'folder: an absolute path');
       return send(res, 200, { folder, sessions: resumableSessions(folder, projectsRoot(o.claudeHome)) });
     }
+    if (p === '/api/media') return media(req, res, q.get('path') || '');
     if (p === '/api/registry') return send(res, 200, { entries: manager.registryInfo() });
     const m = /^\/api\/sessions\/([0-9a-f]{8})(?:\/(output|snapshot|subagents))?$/.exec(p);
     if (!m) throw new HttpError(404, 'not found');
