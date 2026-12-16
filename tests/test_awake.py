@@ -58,10 +58,11 @@ class Awake(ExtTest):
         return (b["ticks"] - a["ticks"]) / s, (b["frames"] - a["frames"]) / s, b
 
     def awake(self, tab, **want):
-        wait_for(lambda: self.clock(tab)["vis"] == "visible", 8)
+        wait_for(lambda: self.clock(tab)["vis"] == "visible", 20)  # the first one: after a look whether a bar is on the screen
+        time.sleep(0.5)
         ticks, frames, b = self.rates(tab)
         self.assertGreater(ticks, 15, b)
-        self.assertGreater(frames, 0.5, b)  # headless paints little; in a real window it is the rate of the screen
+        self.assertGreater(frames, 15, b)  # the page draws: without the screencast it would be 1
         self.assertEqual((b["vis"], b["focus"], b["away"]), ("visible", True, want.get("away", "hidden")), b)
         return round(ticks), round(frames)
 

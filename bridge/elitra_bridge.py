@@ -1915,6 +1915,8 @@ def cli(argv):
             cmd.update(json.loads(args[0]))
         else:
             cmd["op"] = op
+            if op == "close":  # close t1 t2 = close t1,t2
+                args = [",".join(args)]
             cmd.update({k: v for k, v in zip(ARGS.get(op, []), args) if k not in cmd})
         if "timeout" in cmd:
             cmd["timeout"] = float(cmd["timeout"])

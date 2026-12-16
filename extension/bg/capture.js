@@ -1,5 +1,5 @@
 // Screenshots for the bridge (op screenshot): the worker captures the tab and uploads the PNG itself, the page never sees it.
-import { hold, release, send } from './debugger.js';
+import { hold, paint, release, send } from './debugger.js';
 import { bridgeJson } from './net.js';
 
 // How a tab is captured:
@@ -7,8 +7,8 @@ import { bridgeJson } from './net.js';
 //   no debugger, no infobar;
 // - otherwise chrome.debugger + CDP Page.captureScreenshot. A hidden tab (another tab in front, window behind other
 //   windows) produces no compositor frames, so a plain capture waits forever (Windows, Linux). A tiny 32x32
-//   Page.startScreencast for the length of the capture keeps it painting without activating the tab or focusing its
-//   window (measured 0.1-1 s; the same fix in Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251,
+//   Page.startScreencast (debugger.js paint) for the length of the capture keeps it painting without activating the tab or
+//   focusing its window (measured 0.1-1 s; the same fix in Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251,
 //   yetone/magpie#9008; with it a minimized window was captured too in one report, not in another).
 //   fromSurface:false is refused for extensions.
 //   While attached Chrome shows the bar «BrowserUI Elitra started debugging this browser»; we let go at once (debugger.js).
@@ -28,15 +28,9 @@ async function captureDebugger(tabId, opts) {
   }
   const cmd = (method, params, ms = 10000) => withTimeout(send(tabId, method, params), ms,
     method + ': нет ответа за ' + ms / 1000 + ' с');
-  const onEvent = (src, method, params) => {  // ack every frame, or the screencast stops after the first one
-    if (src.tabId === tabId && method === 'Page.screencastFrame') {
-      send(tabId, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
-    }
-  };
-  chrome.debugger.onEvent.addListener(onEvent);
   try {
     await cmd('Page.enable');
-    await cmd('Page.startScreencast', { format: 'png', maxWidth: 32, maxHeight: 32 }).catch(() => {});  // keep a hidden tab painting
+    await withTimeout(paint(tabId, 'shot', true), 10000, 'Page.startScreencast: нет ответа').catch(() => {});  // keep a hidden tab painting
     const p = { format: 'png', fromSurface: true };
     let truncated = false;
     if (opts.fullPage) {
@@ -65,8 +59,7 @@ async function captureDebugger(tabId, opts) {
     }
     return { data: r.data, method: opts.fullPage ? 'debugger-full' : 'debugger', truncated };
   } finally {
-    chrome.debugger.onEvent.removeListener(onEvent);
-    await send(tabId, 'Page.stopScreencast').catch(() => {});
+    await paint(tabId, 'shot', false).catch(() => {});
     await release(tabId, 'shot');
   }
 }

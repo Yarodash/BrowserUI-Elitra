@@ -259,8 +259,11 @@ A session opens tabs itself, nothing has to be shared for it: MCP `open_tab(url,
 
 Chrome slows a tab nobody looks at: timers once a second (after 5 minutes once a minute), no frames, in the end it is frozen or discarded. For a
 tab bound to a session `extension/bg/awake.js` prevents it: `autoDiscardable: false`, and the debugger's `Emulation.setFocusEmulationEnabled`,
-which counts as a capture of the tab (Playwright keeps its pages awake the same way). Measured: hidden and not bound 1 timer tick per second and
-0 frames, bound full speed, also on another site, in a covered and in a minimized window. Released: it ends at once.
+which counts as a capture of the tab (Playwright keeps its pages awake the same way). That alone leaves a page that draws at 1 frame per second,
+as its frames are shown nowhere; so while Yarik is not in the tab a 32x32 `Page.startScreencast` takes them (`paint` in `bg/debugger.js`; its
+frames are not acked: no traffic, and Chrome draws on). Measured in Chromium, a page that draws all the time: not bound 1 timer tick and 0 frames per
+second, bound 100 and 112-160, also on another site, in a covered and in a minimized window. Released: it ends at once. A page that is
+still costs nothing; one that animates costs as much as a visible one.
 
 - **The bar**: while a debugger is attached Chrome shows «BrowserUI Elitra started debugging this browser» in every window. Only the switch
   `--silent-debugger-extension-api` on Chrome's command line (its shortcut) turns that off. Without it the worker notices the bar (the pages
@@ -348,7 +351,7 @@ height}`. The page never sees the pixels and cannot choose the path.
 
 Background tabs: a tab that is not the visible one of its window (or whose window is behind other windows) produces
 no compositor frames on Windows, so a plain `Page.captureScreenshot` waits forever, and `fromSurface:false` is refused
-for extensions. The fix used here: a tiny `Page.startScreencast {maxWidth: 32, maxHeight: 32}` (every frame acked)
+for extensions. The fix used here: a tiny `Page.startScreencast {maxWidth: 32, maxHeight: 32}` (`paint` in `bg/debugger.js`)
 for the length of the capture keeps the tab painting without activating it or focusing its window (0.1–1 s per
 capture in the reports: Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251, yetone/magpie#9008).
 Limits: a **minimized** window: one report captured it with the cast (5/5), another says it does not paint; if the
