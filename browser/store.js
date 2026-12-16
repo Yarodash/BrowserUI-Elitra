@@ -9,6 +9,7 @@
 // run by the host shows its terminal or its chat (termChat: the term ids switched to the chat), a host session without an origin
 // yet (it asks its start questions) is a tab of its own (termView). Both are shared by all tabs like the viewed session.
 import { extSocket } from './term.js';
+import { isSeen, isUsed, onSeen } from '../ui/seen.js';
 
 const DRAFT_KEY = 'elitra-draft';
 const MAX_PHOTO = 10 * 1024 * 1024;
@@ -207,7 +208,7 @@ export function createStore(ctx) {
   // a hidden tab (another tab is in front: the same console is there) polls every 5 s; shown again, it polls at once
   let polling = false;
   let originTerm = '';  // the host session of the viewed origin (it stays in view when that origin goes away)
-  const hiddenTab = () => doc.visibilityState === 'hidden' && !ctx.poppedOut;
+  const hiddenTab = () => !isSeen(doc) && !ctx.poppedOut;
   async function poll() {
     if (stopped || !state.connected) return;
     const g = gen;
@@ -604,18 +605,18 @@ export function createStore(ctx) {
   const REC_KEY = 'elitra-autorec';
   let recStop = null, recHeld = 0, recFail = 0, recRetry = null, recNoteT = null;
   const recWin = doc.defaultView || window;
-  const recWant = () => !stopped && state.connected && state.rec && !recHeld && doc.visibilityState === 'visible';  // a visible tab, focus inside a video iframe included
+  const recWant = () => !stopped && state.connected && state.rec && !recHeld && isSeen(doc);  // a visible tab, focus inside a video iframe included
   function recNote(text) { set({ recNote: text }); clearTimeout(recNoteT); recNoteT = setTimeout(() => set({ recNote: '' }), 6000); }
   function recSync(force) {  // force: a focus / visibility event of this tab: it may take the microphone over; otherwise only a focused tab starts
     clearTimeout(recRetry);
-    if (force && force.type) force = true; else force = force === true;
+    force = force && force.type ? force.type !== 'cb-away' || isUsed(doc) : force === true;
     if (!recWant()) {
       if (recStop) { const f = recStop; recStop = null; f(recHeld > 0); }
       if (state.recLive) set({ recLive: false });
       return;
     }
     if (recStop) return;
-    if (!force && !doc.hasFocus()) return;
+    if (!force && !isUsed(doc)) return;
     let buf = [], flushT = null, got = false;
     const t0 = Date.now();
     const flush = () => { clearTimeout(flushT); flushT = null; const t = buf.join(' ').replace(/\s+/g, ' ').trim(); buf = []; if (t.length >= 2) send('[голос] ' + t); };
@@ -650,8 +651,7 @@ export function createStore(ctx) {
   }
   const recHold = (v) => { recHeld = Math.max(0, recHeld + (v ? 1 : -1)); recSync(); };
   const onStorage = (e) => { if (e.key === REC_KEY) { set({ rec: e.newValue === '1' }); recSync(); } };
-  doc.addEventListener('visibilitychange', recSync);
-  recWin.addEventListener('focus', recSync);
+  const offSeen = [onSeen(doc, recSync)];
   recWin.addEventListener('storage', onStorage);
 
   // ---------------------------------------------------------------- agent chats
@@ -975,7 +975,7 @@ export function createStore(ctx) {
 
   // ---------------------------------------------------------------- toasts + read marker (shared across tabs by the server)
   const isOpen = () => (ctx.isShown ? ctx.isShown() !== false : true);
-  const canSee = () => isOpen() && doc.visibilityState === 'visible' && (ctx.poppedOut || !doc.hasFocus || doc.hasFocus());  // the user is looking at the open console
+  const canSee = () => isOpen() && (ctx.poppedOut ? isSeen(doc) : isUsed(doc));  // the user is looking at the open console
   function markRead(upto) {
     readNow = Math.max(readNow, upto);
     if (state.toasts.some((t) => t.i <= readNow)) set({ toasts: state.toasts.filter((t) => t.i > readNow) });
@@ -1027,11 +1027,10 @@ export function createStore(ctx) {
     if (recs.some((r) => r.attributeName === 'data-cb-tab')) refreshTabEvents();
   });
   shareObs.observe(shareRoot, { attributes: true, attributeFilter: ['data-cb-shared', 'data-cb-bind', 'data-cb-console', 'data-cb-tab'] });
-  const onShown = () => { if (doc.visibilityState === 'visible') { pollNow(); refreshTabEvents(); } };
-  doc.addEventListener('visibilitychange', onShown);
+  let shown = isSeen(doc);
+  const onShown = () => { const was = shown; shown = isSeen(doc); if (shown && !was) { pollNow(); refreshTabEvents(); } };
+  offSeen.push(onSeen(doc, onShown), onSeen(doc, syncRead));
   recWin.addEventListener('cb-connect-result', onConnectResult);
-  doc.addEventListener('visibilitychange', syncRead);
-  recWin.addEventListener('focus', syncRead);
 
   // ---------------------------------------------------------------- start / stop
   loadStyle(); if (state.connected) poll();  // not chained: a slow or hung /api/style must not hold back the first poll
@@ -1042,8 +1041,9 @@ export function createStore(ctx) {
     clearTimeout(warmTimer);
     if (recStop) { const f = recStop; recStop = null; f(false); }
     clearTimeout(recRetry); clearTimeout(recNoteT);
-    doc.removeEventListener('visibilitychange', recSync); recWin.removeEventListener('focus', recSync); recWin.removeEventListener('storage', onStorage);
-    shareObs.disconnect(); doc.removeEventListener('visibilitychange', onShown); document.removeEventListener('cb-term-open', onTermOpen); recWin.removeEventListener('cb-connect-result', onConnectResult); doc.removeEventListener('visibilitychange', syncRead); recWin.removeEventListener('focus', syncRead); clearTimeout(readTimer);
+    for (const off of offSeen) off();
+    recWin.removeEventListener('storage', onStorage);
+    shareObs.disconnect(); document.removeEventListener('cb-term-open', onTermOpen); recWin.removeEventListener('cb-connect-result', onConnectResult); clearTimeout(readTimer);
     clearTimeout(pollTimer); clearTimeout(readyTimer); clearTimeout(noteTimer); clearTimeout(bindNoteTimer);
     if (sheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
     urls.forEach((u) => URL.revokeObjectURL(u));

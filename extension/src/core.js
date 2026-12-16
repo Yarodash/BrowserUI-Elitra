@@ -16,6 +16,7 @@ export const S = {
   plain: false,  // the console could not be loaded: the badge shows its own controls
   noScripts: false,  // «Разрешить пользовательские скрипты» is off: page scripts (and the console) cannot run
   view: {},  // this tab's own console view (every console key but sharedKeys(): place, open, view)
+  away: '',  // away.js
   bind: null,  // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none
 };
 

@@ -1,4 +1,5 @@
 import { IS_TOP, clip, sleep, squash } from './core.js';
+import { hidden } from './away.js';
 import { bg, kvGet, kvSet } from './rpc.js';
 import { acIntoView, acNote, acReduced, acType, acTypes, actionGlow, glowHide, glowOn } from './cursor.js';
 import { as_bool, find, findTarget, looksLikeSend, pickCombo, setEditable, setValue, snapshot, upload } from './dom.js';
@@ -81,7 +82,7 @@ export async function run(cmd) {
       // Yarik 2026-12-10: the bridge no longer refuses send / submit buttons; Claude's own rules decide when to send (see memory)
       // 3.35: a click the model did not look at first (MCP `chain` / queued jobs send nosend) still refuses them
       if (cmd.nosend && looksLikeSend(el)) throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): Yarik presses it himself; chains never send');
-      if (glowOn() && !acReduced() && document.visibilityState !== 'hidden') { actionGlow(el, 'клик'); await acIntoView(el, 'center'); }
+      if (glowOn() && !acReduced() && !hidden()) { actionGlow(el, 'клик'); await acIntoView(el, 'center'); }
       else { el.scrollIntoView({ block: 'center' }); actionGlow(el, 'клик'); }
       hvAway(el);  // the virtual mouse of an earlier hover leaves
       el.click();

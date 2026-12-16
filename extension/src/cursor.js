@@ -1,4 +1,5 @@
 import { clip, on, onStop, sleep } from './core.js';
+import { hidden } from './away.js';
 import { api, kvGet } from './rpc.js';
 
 // Every Claude session working in this tab has its own living cursor, so Yarik sees what it does; the session does
@@ -829,7 +830,7 @@ function acNoisy(el, now) {  // the element or one of its near ancestors keeps c
 }
 function acFlush(w) {
   const c = w.c;
-  if (w.dead || acCursors.get(c.id) !== c || !glowOn() || document.visibilityState === 'hidden') return;
+  if (w.dead || acCursors.get(c.id) !== c || !glowOn() || hidden()) return;
   const now = Date.now();
   if (!acCanFly(now, c.lastFlyAt)) {
     w.flushT = setTimeout(() => { w.flushT = 0; acFlush(w); }, AC.FLY_GAP - (now - c.lastFlyAt) + 10);
@@ -854,7 +855,7 @@ function acTypeable(el) {
 export function acTypes(cmd, el) {
   const v = cmd.instant;
   const instant = v === true || v === 1 || /^(1|true|yes)$/i.test(String(v ?? ''));
-  return acTypeable(el) && !instant && glowOn() && !glowHidden && !acReduced() && document.visibilityState !== 'hidden' && String(cmd.value ?? '').length > 0;
+  return acTypeable(el) && !instant && glowOn() && !glowHidden && !acReduced() && !hidden() && String(cmd.value ?? '').length > 0;
 }
 export async function acIntoView(el, block) {  // a field / button not fully visible: scroll it into view smoothly and wait
   const b = el.getBoundingClientRect(), box = acBoxOf(acClipsOf(el)), vw = acVw(), vh = acVh();
@@ -885,7 +886,7 @@ export async function acType(el, value) {
     range.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(range);
     for (const s of steps) {
       if (s.d) await sleep(s.d);
-      if (document.visibilityState === 'hidden' || !el.isConnected) break;
+      if (hidden() || !el.isConnected) break;
       let ok = false;
       try { ok = document.execCommand('insertText', false, value.slice(at, s.k)); } catch (e) { ok = false; }
       if (!ok) break;
@@ -898,7 +899,7 @@ export async function acType(el, value) {
     el.focus();
     for (const s of steps) {
       if (s.d) await sleep(s.d);
-      if (document.visibilityState === 'hidden' || !el.isConnected) break;
+      if (hidden() || !el.isConnected) break;
       key('keydown');
       set.call(el, value.slice(0, s.k));
       el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value.slice(at, s.k) }));
@@ -973,7 +974,7 @@ const acFeedAt = new Map();
 const acFeedLog = [];
 export function acFed(ats, r) {
   if (!r || !Array.isArray(r.fwd) || !Array.isArray(r.to) || !r.to.length || r.on === false) return;
-  if (!glowOn() || glowHidden || document.visibilityState === 'hidden') return;
+  if (!glowOn() || glowHidden || hidden()) return;
   const vw = acVw(), vh = acVh();
   const idx = r.fwd.filter((i) => Number.isInteger(i) && i >= 0 && i < (ats || []).length);
   if (!idx.length) return;
@@ -1063,7 +1064,7 @@ export function acEnd(cmd, ok) {  // execute(): the op is done (its result is be
 // target: the element the op acts on, or null (the page); mode 'hover': the pointing look (op hover)
 export function actionGlow(target, label, mode, op) {
   try {
-    if (!glowOn() || document.visibilityState === 'hidden' || !acEnsureHost()) return;
+    if (!glowOn() || hidden() || !acEnsureHost()) return;
     const c = acFor(acCur);
     if (c.state === 'done' || c.state === 'idle') c.tagAt = -1;
     c.busy = true; c.turn = ''; c.doneAt = 0;

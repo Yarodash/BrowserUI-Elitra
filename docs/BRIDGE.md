@@ -255,6 +255,23 @@ A session opens tabs itself, nothing has to be shared for it: MCP `open_tab(url,
 - For this the worker keeps its long poll while the server runs, also with nothing shared (one request to 127.0.0.1 per 20 s). Without a server it
   looks every 30 s (`chrome.alarms`).
 
+## Bound tabs stay awake
+
+Chrome slows a tab nobody looks at: timers once a second (after 5 minutes once a minute), no frames, in the end it is frozen or discarded. For a
+tab bound to a session `extension/bg/awake.js` prevents it: `autoDiscardable: false`, and the debugger's `Emulation.setFocusEmulationEnabled`,
+which counts as a capture of the tab (Playwright keeps its pages awake the same way). Measured: hidden and not bound 1 timer tick per second and
+0 frames, bound full speed, also on another site, in a covered and in a minimized window. Released: it ends at once.
+
+- **The bar**: while a debugger is attached Chrome shows «BrowserUI Elitra started debugging this browser» in every window. Only the switch
+  `--silent-debugger-extension-api` on Chrome's command line (its shortcut) turns that off. Without it the worker notices the bar (the pages
+  lose its height), lets go after a few seconds and keeps nothing awake until Chrome is started again (`barred` in `storage.session`); bound tabs
+  are then only never discarded. «Cancel» on the bar does the same.
+- **The page thinks Yarik is looking at it**: `visibilityState` 'visible', `hasFocus()` true. A messenger may mark messages read or not notify.
+- **Our own code must not ask the page**: the worker tells the truth, `<html data-cb-away>` = `hidden` | `blurred` | absent, event `cb-away` on
+  `window`. Console: `isSeen` / `isUsed` / `onSeen` of `ui/seen.js`; content script: `hidden()` / `onHidden()` of `src/away.js`; page scripts: `loop`
+  knows it already.
+- One extension can attach to a tab only once: every use of `chrome.debugger` goes through `bg/debugger.js` (`hold` / `release`).
+
 ## CLI for Claude
 
 All commands: `python -I bridge/elitra_bridge.py <command> [args] [--tab ID] [--frame top|ID|url-part] [--timeout S]`.
@@ -438,6 +455,7 @@ headless Chromium with a throw-away server and bridge (`tests/ext_harness.py`; n
 |---|---|
 | `bridge/tests/test_elitra_bridge.py` | the bridge without a browser: the poll, commands, binding, events, scripts |
 | `tests/test_extension.py` | sharing, what a new tab inherits, ops, CSP, worker stop / server restart / extension reload, the lazy console |
+| `tests/test_awake.py` | a hidden bound tab runs at full speed, an unbound one does not; screenshots, another site (Chromium without Playwright) |
 | `tests/test_forms.py` | forms: React, contenteditable, comboboxes, uploads, frames, refused «Send», notices, the dock |
 | `tests/test_scenes.py`, `tests/test_cheap_scripts.py` | page scripts: scenes, hot swap, the panel kit, `probe`, the MCP `mod` flow |
 | `tests/test_console_shared.py` | the real console in two tabs: view per tab, binding, 🔔, font, pin, hotkeys |

@@ -38,6 +38,8 @@
     // «Разрешить пользовательские скрипты» is off: page scripts (and the console) cannot run
     view: {},
     // this tab's own console view (every console key but sharedKeys(): place, open, view)
+    away: "",
+    // away.js
     bind: null
     // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none
   };
@@ -72,6 +74,28 @@
     } catch (e) {
     }
   }
+
+  // extension/src/away.js
+  var hidden = () => document.visibilityState === "hidden" || S.away === "hidden";
+  var fns = [];
+  var onHidden = (fn) => {
+    fns.push(fn);
+    on(document, "visibilitychange", fn);
+  };
+  function setAway(v) {
+    if (v === S.away) return;
+    S.away = v;
+    if (IS_TOP) {
+      const root = document.documentElement;
+      if (v) root.setAttribute("data-cb-away", v);
+      else root.removeAttribute("data-cb-away");
+      window.dispatchEvent(new CustomEvent("cb-away"));
+    }
+    for (const fn of fns) fn();
+  }
+  for (const t of ["pointerdown", "pointermove", "keydown"]) on(window, t, (e) => {
+    if (S.away === "hidden" && e.isTrusted) setAway("blurred");
+  }, { capture: true, passive: true });
 
   // extension/src/rpc.js
   async function bg(cmd, args) {
@@ -1162,7 +1186,7 @@
   }
   function acFlush(w) {
     const c = w.c;
-    if (w.dead || acCursors.get(c.id) !== c || !glowOn() || document.visibilityState === "hidden") return;
+    if (w.dead || acCursors.get(c.id) !== c || !glowOn() || hidden()) return;
     const now = Date.now();
     if (!acCanFly(now, c.lastFlyAt)) {
       w.flushT = setTimeout(() => {
@@ -1195,7 +1219,7 @@
   function acTypes(cmd, el2) {
     const v = cmd.instant;
     const instant = v === true || v === 1 || /^(1|true|yes)$/i.test(String(v ?? ""));
-    return acTypeable(el2) && !instant && glowOn() && !glowHidden && !acReduced() && document.visibilityState !== "hidden" && String(cmd.value ?? "").length > 0;
+    return acTypeable(el2) && !instant && glowOn() && !glowHidden && !acReduced() && !hidden() && String(cmd.value ?? "").length > 0;
   }
   async function acIntoView(el2, block) {
     const b = el2.getBoundingClientRect(), box2 = acBoxOf(acClipsOf(el2)), vw = acVw(), vh = acVh();
@@ -1231,7 +1255,7 @@
       sel.addRange(range);
       for (const s of steps) {
         if (s.d) await sleep(s.d);
-        if (document.visibilityState === "hidden" || !el2.isConnected) break;
+        if (hidden() || !el2.isConnected) break;
         let ok = false;
         try {
           ok = document.execCommand("insertText", false, value.slice(at2, s.k));
@@ -1248,7 +1272,7 @@
       el2.focus();
       for (const s of steps) {
         if (s.d) await sleep(s.d);
-        if (document.visibilityState === "hidden" || !el2.isConnected) break;
+        if (hidden() || !el2.isConnected) break;
         key("keydown");
         set.call(el2, value.slice(0, s.k));
         el2.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value.slice(at2, s.k) }));
@@ -1341,7 +1365,7 @@
   var acFeedLog = [];
   function acFed(ats, r) {
     if (!r || !Array.isArray(r.fwd) || !Array.isArray(r.to) || !r.to.length || r.on === false) return;
-    if (!glowOn() || glowHidden || document.visibilityState === "hidden") return;
+    if (!glowOn() || glowHidden || hidden()) return;
     const vw = acVw(), vh = acVh();
     const idx = r.fwd.filter((i) => Number.isInteger(i) && i >= 0 && i < (ats || []).length);
     if (!idx.length) return;
@@ -1451,7 +1475,7 @@
   }
   function actionGlow(target, label2, mode, op) {
     try {
-      if (!glowOn() || document.visibilityState === "hidden" || !acEnsureHost()) return;
+      if (!glowOn() || hidden() || !acEnsureHost()) return;
       const c = acFor(acCur);
       if (c.state === "done" || c.state === "idle") c.tagAt = -1;
       c.busy = true;
@@ -1987,9 +2011,9 @@
     on(window, "hashchange", () => urlMaybeChanged("spa"));
     every(1e3, () => urlMaybeChanged("spa"));
     let hiddenAt = 0;
-    on(document, "visibilitychange", () => {
-      if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
+    onHidden(() => {
+      if (hidden()) {
+        hiddenAt = hiddenAt || Date.now();
         return;
       }
       if (hiddenAt && Date.now() - hiddenAt >= 6e4) emit({ type: "active", url: location.href, title: document.title, away_s: Math.round((Date.now() - hiddenAt) / 1e3) });
@@ -2206,7 +2230,7 @@
       case "click": {
         const el2 = findTarget(cmd.selector, cmd.text);
         if (cmd.nosend && looksLikeSend(el2)) throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): Yarik presses it himself; chains never send");
-        if (glowOn() && !acReduced() && document.visibilityState !== "hidden") {
+        if (glowOn() && !acReduced() && !hidden()) {
           actionGlow(el2, "клик");
           await acIntoView(el2, "center");
         } else {
@@ -3810,6 +3834,7 @@
     }
     const t = await init();
     S.tab = t.tab;
+    setAway(t.away);
     if (!IS_TOP) return frameState(t);
     S.bind = t.bind;
     S.console = t.console;
@@ -3843,6 +3868,7 @@
     chrome.storage.onChanged.addListener(kvChanged);
     chrome.runtime.onMessage.addListener((m) => {
       if (m.state && !IS_TOP) frameState(m.state);
+      if ("away" in m) setAway(m.away);
       if (m.tabsChanged && IS_TOP) tabsChanged();
     });
     start().catch((e) => {

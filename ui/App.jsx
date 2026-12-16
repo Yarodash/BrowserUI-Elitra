@@ -9,6 +9,7 @@ import { DrawOverlay } from './Draw.jsx';
 import { FONT_STEPS, FontCtx, normFont, pctText } from './fontscale.js';
 import { TermLight } from './Light.jsx';
 import Relight from './Relight.jsx';
+import { isSeen, onSeen } from './seen.js';
 import { Thread, ensureThreadSheet, groupThreads } from './Threads.jsx';
 import { TermNew, TermView, TermWait, ensureTermSheet, termKey, termText } from './Term.jsx';
 
@@ -1537,11 +1538,9 @@ function Pills({ s, store, onOpen }) {
 // Telegram-style cards for Claude's new messages while the console is closed (bottom-right, above the ✳/⋮ cluster).
 function Toasts({ s, store }) {
   const open = store.isShown ? store.isShown() !== false : true;  // s.shownAt re-renders this when the console is shown / hidden
-  const [vis, setVis] = useState(() => DOC.visibilityState === 'visible');
+  const [vis, setVis] = useState(() => isSeen(DOC));
   useEffect(() => {
-    const f = () => setVis(DOC.visibilityState === 'visible');
-    DOC.addEventListener('visibilitychange', f);
-    return () => DOC.removeEventListener('visibilitychange', f);
+    return onSeen(DOC, () => setVis(isSeen(DOC)));
   }, []);
   const show = !open && vis && s.toasts.length > 0;
   const hover = useRef(false);
@@ -3203,7 +3202,7 @@ function SharedTabs({ s, store }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
   useEffect(() => {
-    const tick = () => { if (!DOC.hidden) store.refreshSharedTabs(); };
+    const tick = () => { if (isSeen(DOC)) store.refreshSharedTabs(); };
     tick();
     const t = setInterval(tick, open ? 3000 : 8000);
     return () => clearInterval(t);

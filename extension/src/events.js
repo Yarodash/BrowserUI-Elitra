@@ -1,4 +1,5 @@
 import { IS_TOP, S, clip, every, on, onStop, squash } from './core.js';
+import { hidden, onHidden } from './away.js';
 import { api } from './rpc.js';
 import { host, sHost } from './badge.js';
 import { acFed } from './cursor.js';
@@ -244,8 +245,8 @@ if (IS_TOP) {
   every(1000, () => urlMaybeChanged('spa'));  // any other history change
   // «Yarik came back to this tab»: only after a real absence, not after every alt-tab
   let hiddenAt = 0;
-  on(document, 'visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  onHidden(() => {
+    if (hidden()) { hiddenAt = hiddenAt || Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt >= 60000) emit({ type: 'active', url: location.href, title: document.title, away_s: Math.round((Date.now() - hiddenAt) / 1000) });
     hiddenAt = 0;
   });

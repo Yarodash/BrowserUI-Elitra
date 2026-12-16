@@ -2,12 +2,14 @@
 // every listener is registered at the top level here or in the modules, and what must survive is in chrome.storage.
 //   tabs.js     what each browser tab is: shared, bound to which session, opened from where
 //   link.js     the long poll that brings Claude's commands      browser.js  new tabs, closing them, tab groups
+//   awake.js    bound tabs are not slowed down when hidden (debugger.js: chrome.debugger, shared with the screenshots)
 //   scripts.js  page scripts and op eval      capture.js  screenshots
 //   term.js     the console's terminal        pdf.js      local PDFs in the pdf.js viewer
 import { PORTS, b64, bridge, http } from './net.js';
 import * as tabs from './tabs.js';
 import * as link from './link.js';
 import { settled } from './browser.js';
+import * as awake from './awake.js';
 import * as scripts from './scripts.js';
 import { capture } from './capture.js';
 import { connect as connectTerm } from './term.js';
@@ -41,7 +43,7 @@ for (const ev of ['onCreated', 'onActivated', 'onAttached', 'onMoved', 'onRemove
 chrome.tabs.onUpdated.addListener((id, info) => { if ('title' in info || 'url' in info || 'favIconUrl' in info || info.status === 'complete') push(); });
 
 const tell = (tabId, msg) => chrome.tabs.sendMessage(tabId, msg).catch(() => {});  // every frame of the tab; none there: ignore
-const stateOf = (t) => ({ tab: t.id, shared: t.shared, bind: t.bind });
+const stateOf = (t, tabId) => ({ tab: t.id, shared: t.shared, bind: t.bind, away: awake.away(tabId) });
 
 const reload = () => { setTimeout(() => chrome.runtime.reload(), 300); return { reloading: true, version: VERSION }; };
 
@@ -50,22 +52,23 @@ const HANDLERS = {
   hello: () => ({ version: VERSION }),
   async init(m, tabId, sender) {  // a page (or a frame of one) loaded
     await settled();  // a tab just opened for Claude: now we know whose it is
-    if (sender.frameId !== 0) return stateOf(tabs.ensure(tabId));
+    if (sender.frameId !== 0) return stateOf(tabs.ensure(tabId), tabId);
     const t = tabs.ensure(tabId), { reason, from } = t;
     tabs.update(tabId, { reason: undefined, from: undefined, present: false });
+    awake.settle(tabId);  // it could not be kept awake on the page before (chrome://…)
     scripts.syncTo();  // in the background: a change arrives through chrome.storage
-    return { ...stateOf(t), view: t.view, console: t.console, reason, from };
+    return { ...stateOf(t, tabId), view: t.view, console: t.console, reason, from };
   },
   share(m, tabId) {
     const t = tabs.update(tabId, { shared: !!m.on, ...(m.on ? {} : { bind: null }) });
     if (!t.shared) link.drop(tabId);
-    tell(tabId, { state: stateOf(t) });
-    return stateOf(t);
+    tell(tabId, { state: stateOf(t, tabId) });
+    return stateOf(t, tabId);
   },
   bind(m, tabId) {
     const t = tabs.update(tabId, { bind: m.bind ? { id: String(m.bind.id || ''), label: String(m.bind.label || '') } : null });
     link.refresh();
-    return stateOf(t);
+    return stateOf(t, tabId);
   },
   keep(m, tabId) {  // the console's view in this tab; `console`: it has been opened here; `present`: it is on the page now
     const patch = {};

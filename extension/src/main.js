@@ -4,6 +4,7 @@
 //   scripts.js page scripts     console.js the console   frames.js / media.js iframes             pagebus.js the console's requests
 // Built by extension/build.mjs into content.js.
 import { IS_TOP, S, alive, booted, every, on, sleep, stop } from './core.js';
+import { setAway } from './away.js';
 import { bg, kvChanged, kvGet, loadKv } from './rpc.js';
 import { host, render, syncDock } from './badge.js';
 import { initView } from './console.js';
@@ -24,6 +25,7 @@ async function boot() {
   }
   const t = await init();
   S.tab = t.tab;
+  setAway(t.away);
   if (!IS_TOP) return frameState(t);
   S.bind = t.bind; S.console = t.console;
   initView(t.view);
@@ -57,6 +59,7 @@ else {
   chrome.storage.onChanged.addListener(kvChanged);
   chrome.runtime.onMessage.addListener((m) => {
     if (m.state && !IS_TOP) frameState(m.state);
+    if ('away' in m) setAway(m.away);
     if (m.tabsChanged && IS_TOP) tabsChanged();
   });
   start().catch((e) => { if (alive()) console.error('[elitra]', e); });

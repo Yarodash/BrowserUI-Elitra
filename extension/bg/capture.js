@@ -1,4 +1,5 @@
 // Screenshots for the bridge (op screenshot): the worker captures the tab and uploads the PNG itself, the page never sees it.
+import { hold, release, send } from './debugger.js';
 import { bridgeJson } from './net.js';
 
 // How a tab is captured:
@@ -10,7 +11,7 @@ import { bridgeJson } from './net.js';
 //   window (measured 0.1-1 s; the same fix in Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251,
 //   yetone/magpie#9008; with it a minimized window was captured too in one report, not in another).
 //   fromSurface:false is refused for extensions.
-//   While attached Chrome shows the bar «BrowserUI Elitra started debugging this browser»; we detach at once.
+//   While attached Chrome shows the bar «BrowserUI Elitra started debugging this browser»; we let go at once (debugger.js).
 const MAX_SHOT_PX = 16384;  // GPU texture limit: a full page is cut at this height (in device pixels)
 
 export function withTimeout(promise, ms, what) {
@@ -20,17 +21,16 @@ export function withTimeout(promise, ms, what) {
 }
 
 async function captureDebugger(tabId, opts) {
-  const target = { tabId };
   try {
-    await chrome.debugger.attach(target, '1.3');
+    await hold(tabId, 'shot');
   } catch (e) {
     throw new Error('не удалось подключить отладчик к вкладке: ' + ((e && e.message) || e) + ' (её уже отлаживает другое расширение?)');
   }
-  const cmd = (method, params, ms = 10000) => withTimeout(chrome.debugger.sendCommand(target, method, params || {}), ms,
+  const cmd = (method, params, ms = 10000) => withTimeout(send(tabId, method, params), ms,
     method + ': нет ответа за ' + ms / 1000 + ' с');
   const onEvent = (src, method, params) => {  // ack every frame, or the screencast stops after the first one
     if (src.tabId === tabId && method === 'Page.screencastFrame') {
-      chrome.debugger.sendCommand(target, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+      send(tabId, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
     }
   };
   chrome.debugger.onEvent.addListener(onEvent);
@@ -66,8 +66,8 @@ async function captureDebugger(tabId, opts) {
     return { data: r.data, method: opts.fullPage ? 'debugger-full' : 'debugger', truncated };
   } finally {
     chrome.debugger.onEvent.removeListener(onEvent);
-    await chrome.debugger.sendCommand(target, 'Page.stopScreencast').catch(() => {});
-    await chrome.debugger.detach(target).catch(() => {});
+    await send(tabId, 'Page.stopScreencast').catch(() => {});
+    await release(tabId, 'shot');
   }
 }
 

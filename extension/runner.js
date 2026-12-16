@@ -398,7 +398,7 @@
     // reduced motion: one still frame fn(0, 0). Returns a stop function.
     const loop = (fn, target) => {
       let rq = 0, last = 0, seen = true, on = true;
-      const go = () => on && seen && !document.hidden && !reduced();
+      const go = () => on && seen && !document.hidden && document.documentElement.getAttribute('data-cb-away') !== 'hidden' && !reduced();
       const frame = (t) => {
         rq = 0;
         const dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
@@ -413,8 +413,9 @@
       const io = target ? new IntersectionObserver((es) => { seen = es.some((x) => x.isIntersecting); kick(); }) : null;
       if (io) io.observe(resolve(target));
       document.addEventListener('visibilitychange', kick);
+      window.addEventListener('cb-away', kick);  // a bound tab is kept awake, for the page it is always visible (bg/awake.js)
       kick();
-      return add(() => { on = false; cancelAnimationFrame(rq); rq = 0; if (io) io.disconnect(); document.removeEventListener('visibilitychange', kick); });
+      return add(() => { on = false; cancelAnimationFrame(rq); rq = 0; if (io) io.disconnect(); document.removeEventListener('visibilitychange', kick); window.removeEventListener('cb-away', kick); });
     };
     // a canvas w x h (CSS px) with a DPR-sized backing store: c.g = its context (2d: already scaled), c.w, c.h, c.dpr
     const canvas = (w, h, opt) => {

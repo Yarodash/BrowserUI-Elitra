@@ -10,6 +10,7 @@
 // Looks: xterm's own CSS and TERM_CSS go into the console's document as one more constructable stylesheet (ensureTermSheet).
 import { useContext, useEffect, useRef, useState } from 'react';
 import { FontCtx } from './fontscale.js';
+import { isSeen, isUsed, onSeen } from './seen.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import XTERM_CSS from '@xterm/xterm/css/xterm.css' with { type: 'text' };
@@ -170,7 +171,7 @@ export function TermView({ store, s, id, t, onChat }) {
       onError: setErr,
       onGone: () => setErr('этой сессии в хосте больше нет'),
     };
-    const want = () => doc.visibilityState === 'visible' && !!boxRef.current && boxRef.current.offsetWidth > 0;
+    const want = () => isSeen(doc) && !!boxRef.current && boxRef.current.offsetWidth > 0;
     const sync = () => {
       if (want()) { if (!st.conn) st.conn = createTermConn(api, id, cb, store.termSocket); } else if (st.conn) { st.conn.close(); st.conn = null; }
     };
@@ -201,16 +202,16 @@ export function TermView({ store, s, id, t, onChat }) {
     const ro = new ResizeObserver(() => {
       sync();
       clearTimeout(timer);
-      timer = setTimeout(() => { if (doc.hasFocus()) claim(); }, 80);
+      timer = setTimeout(() => { if (isUsed(doc)) claim(); }, 80);
     });
     ro.observe(boxRef.current);
-    doc.addEventListener('visibilitychange', sync);
+    const offSeen = onSeen(doc, sync);
     sync();
     return () => {
       x.current = null;
       clearTimeout(timer);
       ro.disconnect();
-      doc.removeEventListener('visibilitychange', sync);
+      offSeen();
       if (term.textarea) term.textarea.removeEventListener('focus', onFocus);
       if (st.conn) st.conn.close();
       subs.forEach((d) => d.dispose());
@@ -242,7 +243,7 @@ export function TermView({ store, s, id, t, onChat }) {
     let on = true, timer = null;
     const load = async () => {
       if (!on) return;
-      if (doc.visibilityState === 'visible') {
+      if (isSeen(doc)) {
         try { const r = await store.termSubagents(id); if (on) setAgents(Array.isArray(r.subagents) ? r.subagents : []); } catch (_) { /* the next round */ }
       }
       if (on) timer = setTimeout(load, 4000);
