@@ -537,12 +537,13 @@ class ScreenshotTest(unittest.TestCase):
         bb.LOG_DIR = pathlib.Path(cls.tmp.name)
         bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
         cls.old_shots, bb.SHOTS = bb.SHOTS, pathlib.Path(cls.tmp.name) / "shots"
+        cls.old_files, bb.FILES_LOG = bb.FILES_LOG, pathlib.Path(cls.tmp.name) / "files.jsonl"
         cls.srv = bb.make_server(free_port())
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
-        bb.SHOTS = cls.old_shots
+        bb.SHOTS, bb.FILES_LOG = cls.old_shots, cls.old_files
         cls.srv.shutdown()
         cls.srv.server_close()
         cls.tmp.cleanup()
@@ -606,6 +607,23 @@ class ScreenshotTest(unittest.TestCase):
         res = bb.send({"op": "screenshot", "timeout": 5})
         t.stop = True
         self.assertFalse(res["ok"])
+
+
+class SavedFilesTest(unittest.TestCase):
+    def test_names(self):
+        for bad, good in (("../../a.txt", "_.._a.txt"), ("a/b\\c:d.png", "a_b_c_d.png"), ("con.txt", "_con.txt"), ("  x. ", "x"), ("a\u202egnp.exe", "a_gnp.exe"), (None, "")):
+            self.assertEqual(bb.safe_name(bad), good)
+        self.assertEqual(len(bb.safe_name("я" * 300 + ".pdf")), 120)
+        self.assertTrue(bb.safe_name("я" * 300 + ".pdf").endswith(".pdf"))
+
+    def test_claim_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as d:
+            got = []
+            for _ in range(3):
+                p, f = bb.claim(pathlib.Path(d) / "sub" / "a.png")
+                f.close()
+                got.append(p.name)
+            self.assertEqual(got, ["a.png", "a (2).png", "a (3).png"])
 
 
 class UploadPathsTest(unittest.TestCase):

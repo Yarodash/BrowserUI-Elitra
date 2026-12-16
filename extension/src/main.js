@@ -11,6 +11,7 @@ import { initView } from './console.js';
 import { emit, listen } from './events.js';
 import { frameAt, frameState, joinNow } from './frames.js';
 import { announce, tabsChanged } from './pagebus.js';
+import { grab } from './save.js';
 import { addStyle, startScripts, syncCss } from './scripts.js';
 import { startShared } from './share.js';
 
@@ -63,6 +64,7 @@ else {
     if ('away' in m) setAway(m.away);
     if ('listen' in m) listen(m.listen);
     if (m.frameAt && !IS_TOP) frameAt(m.frameAt);
+    if (m.grab) grab(m.grab, m.key);
     if (m.join && !IS_TOP) joinNow();
     if (m.tabsChanged && IS_TOP) tabsChanged();
   });

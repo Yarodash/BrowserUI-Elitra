@@ -10,19 +10,19 @@ import * as tabs from './tabs.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const yes = (v) => v === true || v === 1 || /^(1|true|yes|on)$/i.test(String(v ?? ''));
-async function until(ms, fn, step = 100) { for (const end = Date.now() + ms; ; await sleep(step)) { if (await fn()) return true; if (Date.now() >= end) return false; } }
+export async function until(ms, fn, step = 100) { for (const end = Date.now() + ms; ; await sleep(step)) { if (await fn()) return true; if (Date.now() >= end) return false; } }
 
 // passwords and keys never leave Chrome: ***
 const SECRET = '[\\w.-]*(?:token(?!s)|secret|passw|api[-_]?key|auth(?!or)|session|signature|credential|jwt|cookie)[\\w.-]*|otp|sig';
 const IN_QUERY = new RegExp(`([?&#;](?:${SECRET}|key|code|state)=)[^&#\\s]+`, 'gi'), IN_JSON = new RegExp(`("(?:${SECRET})"\\s*:\\s*)"(?:[^"\\\\]|\\\\.)+"`, 'gi');
 const BEARER = /\b(bearer\s+)[\w.~+/=-]{8,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/gi;
-const hide = (s) => String(s ?? '').replace(IN_QUERY, '$1***').replace(IN_JSON, '$1"***"').replace(BEARER, (m, b) => (b || '') + '***');
+export const hide = (s) => String(s ?? '').replace(IN_QUERY, '$1***').replace(IN_JSON, '$1"***"').replace(BEARER, (m, b) => (b || '') + '***');
 
 // ---- alert, confirm, prompt, «leave the page?»: Yarik answers in Chrome or Claude with op dialog, whoever is first
 const dialogs = new Map(), openFns = [];  // tabId -> {kind, text}
 export const dialogOf = (tabId) => dialogs.get(tabId) || null;
 export const onDialog = (fn) => openFns.push(fn);
-const tellClaude = (tabId, event) => {
+export const tellClaude = (tabId, event) => {
   const t = tabs.get(tabId);
   if (t && t.shared) bridge('POST', '/event', { tab: t.id, frame: 'top', events: [event] }, 10000).catch(() => {});
 };
@@ -33,7 +33,6 @@ onEvent(undefined, (method, p, s, tabId) => {
     tellClaude(tabId, { type: 'dialog', kind: p.type, text: d.text });
     for (const fn of openFns) fn(tabId, d);
   } else if (method === 'Page.javascriptDialogClosed') dialogs.delete(tabId);
-  else if (method === 'Page.downloadWillBegin') download(tabId, p);
 });
 chrome.debugger.onDetach.addListener(({ tabId }) => dialogs.delete(tabId));
 async function dialogOp(tabId, { accept, text }) {
@@ -43,16 +42,6 @@ async function dialogOp(tabId, { accept, text }) {
   await send(tabId, 'Page.handleJavaScriptDialog', { accept: ok, ...(text === undefined ? {} : { promptText: String(text) }) }, d.session);
   dialogs.delete(tabId);
   return { answered: ok ? 'accept' : 'dismiss', kind: d.kind, text: d.text };
-}
-
-// ---- a download of the tab: where the file is
-async function download(tabId, { url, suggestedFilename }) {
-  let item;
-  await until(10 * 60000, async () => {
-    [item] = await chrome.downloads.search({ url, orderBy: ['-startTime'], limit: 1 });
-    return item && item.state !== 'in_progress';
-  }, 1000);
-  tellClaude(tabId, { type: 'download', url: clip(hide(url), 300), state: item ? item.state : 'unknown', path: (item && item.filename) || suggestedFilename });
 }
 
 // ---- the console of the page since it was loaded

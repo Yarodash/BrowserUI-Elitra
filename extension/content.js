@@ -2313,6 +2313,89 @@
     return { source: el2 ? nameOf(el2) : "window (no video on the page)", frames: out };
   }
 
+  // extension/src/save.js
+  var PIECE = 3 << 20;
+  var asUrl = (blob) => new Promise((ok, bad) => {
+    const f = new FileReader();
+    f.onload = () => ok(f.result);
+    f.onerror = () => bad(f.error);
+    f.readAsDataURL(blob);
+  });
+  async function grab(url, key) {
+    if (!url.startsWith("blob:" + location.origin + "/")) return;
+    try {
+      const blob = await (await fetch(url)).blob();
+      for (let i = 0; i === 0 || i < blob.size; i += PIECE) {
+        await bg("part", { key, data: (await asUrl(blob.slice(i, i + PIECE))).split(",")[1] || "", type: blob.type, last: i + PIECE >= blob.size });
+      }
+    } catch (e) {
+      bg("part", { key, error: "the page has thrown the file away already" }).catch(() => {
+      });
+    }
+  }
+  async function sourceOf(el2) {
+    const tag = el2.tagName.toLowerCase();
+    if (tag === "picture" && el2.querySelector("img")) return sourceOf(el2.querySelector("img"));
+    if (tag === "img" || tag === "input" && el2.type === "image") return { url: el2.currentSrc || el2.src, image: true };
+    if (tag === "video" || tag === "audio") {
+      const url = el2.currentSrc || el2.src;
+      if (!url || /^blob:/.test(url)) throw new Error("this player gets its video as a stream, there is no file to save; its pictures: op video");
+      return { url };
+    }
+    if (tag === "canvas") {
+      let b = null;
+      try {
+        b = await new Promise((r) => el2.toBlob(r));
+      } catch (e) {
+      }
+      if (!b) throw new Error("the site does not let this canvas be read: take a screenshot");
+      return { url: await asUrl(b), name: (el2.id || "canvas") + ".png" };
+    }
+    if (tag === "svg") {
+      const c = el2.cloneNode(true);
+      c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      return { url: await asUrl(new Blob([new XMLSerializer().serializeToString(c)], { type: "image/svg+xml" })), name: (el2.id || "drawing") + ".svg" };
+    }
+    if (tag === "a" && /^(https?|blob|data):/.test(el2.href) && el2.href.split("#")[0] !== location.href.split("#")[0]) return { url: el2.href, link: !el2.hasAttribute("download"), name: el2.download };
+    if (/^(iframe|embed|object)$/.test(tag)) return { url: el2.src || el2.data };
+    if (/^(a|button|input|label|summary)$/.test(tag) || el2.closest("button,[role=button],a")) return null;
+    const inner = el2.querySelectorAll("img,video,canvas"), back2 = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(el2).backgroundImage);
+    return inner.length === 1 ? sourceOf(inner[0]) : back2 ? { url: back2[1], image: true } : null;
+  }
+  async function press2(el2, cmd) {
+    const text = squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || el2.title || ""), b = el2.closest("button,input,[role=button]");
+    if (b && looksLikeSend(b) && !/download|export|save|print|скач|загруз|завантаж|експорт|экспорт|сохран|збере|pobierz|pdf|csv|xlsx?|docx?|zip/i.test(text)) throw new Error("refused: a send / submit button («" + clip(text, 60) + "»): Yarik presses it himself");
+    const since = await bg("expect");
+    await realClick({ selector: cmd.selector, real: true });
+    return bg("caught", { since, ms: Math.max(5, (Number(cmd.timeout) || 120) - 15) * 1e3 });
+  }
+  async function saveOp(cmd) {
+    if (cmd.url) return { files: [await bg("save", { url: new URL(cmd.url, location.href).href, name: cmd.name })] };
+    const many = as_bool(cmd.all), els = many ? all(cmd.selector) : [findTarget(cmd.selector)], files = [], errors = [], seen = /* @__PURE__ */ new Set();
+    if (!els.length) throw new Error("not found: " + cmd.selector);
+    actionGlow(els[0], "сохраняю файл");
+    for (const el2 of els.slice(0, 100)) {
+      try {
+        const s = await sourceOf(el2);
+        if (s && seen.has(s.url)) continue;
+        if (s && !s.url) throw new Error("an empty address in <" + el2.tagName.toLowerCase() + ">");
+        if (!s && many) throw new Error("no file in <" + el2.tagName.toLowerCase() + ">");
+        if (s) seen.add(s.url);
+        let f = s && await bg("save", { ...s, name: cmd.name || s.name });
+        if (!f || f.page) {
+          if (many) throw new Error("a page, not a file: " + clip(s.url, 120));
+          f = await press2(el2, cmd);
+        }
+        files.push(f);
+      } catch (e) {
+        if (!many) throw e;
+        errors.push(clip(e.message, 200));
+      }
+    }
+    if (!files.length) throw new Error("nothing saved: " + errors.slice(0, 3).join("; "));
+    return { files, ...errors.length ? { failed: errors.length, errors: errors.slice(0, 10) } : {}, ...els.length > 100 ? { left: els.length - 100 } : {} };
+  }
+
   // extension/src/ops.js
   async function probe(cmd) {
     if (!IS_TOP) throw new Error("probe: top page only");
@@ -2465,6 +2548,8 @@
         return dragOp(cmd);
       case "video":
         return videoOp(cmd);
+      case "save":
+        return saveOp(cmd);
       case "upload":
         actionGlow(null, "загружаю файл");
         return cmd.paths ? uploadFiles(cmd) : upload(cmd.selector, cmd.path);
@@ -3061,14 +3146,14 @@
     });
     publishConsole();
   }
-  async function openConsole(press2) {
+  async function openConsole(press3) {
     if (!consoleLoaded()) {
       flash("открываю…", null, 12e4);
       await booted.ready;
     }
     if (consoleLoaded()) {
       if (S.note === "открываю…") flash("");
-      if (press2) pressIts(press2);
+      if (press3) pressIts(press3);
       else if (!S.view.open) {
         if (PS.state[ELITRA_ID] === "running") toggle();
         else setPrefs({ open: true });
@@ -3078,13 +3163,13 @@
     S.console = true;
     bg("keep", { console: true }).catch(() => {
     });
-    setPrefs({ open: !press2 });
+    setPrefs({ open: !press3 });
     if (!myScripts().some((s) => s.id === ELITRA_ID)) await syncScripts();
     const m = await scriptAction(ELITRA_ID, "run");
     S.plain = m.state === "error";
     if (!S.plain) {
       flash("");
-      if (press2) pressIts(press2);
+      if (press3) pressIts(press3);
     } else if (S.noScripts) flash("");
     else flash("консоль не открылась: " + clip(m.error, 100));
   }
@@ -3776,7 +3861,7 @@
       const r = x.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     };
-    const press2 = (x) => x.click();
+    const press3 = (x) => x.click();
     try {
       const a = d.arg;
       switch (d.op) {
@@ -3890,7 +3975,7 @@
           const all2 = [...scope.querySelectorAll(String(q.sel))];
           const x = q.text != null ? all2.find((y) => (y.textContent || "").trim().replace(/\s+/g, " ") === String(q.text)) : all2[Number(q.i) || 0];
           if (!x) return answer({ error: "nothing to click" });
-          press2(x);
+          press3(x);
           return answer({ r: true });
         }
         default:
@@ -4084,6 +4169,7 @@
       if ("away" in m) setAway(m.away);
       if ("listen" in m) listen(m.listen);
       if (m.frameAt && !IS_TOP) frameAt(m.frameAt);
+      if (m.grab) grab(m.grab, m.key);
       if (m.join && !IS_TOP) joinNow();
       if (m.tabsChanged && IS_TOP) tabsChanged();
     });

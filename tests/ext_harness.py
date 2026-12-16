@@ -92,6 +92,12 @@ class Site(BaseHTTPRequestHandler):
         if path in self.pages:
             html = self.pages[path]
             html = html(port) if callable(html) else html
+            if isinstance(html, tuple):  # a file: (headers, bytes)
+                self.send_response(200)
+                for k, v in {**html[0], "Content-Length": str(len(html[1]))}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                return self.wfile.write(html[1])
         elif path.startswith(("/p/", "/strict/")):
             html = (f"<!doctype html><title>{name}</title><h1>{name}</h1><input id=q aria-label=Query><button id=b>Press me</button>"
                     f"<a id=plain href='/p/plain'>plain</a> <a id=blank href='/p/blank' target=_blank rel='noopener noreferrer'>blank</a> "
@@ -446,8 +452,8 @@ class BridgeExtTest(ExtTest):
         sys.path.insert(0, str(ROOT / "bridge"))
         import elitra_bridge as bb
         cls.bb = bb
-        old = (bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS)
-        bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.USER_EVENTS, bb.SHOTS = (cls.work / n for n in ("page-scripts", "logs", "user_events.json", "shots"))
+        old = (bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS, bb.FILES, bb.FILES_LOG)
+        bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.USER_EVENTS, bb.SHOTS, bb.FILES, bb.FILES_LOG = (cls.work / n for n in ("page-scripts", "logs", "user_events.json", "shots", "files", "files.jsonl"))
         bb.EVENT_LOG = bb.LOG_DIR / "bridge-events.jsonl"
         bb.log = lambda *a: None
         srv = bb.make_server(free_port())
@@ -457,7 +463,7 @@ class BridgeExtTest(ExtTest):
         def stop():
             srv.shutdown()
             srv.server_close()
-            bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS = old
+            bb.PAGE_SCRIPTS, bb.LOG_DIR, bb.EVENT_LOG, bb.USER_EVENTS, bb.SHOTS, bb.FILES, bb.FILES_LOG = old
         cls.addClassCleanup(stop)
 
     def setUp(self):

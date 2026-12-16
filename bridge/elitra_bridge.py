@@ -21,6 +21,8 @@ select {selector, value | text}, check {selector, checked},
 upload {selector, path under cv/ | paths}, scroll {selector | dx, dy}, wait {ms}, eval {js}.
 With a real mouse and keyboard (the extension's debugger, extension/bg/input.js): click {real | button, double, modifiers | x, y}, press {key, selector?},
 keys {text, selector?, slowly?, submit?}, drag {from, to | dx, dy}, upload {paths}; video {frames, interval, selector?}: a burst of pictures.
+save {selector | url, all?, name?, to?}: a picture, a linked file or what a «Download» button gives -> uploads/files/<session>/ or `to`; answers
+full paths. files {limit, all, wait}: everything saved so far, with full paths.
 Done by the extension itself, for the tab (bg/inspect.js): dialog {accept, text}, console {level, limit, clear}, network {filter, request, all, limit, clear,
 reload, off}, idle {timeout}, history {go: back | forward | reload}, show, tree {grep, selector, depth},
 listen {events, selector, off}: further DOM events as events `dom`. docs/BRIDGE.md «DevTools ops».
@@ -57,6 +59,7 @@ import collections
 import io
 import itertools
 import json
+import mimetypes
 import hashlib
 import os
 import pathlib
@@ -95,14 +98,18 @@ HOLD_S = 25                   # the longest long poll (the extension asks for 20
 DEFAULT_TIMEOUT = 20
 KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "download", "launch", "selection", "bind"}
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation", "dom"}
-SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll", "press", "keys", "drag", "video"}
+SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll", "press", "keys", "drag", "video", "save"}
+SLOW_OPS = {"save", "video", "upload", "keys"}  # not cut to 6 s in a frame
 WORKER_OPS = {"dialog", "console", "network", "idle", "history", "show", "tree", "listen"}  # the extension does them itself (bg/inspect.js), for the whole tab
 EXT_OPS = {"screenshot", "ext_reload"}   # ops of the extension itself, not of the page
 BROWSER_OPS = {"open", "close", "group"}  # tabs and tab groups: see browser_command
 EXT_TIMEOUT = 45                         # a full-page capture of a big page takes a while
-TIMEOUTS = {**dict.fromkeys(EXT_OPS | {"video", "tree", "network", "upload"}, EXT_TIMEOUT), "keys": 60, "idle": 10}
+TIMEOUTS = {**dict.fromkeys(EXT_OPS | {"video", "tree", "network", "upload"}, EXT_TIMEOUT), "keys": 60, "idle": 10, "save": 120}
 # op upload: files that must never go to a website, whoever asks
 SECRET_FILE = re.compile(r"(^|[\\/])(\.env[^\\/]*|\.ssh|\.aws|\.gnupg|\.claude|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*|[^\\/]*credentials?[^\\/]*|[^\\/]*\.(pem|key|pfx|p12|kdbx|ppk)|login data|cookies|local state)([\\/]|$)", re.I)
+FILES = ROOT / "uploads" / "files"       # what Claude saves from sites: <its session's name>/<file> (save_upload)
+FILES_LOG = DATA / "files.jsonl"         # … and where everything went (op files)
+MAX_SAVE = 4_000_000_000
 SHOTS = ROOT / "uploads" / "shots"       # screenshots: <tab>-<YYYYmmdd-HHMMSS>.png
 MAX_BODY = 5_000_000
 MAX_SHOT = 80_000_000                    # /shot: base64 PNG of a full page can be tens of MB
@@ -1203,6 +1210,8 @@ def handle_events(body):
                     t["url"], t["title"] = str(ev.get("url", "")), str(ev.get("title", ""))
                 if typ in ("share", "active", "page", "click", "input", "selection"):
                     t["active_at"] = now  # commands without --tab go to the tab Yarik used last
+                if typ == "download":
+                    download_event(tab, ev)
                 if typ == "bind" and frame == "top":  # the tab was bound to a session / unbound
                     set_owner(t, ev.get("session"), ev.get("label"), now)
             out = {"type": typ, "tab": tab, "frame": frame}
@@ -1366,7 +1375,7 @@ def dispatch(tab, frame, cmd, timeout):
         return res
     res = {}
     for i, k in enumerate(keys):
-        res = send_to(k, cmd, timeout if i == 0 else min(timeout, 6))
+        res = send_to(k, cmd, timeout if i == 0 or op in SLOW_OPS else min(timeout, 6))
         if res.get("ok") or not str(res.get("error", "")).startswith("not found"):
             return res
     return res
@@ -1411,7 +1420,165 @@ def save_shot(body):
     with cv:
         if cid in pending:
             pending[cid]["shot"] = info
+    remember("screenshot", path, tab, len(raw), "image/png")
     return 200, {"ok": True, **info}
+
+
+# ---- files from sites: one folder, and a list of everything saved with full paths (op files): nobody has to search the disk
+saved = collections.deque(maxlen=1000)  # {ts, kind: save | download | screenshot, path, size, type, url, tab, session, label}; kept in data/files.jsonl
+coming = {}  # (tab, url) -> {"name", "at"}: downloads on their way
+news = {}    # tab -> files that came by themselves (a click started the download): the next result for the tab tells of them
+_saved_loaded = []
+RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.I)
+SUFFIX = {"image/webp": ".webp", "image/avif": ".avif", "image/jpeg": ".jpg", "image/svg+xml": ".svg", "text/plain": ".txt", "application/json": ".json", "video/mp4": ".mp4"}
+
+
+def safe_name(s, n=120):
+    """A file or folder name Windows takes, out of whatever a site calls it."""
+    s = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]+', "_", str(s or "")).strip(" .")
+    if len(s) > n:
+        p = pathlib.PurePath(s)
+        s = p.stem[:n - len(p.suffix[:12])] + p.suffix[:12]
+    return "_" + s if RESERVED.match(s) else s
+
+
+def claim(path):
+    """Creates `path`, or «name (2).ext» … if there is one already. -> (path, open file)"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for n in itertools.count(1):
+        p = path if n == 1 else path.with_name(f"{path.stem} ({n}){path.suffix}")
+        try:
+            return p, p.open("xb")
+        except FileExistsError:
+            continue
+
+
+def _note(rec):  # caller holds cv
+    if not _saved_loaded:
+        _saved_loaded.append(1)
+        try:
+            for line in FILES_LOG.read_text(encoding="utf-8").splitlines()[-saved.maxlen:]:
+                saved.append(json.loads(line))
+        except (OSError, ValueError):
+            pass
+    if rec:
+        saved.append(rec)
+        try:
+            FILES_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with FILES_LOG.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError as e:
+            log("files.jsonl:", e)
+
+
+def remember(kind, path, tab, size=None, type_="", url="", name=""):
+    """Note a saved file of a tab's session. -> its record"""
+    with cv:
+        t = tabs.get(tab) or {}
+        rec = {"ts": now_iso(), "kind": kind, "path": str(path), "size": size, "type": type_, "url": clip(url, 300), "tab": tab,
+               "session": t.get("owner", ""), "label": t.get("owner_label", ""), **({"name": name} if name else {})}
+        _note(rec)
+    return rec
+
+
+def brief_file(r):
+    return {k: r[k] for k in ("path", "size", "type", "url", "kind", "ts") if r.get(k)}
+
+
+def save_upload(q, stream, length):
+    """POST /save?tab&name&type&url&kind with the raw bytes, from the extension (bg/files.js)."""
+    tab = q.get("tab", "")
+    with cv:
+        t = dict(alive_tabs().get(tab) or {})
+    if not t:
+        stream.read(min(length, 65536))
+        return 403, {"ok": False, "error": "no such shared tab"}
+    type_, name = q.get("type", "").split(";")[0].strip().lower(), safe_name(q.get("name"))
+    suffix = SUFFIX.get(type_) or mimetypes.guess_extension(type_) or ""
+    if not name:
+        name = time.strftime("%Y%m%d-%H%M%S") + (suffix or ".bin")
+    elif not pathlib.PurePath(name).suffix:
+        name += suffix
+    path, f = claim(FILES / (safe_name(t.get("owner_label"), 60) or "shared") / name)
+    left = length
+    with f:
+        while left:
+            b = stream.read(min(left, 1 << 20))
+            if not b:
+                break
+            f.write(b)
+            left -= len(b)
+    if left:
+        path.unlink(missing_ok=True)
+        return 400, {"ok": False, "error": "cut off"}
+    if os.name == "nt":
+        try:  # «from the internet», as Chrome marks its downloads: Windows checks such programs, Office opens them read-only
+            with open(f"{path}:Zone.Identifier", "w", encoding="ascii") as z:
+                z.write("[ZoneTransfer]\nZoneId=3\n")
+        except OSError:
+            pass
+    rec = remember("download" if q.get("kind") == "download" else "save", path, tab, length, type_, q.get("url", ""), name)
+    if rec["kind"] == "download":
+        with cv:
+            news.setdefault(tab, []).append(brief_file(rec))
+    return 200, {"ok": True, "file": {k: rec[k] for k in ("path", "size", "type", "url") if rec.get(k)}}
+
+
+def download_event(tab, ev):
+    """A download of a tab began / ended (caller holds cv)."""
+    key, path = (tab, str(ev.get("url", ""))), str(ev.get("path", ""))
+    if ev.get("state") == "started":
+        coming[key] = {"name": path, "at": time.time()}
+        return
+    coming.pop(key, None)
+    if ev.get("state") == "complete" and FILES not in pathlib.Path(path).parents and os.path.isfile(path):  # Chrome put it somewhere else
+        news.setdefault(tab, []).append(brief_file(remember("download", path, tab, os.path.getsize(path), "", key[1])))
+
+
+def move_saved(res, to):
+    """op save with `to` (a folder, or a file name for a single file): from our folder to there."""
+    files = [f for f in (res.get("data") or {}).get("files", []) if f.get("path")]
+    dest = pathlib.Path(to)
+    one = len(files) == 1 and dest.suffix and not dest.is_dir()
+    for f in files:
+        src = pathlib.Path(f["path"])
+        if FILES not in src.parents or not src.is_file():
+            continue
+        with cv:
+            old = next((r for r in reversed(saved) if r["path"] == str(src)), {})
+        try:
+            p, h = claim(dest if one else dest / (old.get("name") or src.name))
+            h.close()
+            shutil.move(src, p)  # over the empty file just claimed
+        except OSError as e:
+            f["error"] = f"not moved to {to}: {e}"
+            continue
+        f["path"] = str(p)
+        if old:
+            with cv:
+                _note({**old, "path": str(p)})
+
+
+def list_files(body, agent, aid):
+    """op files {limit, all, wait}: what was saved from sites, newest first; a session sees its own (by id or name) unless `all`."""
+    everyone, limit = as_bool(body.get("all", False)) or not aid, max(1, min(200, int(body.get("limit") or 20)))
+    name, end = str(agent.get("name") or ""), time.time() + min(60.0, float(body.get("wait") or 0))
+
+    def mine(r, sid, label):
+        return everyone or r.get(sid) == aid or (name and r.get(label) == name)
+    with cv:
+        _note(None)
+        while True:
+            way = [v["name"] for (t, _), v in coming.items() if time.time() - v["at"] < 1800 and mine(tabs.get(t, {}), "owner", "owner_label")]
+            if not way or time.time() >= end:
+                break
+            cv.wait(min(1.0, max(0.05, end - time.time())))
+        out, seen = [], set()
+        for r in reversed(saved):
+            if len(out) < limit and r["path"] not in seen and mine(r, "session", "label") and os.path.isfile(r["path"]):
+                seen.add(r["path"])
+                out.append({**brief_file(r), **({"label": r.get("label")} if everyone else {})})
+    return {"ok": True, "folder": str(FILES), "files": out, **({"coming": way} if way else {})}
 
 
 def session_info(sid):
@@ -1547,6 +1714,11 @@ def _run_command(body):
         return 200, set_script_auto(str(body.get("id", "")), body.get("auto", True))
     if op == "script_remove":
         return 200, remove_script(str(body.get("id", "")))
+    if op == "files":
+        return 200, list_files(body, agent if isinstance(agent, dict) else {}, aid)
+    to = str(body.pop("to", "") or "") if op == "save" else ""
+    if to and not os.path.isabs(to):
+        return 200, {"ok": False, "error": f"save: `to` is a full path (a folder, or a file name), not {to!r}"}
     if op in BROWSER_OPS:
         return browser_command(body, agent if isinstance(agent, dict) else {}, aid)
     requested = body.pop("tab", None)
@@ -1569,7 +1741,7 @@ def _run_command(body):
     frame = body.pop("frame", None)
     op = body.get("op")
     timeout = float(body.get("timeout") or TIMEOUTS.get(op, DEFAULT_TIMEOUT))
-    if op == "idle":  # it answers itself when the time is over
+    if op in ("idle", "save"):  # it answers itself when the time is over
         timeout += 3
     else:
         body.pop("timeout", None)
@@ -1585,6 +1757,12 @@ def _run_command(body):
     t0 = time.time()
     res = dispatch(tab, frame, body, timeout)
     res["tab"] = tab
+    if to and res.get("ok"):
+        move_saved(res, to)
+    with cv:
+        fresh = news.pop(tab, None)
+    if fresh and op != "save":
+        res["saved"] = fresh
     if aid:
         with cv:
             t = tabs.get(tab)
@@ -1720,6 +1898,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             self.rfile.read(min(length, 65536))  # closing with an unread body would reset the connection before the 403 is read
             return
+        if self.path.startswith("/save?"):  # a file of a site: raw bytes, straight to the disk
+            if length > MAX_SAVE:
+                return self._json(413, {"ok": False, "error": "too large"})
+            code, res = save_upload(dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query)), self.rfile, length)
+            return self._json(code, res)
         if length > (MAX_SHOT if self.path == "/shot" else MAX_BODY):
             return self._json(413, {"error": "too large"})
         try:
@@ -1919,7 +2102,7 @@ ARGS = {"navigate": ["url"], "open": ["url"], "close": ["tabs"], "text": ["selec
         "type": ["selector", "value"], "click": ["selector"], "hover": ["selector", "note"], "select": ["selector", "text"],
         "check": ["selector"], "upload": ["selector", "path"], "scroll": ["selector"], "wait": ["ms"],
         "eval": ["js"], "radio": ["name", "text"], "autofill-plan": ["url"], "bind": ["folder", "label"],
-        "press": ["key", "selector"], "keys": ["selector", "text"], "drag": ["from", "to"], "history": ["go"], "dialog": ["accept", "text"],
+        "press": ["key", "selector"], "keys": ["selector", "text"], "drag": ["from", "to"], "history": ["go"], "save": ["selector"], "files": ["limit"], "dialog": ["accept", "text"],
         "unbind": ["id"], "launch": ["id"], "script_save": ["name", "match"], "script_get": ["id"],
         "script_auto": ["id", "auto"], "script_remove": ["id"], "script": ["script", "action"]}
 

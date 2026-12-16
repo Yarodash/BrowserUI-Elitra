@@ -3,6 +3,7 @@
   python tests/test_devtools.py [-v]"""
 import base64
 import json
+import pathlib
 import time
 import unittest
 
@@ -22,7 +23,7 @@ LAB = """<!doctype html><title>lab</title><style>body{margin:10px;font:14px sans
 <input id=file type=file multiple> <input id=one type=file> <button id=pick onclick="hid.click()">Choose</button><input id=hid type=file style="display:none">
 <x-box id=host></x-box>
 <iframe src="http://localhost:%PORT%/inner" width=300 height=120 style="border:3px solid;padding:5px"></iframe>
-<iframe src="/small" width=120 height=50></iframe> <a id=save href="data:text/plain,hi" download=out.txt>save</a> <a id=blank href="/two" target=_blank rel=noopener>two</a>
+<iframe src="/small" width=120 height=50></iframe> <a id=blank href="/two" target=_blank rel=noopener>two</a>
 <script>
 const log = []; function say(x) { log.push(x); document.querySelector('#log').textContent = JSON.stringify(log); }
 const $ = (s) => document.querySelector(s);
@@ -44,8 +45,25 @@ VIDEO = """<!doctype html><title>video</title><canvas id=c width=320 height=180 
 document.querySelector('#v').srcObject = document.querySelector('#c').captureStream(25);</script>"""
 
 
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+FILES = """<!doctype html><title>files</title><img id=one src="/pic.png" width=50 height=50><div class=g><img src="/pic.png?2" width=20><img src="/pic.png?3" width=20><img src="/pic.png?2" width=20></div>
+<div id=back style="width:40px;height:40px;background:url(/pic.png?back)"></div><canvas id=draw width=30 height=30></canvas><svg id=vec width=20 height=20><circle r=5 /></svg>
+<a id=doc href="/report?token=SECRET">report</a> <a id=page href="/two">a page</a> <a id=onetime href="/once">once</a>
+<button id=blob>Export CSV</button> <button id=gone>Export gone</button> <form onsubmit="return false"><button id=send>Submit</button></form> <button id=later>Later</button> <button id=none>Download nothing</button>
+<script>const $ = (s) => document.querySelector(s); $('#draw').getContext('2d').fillRect(0, 0, 9, 9);
+const down = (revoke, name = 'таблица.csv') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['a,b'])); a.download = name; a.click(); if (revoke) URL.revokeObjectURL(a.href); };
+$('#blob').onclick = () => down(false); $('#gone').onclick = () => down(true); $('#later').onclick = () => setTimeout(down, 9500, false, 'later.csv');</script>"""
+once = []
+
+
+def one_time(port):  # a one-time address: the second request gets a page
+    once.append(1)
+    return ({"Content-Type": "application/zip", "Content-Disposition": "attachment; filename=once.zip"}, b"ZIP") if len(once) == 1 else "<p>expired"
+
+
 class DevTools(PlainTest):
-    PAGES = {"/lab": lambda port: LAB.replace("%PORT%", str(port)), "/inner": INNER, "/small": SMALL, "/video": VIDEO, "/two": "<!doctype html><title>two</title><p id=vis></p><script>setInterval(() => { vis.textContent = document.visibilityState; }, 50)</script>",
+    PAGES = {"/lab": lambda port: LAB.replace("%PORT%", str(port)), "/inner": INNER, "/small": SMALL, "/files": FILES, "/pic.png": ({"Content-Type": "image/png"}, PNG), "/once": one_time,
+             "/report": ({"Content-Type": "application/pdf", "Content-Disposition": "attachment; filename*=UTF-8''%D0%BE%D1%82%D1%87%D1%91%D1%82.pdf"}, b"%PDF-1"), "/video": VIDEO, "/two": "<!doctype html><title>two</title><p id=vis></p><script>setInterval(() => { vis.textContent = document.visibilityState; }, 50)</script>",
              "/api": json.dumps({"ok": True, "access_token": "SECRET456", "items": ["one"]}), "/leave": "<!doctype html><title>leave</title><button id=b>x</button><script>onbeforeunload = (e) => e.preventDefault()</script>"}
 
     @classmethod
@@ -54,6 +72,13 @@ class DevTools(PlainTest):
         first = cls().spawn("/two")  # the first bound tab also finds out whether Chrome shows its debugging bar: only then they are kept awake
         wait_for(lambda: cls.cmd(agent=A, op="text", selector="#vis", tab=first)["data"]["text"] == "visible", 30)
         time.sleep(0.5)
+
+    @classmethod
+    def launch(cls):  # «ask where to save each file», as Yarik has it: a download Chrome handles itself ends in a window nobody answers
+        prefs = cls.work / "profile" / "Default" / "Preferences"
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        prefs.write_text(json.dumps({"download": {"prompt_for_download": True}}))
+        super().launch()
 
     def setUp(self):
         self.tab = self.spawn("/lab")
@@ -226,10 +251,57 @@ class DevTools(PlainTest):
         self.assertEqual(self.do("listen", off=True)["listening"], [])
         self.bad("listen", "no such event", events=["mousemove"])
 
-    def test_download(self):
-        self.do("click", selector="#save")
-        got = wait_for(lambda: [e for e in self.events() if e["type"] == "download" and e["tab"] == self.tab], 15)
-        self.assertTrue(got and got[0]["state"] == "complete" and "out" in got[0]["path"], got)
+    def saved(self, **kw):
+        files = self.do("save", **kw)["files"]
+        for f in files:
+            self.assertTrue(pathlib.Path(f["path"]).is_file(), f)
+        return [pathlib.Path(f["path"]) for f in files]
+
+    def test_save(self):
+        self.do("navigate", url=self.site_url("/files"))
+        self.assertTrue(wait_for(lambda: self.tabs()[self.tab]["title"] == "files", 10))
+        [p] = self.saved(selector="#one")
+        self.assertEqual((p.name, p.read_bytes(), p.parent.parent.name), ("pic.png", PNG, "files"))
+        self.assertEqual(self.saved(selector="#one")[0].name, "pic (2).png")  # nothing is overwritten
+        self.assertEqual(len(self.saved(selector=".g img", all=True)), 2)  # the same picture once
+        self.assertEqual(self.saved(selector="#back")[0].read_bytes(), PNG)
+        self.assertTrue(self.saved(selector="#draw")[0].read_bytes().startswith(b"\x89PNG"))
+        self.assertIn("<circle", self.saved(selector="#vec")[0].read_text())
+        self.assertEqual(self.saved(url="/pic.png", name="../../evil:name.png")[0].name, "_.._evil_name.png")  # no way out of the folder
+        [p] = self.saved(selector="#doc")
+        self.assertEqual((p.name[:5], p.suffix, p.read_bytes()), ("отчёт", ".pdf", b"%PDF-1"))
+        proj = self.work / "proj-a" / "assets"
+        self.assertEqual(self.saved(selector="#one", to=str(proj)), [proj / "pic.png"])
+        self.assertEqual(self.saved(selector="#one", to=str(proj / "logo.png")), [proj / "logo.png"])
+        self.bad("save", "full path", selector="#one", to="assets")
+        self.bad("save", "refused", selector="#send")
+        self.bad("save", "no download began", selector="#none")
+        r = self.cmd(agent=A, op="files", limit=50)
+        self.assertEqual(r["files"][0]["path"], str(proj / "logo.png"))
+        self.assertTrue(all(pathlib.Path(f["path"]).is_file() for f in r["files"]))
+        self.assertNotIn("SECRET", json.dumps(r))
+        self.assertEqual(self.cmd(agent=B, op="files")["files"], [])  # another session sees its own
+
+    def test_downloads(self):
+        """What a click of Claude downloads lands in the known folder although Chrome is set to ask; the path comes by itself."""
+        self.do("navigate", url=self.site_url("/files"))
+        self.assertTrue(wait_for(lambda: self.tabs()[self.tab]["title"] == "files", 10))
+        [p] = self.saved(selector="#blob")  # a button: pressed, its download caught
+        self.assertEqual((p.name, p.read_text()), ("таблица.csv", "a,b"))
+        self.do("click", selector="#blob", real=True)  # a click (without a real one Chrome asks whether the site may download several files)
+        got = wait_for(lambda: self.cmd(agent=A, op="text", selector="title", tab=self.tab).get("saved"), 10, 0.5)
+        self.assertEqual((pathlib.Path(got[0]["path"]).name, got[0]["kind"]), ("таблица (2).csv", "download"))
+        self.do("click", selector="#doc", real=True)  # a link the server answers with an attachment
+        self.assertTrue(wait_for(lambda: "отчёт" in json.dumps(self.cmd(agent=A, op="files", wait=5)["files"][0], ensure_ascii=False), 10, 0.5))
+        self.assertTrue([e for e in self.events() if e["type"] == "download" and e["state"] == "complete" and e["path"].endswith(".csv")])
+        # what cannot be fetched a second time stays Chrome's: Yarik's window asks where to (here nobody is there, it is cancelled)
+        self.bad("save", "USER_CANCELED", selector="#gone", timeout=40)
+        self.assertEqual(self.saved(selector="#onetime")[0].name, "once.zip")  # a link is fetched once, not pressed as well
+        # a download nobody of us started: Chrome's alone, although a click of Claude was there some seconds before
+        self.do("click", selector="#later", real=True)
+        mine = len(self.cmd(agent=A, op="files", limit=50)["files"])
+        self.assertTrue(wait_for(lambda: [e for e in self.events() if e["type"] == "download" and e.get("path") == "later.csv" and e["state"] == "interrupted"], 25, 0.5))
+        self.assertEqual(len(self.cmd(agent=A, op="files", limit=50)["files"]), mine)
 
     def test_video(self):
         self.do("navigate", url=self.site_url("/video"))

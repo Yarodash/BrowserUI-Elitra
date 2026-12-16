@@ -5,6 +5,7 @@ import { acIntoView, acNote, acReduced, acType, acTypes, actionGlow, glowHide, g
 import { as_bool, find, findTarget, looksLikeSend, pickCombo, setEditable, setValue, snapshot, upload } from './dom.js';
 import { hoverOp, hvAway } from './hover.js';
 import { dragOp, keysOp, pressOp, realClick, uploadFiles, videoOp } from './real.js';
+import { saveOp } from './save.js';
 import { PS, addStyle, myScripts, scriptAction, syncScripts } from './scripts.js';
 
 // probe {selectors: [css], props?: [css property], into?: css, script?: id}: for each selector the number of matches
@@ -129,6 +130,7 @@ export async function run(cmd) {
     case 'keys': return keysOp(cmd);
     case 'drag': return dragOp(cmd);
     case 'video': return videoOp(cmd);
+    case 'save': return saveOp(cmd);
     case 'upload': actionGlow(null, 'загружаю файл'); return cmd.paths ? uploadFiles(cmd) : upload(cmd.selector, cmd.path);
     case 'screenshot':  // the worker captures the tab and gives the picture to the bridge, which answers with the saved file
       if (!IS_TOP) throw new Error('screenshot: top page only');

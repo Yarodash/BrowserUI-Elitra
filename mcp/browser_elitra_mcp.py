@@ -34,6 +34,7 @@ RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; pass
 LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
 REAL INPUT, when a plain click / fill does nothing: `click(real=true)` (also right, double, x/y), `press_key`, `type_text`, `drag`. Enter that sends a message or an application is Yarik's, like the button.
 DEBUG A SITE: `page_console` (errors), `network` (requests, bodies), `wait_for`, `history` (back, reload). A page stopped by alert / confirm: `dialog`. `video_frames`: watch a video.
+FILES of a site (pictures, documents, «Download» buttons): `save_file` → the full path, right away. Where did it go? `files` lists everything saved. Never search the disk.
 MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
 OWN TABS: `open_tab(url)` works with nothing shared (your tab group, in the background), `group_tabs`, `close_tabs`: close what you opened when done, Yarik's tabs only when asked.
 BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
@@ -48,7 +49,7 @@ mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
-            "open", "eval", "css", "screenshot", "script", "wait", "probe", "press", "keys", "drag", "video",
+            "open", "eval", "css", "screenshot", "script", "wait", "probe", "press", "keys", "drag", "video", "save", "files",
             "dialog", "console", "network", "idle", "history", "show", "tree", "listen"}
 # the bridge also routes by it: a tab bound to another session refuses them, without `tab` they go to this session's tab
 AGENT_OPS = PAGE_OPS | {"tabs", "close", "group"}  # tabs: `default` and `bound.yours` are this session's; close, group: its own tabs
@@ -61,6 +62,8 @@ def _call(cmd):
         cmd["agent"] = elitra.agent_info()
     if "timeout" in cmd:
         cmd["timeout"] = float(cmd["timeout"])
+    if cmd.get("op") == "save" and cmd.get("to"):
+        cmd["to"] = os.path.abspath(os.path.expanduser(str(cmd["to"])))  # relative to this session's project
     res = bb.send(cmd)
     if res.get("down"):
         started = bb.start()
@@ -299,6 +302,40 @@ async def upload(path: str = "", selector: str = "", paths: list[str] | None = N
     """Attach a file: one under cv/ (cv/CV.pdf) or any by its full path, `paths` for several. selector: the file input or the button
     that opens the chooser; without it the CV-looking input. Only files Yarik meant for this site; keys and passwords are refused."""
     return await run({"op": "upload", "path": path, "paths": paths, "selector": selector, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def save_file(what: str | list[str], all: bool = False, to: str = "", name: str = "", tab: str = "", frame: str = "", timeout: float = 120) -> str:
+    """Save files of the site to the disk and get their full paths. what: a URL, or a selector / visible text of a picture, video, canvas,
+    svg, link to a file, or of the button that downloads (it is pressed, the download is caught); a list for several; all=True:
+    every match of the selector (a gallery, ≤ 100). With the site's cookies, also in a background tab.
+    to: a folder or a file name, relative to your project (e.g. `assets/`); default D:/BrowserUI-Elitra/uploads/files/<your session>/.
+    An existing file is never overwritten: «name (2)»."""
+    lines, bad = [], 0
+    for w in [what] if isinstance(what, str) else what:
+        key = "url" if re.match(r"(https?|data|blob):", w, re.I) else "selector"
+        r = await anyio.to_thread.run_sync(_call, {"op": "save", key: w, "all": all or None, "to": to, "name": name, **target(tab, frame, timeout)})
+        d = r.get("data") or {}
+        if not r.get("ok"):
+            bad += 1
+            lines.append(f"ERROR {w[:120]}: {r.get('error')}")
+        lines += [f"{f['path']}  ({f.get('size')} bytes, {f.get('type') or '?'})" + (f"  ERROR {f['error']}" if f.get("error") else "") if "path" in f
+                  else f"{f.get('coming')}: {f.get('note')}" for f in d.get("files", [])]
+        lines += [f"not saved: {e}" for e in d.get("errors", [])]
+        if d.get("left"):
+            lines.append(f"{d['left']} more matches left out (100 at a time)")
+    return "\n".join(lines)
+
+
+@mcp.tool()
+async def files(limit: int = 20, everyone: bool = False, wait: float = 0) -> str:
+    """Where things were saved: full paths of your files from sites (save_file, downloads your clicks started, Yarik's downloads in your
+    tabs, screenshots), newest first. everyone: of all sessions. wait: up to so many seconds for downloads still on their way."""
+    r = await anyio.to_thread.run_sync(_call, {"op": "files", "limit": limit, "all": everyone, "wait": wait})
+    if not r.get("ok"):
+        return json.dumps(r, ensure_ascii=False)
+    lines = [f"{f['ts'][5:16]} {f['kind']}  {f['path']}  ({f.get('size')} bytes)" + (f" {f['label']}" if f.get("label") else "") for f in r["files"]]
+    return "\n".join([*(f"on its way: {n}" for n in r.get("coming", [])), *(lines or ["nothing saved yet"]), f"folder: {r['folder']}"])
 
 
 @mcp.tool()

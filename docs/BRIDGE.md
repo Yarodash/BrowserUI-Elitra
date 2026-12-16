@@ -155,7 +155,7 @@ registered handlers or slots counts as running even without a stop function. Exa
 ## MCP server
 
 `mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`, `hover`,
-`press_key`, `type_text`, `drag`, `dialog`, `page_console`, `network`, `wait_for`, `history`, `show_tab`, `video_frames`, `listen`,
+`press_key`, `type_text`, `drag`, `dialog`, `page_console`, `network`, `wait_for`, `history`, `show_tab`, `video_frames`, `listen`, `save_file`, `files`,
 `select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `close_tabs`, `group_tabs`, `eval_js`, `css`, `screenshot`, `command`, `status`,
 `launchers`, `bind_folder`, `unbind_folder`, `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`,
 `script_run`); every tool starts the Browser Elitra server if it is down. It runs from the project's
@@ -324,7 +324,7 @@ One JSON per line: `seq`, `ts`, `type`, `tab`, `frame` (`top` or a frame id plus
 | `file` | key | Yarik chose a file: `field`, `files` |
 | `dialog` | key | a visible modal, alert, error or toast appeared: `kind`, `text`. Not reported: hidden modals, media-player notices (Play, Mute), and "alerts" whose box is a page wrapper (longer than 500 chars or holding main / nav) |
 | `dialog` with `kind` alert, confirm, prompt, beforeunload | key | the page asks with Chrome's own dialog and stands still until somebody answers (op `dialog`); only in a tab kept awake |
-| `download` | key | a file was downloaded from the tab: `url`, `path`, `state` |
+| `download` | key | a download of the tab: `url`, `state` (started, complete, interrupted), `path` (full when complete) |
 | `dom` | all | only after op `listen`: `event`, `el`, `key`, `trusted` |
 | `selection` | key | Yarik selected text (sent 0.7 s after the selection stops changing): `text`, `context` (the paragraph / block around it), `path`, or `field` when selected inside an input; never from password fields |
 | `click` | all | `el`: tag, text, name, href, short CSS path; only clickable things (links, buttons, inputs, roles, pointer cursor), not empty space |
@@ -364,8 +364,24 @@ What Claude does with the debugger (`chrome.debugger`, shared: `extension/bg/deb
 | `idle {timeout}` (`wait_for(network_idle)`) | the page is loaded and nothing has been on its way for 0.5 s (not counting WebSocket / EventSource) |
 | `tree {grep?, selector?, depth?}` (`snapshot(tree=true)`) | the accessibility tree with refs `[data-cb-ref=a12]`, iframes and open shadow roots included, Elitra's own UI left out; ≤ 50 KB |
 | `history {go}` (`history`), `show` (`show_tab`) | back, forward, reload (answers when it is there); bring the tab to the front |
+| `save {selector \| url, all, name, to}` (`save_file`), `files {limit}` (`files`) | files of the site, see below |
 | `video {frames, interval, selector?}` (`video_frames`) | a burst of JPEGs (≤ 640 px) of the playing video, each with its time |
 | `listen {events, selector?, off?}` (`listen`) | further DOM events of the tab as events `dom`, also on its next pages. Letters typed into a field come as `•`, a password's value as `***` |
+
+### Files of a site (`save_file`, `files`)
+
+`save {selector | url, all?, name?, to?}` (MCP `save_file`) answers the full path of each file: a picture (the very bytes the page has loaded),
+a video file, canvas, svg, a linked file; anything else is pressed with a real click and the download it starts is caught. Default place:
+`uploads/files/<session>/`; `to`: a folder or a file name (MCP: relative to the session's project). Nothing is overwritten («name (2)»).
+
+Chrome's own way would end in its downloads folder, or, with «Спрашивать, куда сохранять» on, in a window that waits for Yarik (no extension can
+switch that off). So a download that an op of Claude starts (`click`, `press`, `keys`, `eval`, `navigate`, `save`; 8 s) is taken over in
+`bg/files.js`: while Chrome waits for a name (`downloads.onDeterminingFilename`), the extension fetches the file itself with the site's
+cookies, then cancels Chrome's download. What cannot be fetched a second time (a form's answer, a one-time address, a blob the page threw
+away) stays Chrome's. Yarik's own downloads are not touched; those in a bound tab are only noted.
+
+`files {limit, all, wait}`: everything saved (these files, downloads, screenshots) with full paths, newest first, the session's own
+(`data/files.jsonl`). A file that came by itself is also told in the next result for that tab: `saved: [{path, …}]`.
 
 In chains Enter is refused where it would send (a form with a send button, a chat's field), like the click on that button.
 Not possible from an extension: a separate profile or a headless window (the claude-browser MCP has them).
@@ -488,7 +504,7 @@ headless Chromium with a throw-away server and bridge (`tests/ext_harness.py`; n
 | `bridge/tests/test_elitra_bridge.py` | the bridge without a browser: the poll, commands, binding, events, scripts |
 | `tests/test_extension.py` | sharing, what a new tab inherits, ops, CSP, worker stop / server restart / extension reload, the lazy console |
 | `tests/test_awake.py` | a hidden bound tab runs at full speed, an unbound one does not; screenshots, another site (Chromium without Playwright) |
-| `tests/test_devtools.py` | real mouse and keys, drag, files, dialogs, console, requests, accessibility tree, history, video, downloads, `listen` (Chromium without Playwright) |
+| `tests/test_devtools.py` | real mouse and keys, drag, files, dialogs, console, requests, accessibility tree, history, video, saved files and downloads, `listen` (Chromium without Playwright) |
 | `tests/test_forms.py` | forms: React, contenteditable, comboboxes, uploads, frames, refused «Send», notices, the dock |
 | `tests/test_scenes.py`, `tests/test_cheap_scripts.py` | page scripts: scenes, hot swap, the panel kit, `probe`, the MCP `mod` flow |
 | `tests/test_console_shared.py` | the real console in two tabs: view per tab, binding, 🔔, font, pin, hotkeys |

@@ -4,6 +4,7 @@
 // A change of the list sends a new poll at once; the bridge then lets the older one go (empty), so no answer is ever thrown away.
 import { bridge, bridgeJson } from './net.js';
 import * as browser from './browser.js';
+import { arm } from './files.js';
 import * as inspect from './inspect.js';
 import * as tabs from './tabs.js';
 import { knownRev, syncTo } from './scripts.js';
@@ -58,6 +59,7 @@ async function forBrowser(cmd) {
   try { r = { ok: true, data: await browser.run(cmd) }; } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
   result({ id: cmd.id, ...r });
 }
+const ACTS = new Set(['click', 'press', 'keys', 'eval', 'navigate', 'save']);  // may start a download
 const blocked = (d) => `the page waits for an answer to its ${d.kind} «${d.text}»: op dialog {accept, text?}, or Yarik answers in Chrome`;
 function deliver({ tab, frame, cmd, ttl }) {
   const c = clients.get(tab + '/' + frame), tabId = c ? c.tabId : tabs.byName(tab), d = inspect.dialogOf(tabId);
@@ -67,6 +69,7 @@ function deliver({ tab, frame, cmd, ttl }) {
     const t0 = Date.now(), say = (r) => result({ id: cmd.id, ms: Date.now() - t0, ...r });
     return void op(tabId, cmd).then((data) => say({ ok: true, data }), (e) => say({ ok: false, error: String((e && e.message) || e) }));
   }
+  if (ACTS.has(cmd.op)) arm(tabId);
   if (c && !c.leaving) { c.running.set(cmd.id, cmd.op); say(c, { cmd }); } else parked.push({ key: tab + '/' + frame, cmd, until: Date.now() + (ttl || 5) * 1000 });
 }
 // the command that made the page ask cannot end before the answer: its result is the question
@@ -96,7 +99,11 @@ export async function connect(port) {
   const early = [], first = (m) => early.push(m);
   port.onMessage.addListener(first);
   let gone = false, c = null;
-  port.onDisconnect.addListener(() => { gone = true; if (c && clients.get(keyOf(c)) === c) { clients.delete(keyOf(c)); poke(); } });
+  port.onDisconnect.addListener(() => {
+    gone = true;
+    if (c) for (const [id, op] of c.running) if (op === 'save') result({ id, ok: false, error: 'the press led to another page instead of a file' });
+    if (c && clients.get(keyOf(c)) === c) { clients.delete(keyOf(c)); poke(); }
+  });
   await tabs.ready;
   const tabId = port.sender.tab.id, t = tabs.get(tabId);
   if (gone) return;

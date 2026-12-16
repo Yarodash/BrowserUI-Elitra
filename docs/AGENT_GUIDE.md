@@ -66,6 +66,9 @@ Panels), [../PROTOCOL.md](../PROTOCOL.md) (консоль, входящие, в�
   `press_key`, `type_text` (настоящая клавиатура), `drag`. Enter, который отправляет сообщение или отклик, как и кнопка, за Yarik.
 - **Страница спросила** (alert / confirm / prompt): операция вернёт `dialog`, отвечает `dialog(accept, text)` или сам Yarik в Chrome. Если
   вопрос что-то решает (удалить, оплатить), сначала спроси Yarik.
+- **Файлы и картинки с сайта: `save_file(что, to=…)`**: адрес, картинка, ссылка на файл или кнопка «Скачать»; `all=true`: все подходящие. Ответ —
+  полный путь. Без `to` файл лежит в `D:\BrowserUI-Elitra\uploads\files\<имя сессии>\`, с `to` сразу в проекте (`to="assets/"`).
+  Забыл, куда сохранилось: `files()`. **Диск не обыскивай.**
 - **Отладка сайта**: `page_console`, `network` (тело ответа: `id`), `wait_for`, `history`, `snapshot(tree=true, grep=…)`, `listen`.
   `video_frames`: посмотреть видео. Подробности: BRIDGE.md «DevTools ops».
 - `fill`, `select`, `check`, `radio`, `upload` (файл из `cv/` или любой по полному пути), `scroll`, `css` (добавить CSS, `persist=true` навсегда),
@@ -188,6 +191,7 @@ PROTOCOL.md.
 | `dashboards/` | HTML-дашборды (отдавай их сюда, не в `D:\job`) |
 | `uploads/` | фото и рисунки пользователя из консоли (`[фото: path]`) |
 | `uploads/shots/` | скриншоты `screenshot` |
+| `uploads/files/<сессия>/` | файлы с сайтов: `save_file` и то, что скачалось от твоего клика; список с путями: `files` |
 | `ui/*.jsx` | интерфейс консоли (`App.jsx`, `Draw.jsx`, `Threads.jsx`, `Term.jsx`, …), `ui/themes/*.css` темы |
 | `browser/` | `entry.jsx`, `store.js`, `mount.js`, `term.js`, `build.mjs`, `dist/` (бандл) |
 | `bridge/` | `elitra_bridge.py` (мост + CLI), `page_scripts/` (примеры), `tests/` |

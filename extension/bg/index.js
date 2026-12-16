@@ -4,6 +4,7 @@
 //   link.js     the long poll that brings Claude's commands      browser.js  new tabs, closing them, tab groups
 //   awake.js    bound tabs are not slowed down when hidden (debugger.js: chrome.debugger, shared with the screenshots)
 //   inspect.js  the page's console, requests, dialogs, accessibility tree      input.js  real mouse, keys, files
+//   files.js    files of a site saved for Claude
 //   scripts.js  page scripts and op eval      capture.js  screenshots
 //   term.js     the console's terminal        pdf.js      local PDFs in the pdf.js viewer
 import { PORTS, b64, bridge, http } from './net.js';
@@ -13,6 +14,7 @@ import { settled } from './browser.js';
 import * as awake from './awake.js';
 import * as scripts from './scripts.js';
 import { capture, frame } from './capture.js';
+import * as files from './files.js';
 import * as input from './input.js';
 import { connect as connectTerm } from './term.js';
 import './pdf.js';
@@ -100,6 +102,10 @@ const HANDLERS = {
   eval: (m, tabId, sender) => scripts.evaluate(tabId, sender.frameId, m.js),
   sync: () => scripts.syncTo(),
   screenshot: (m, tabId) => capture(tabId, m.cid, { fullPage: !!m.fullPage, clip: m.clip || null }),
+  save: (m, tabId) => files.save(m, tabId),
+  part: (m) => files.part(m),
+  expect: (m, tabId) => files.expect(m, tabId),
+  caught: (m, tabId) => files.caught(m, tabId),
   mouse: (m, tabId, sender) => input.mouse(m, tabId, sender.frameId),
   drag: (m, tabId, sender) => input.drag(m, tabId, sender.frameId),
   keys: (m, tabId) => input.keys(m, tabId),

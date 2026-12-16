@@ -18,10 +18,10 @@ import time
 
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll",
             "navigate", "open", "close", "group", "eval", "css", "screenshot", "script", "wait", "probe",
-            "press", "keys", "drag", "dialog", "console", "network", "idle", "history", "tree"}
+            "press", "keys", "drag", "dialog", "console", "network", "idle", "history", "tree", "save", "files"}
 LOCAL_OPS = {"wait_for", "sleep", "look", "mod", "script_save"}
 ALIASES = {"eval_js": "eval", "open_tab": "open", "close_tabs": "close", "group_tabs": "group", "script_run": "script", "js": "eval", "press_key": "press",
-           "type_text": "keys", "page_console": "console"}
+           "type_text": "keys", "page_console": "console", "save_file": "save"}
 MAX_STEPS = 60
 # the content script's looksLikeSend() texts: a chain never presses these (Yarik sends himself)
 SEND_RE = re.compile(r"^\s*(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|"
@@ -123,6 +123,8 @@ def brief(op, data, n):
         return clip(" | ".join(f"{e['level']}: {e['text']}" for e in data.get("entries") or []) or "empty", max(n, 1500))
     if op == "network" and "requests" in data:
         return clip(" | ".join(f"#{e['id']} {e['method']} {e.get('failure') or e.get('status')} {e['url']}" for e in data["requests"]) or "none", max(n, 1500))
+    if op == "save":
+        return " | ".join(str(f.get("path") or f.get("note")) for f in data.get("files") or []) + (f" ({data['failed']} not saved)" if data.get("failed") else "")
     if op == "tree":
         return clip(data.get("tree", ""), max(n, 4000))
     if op == "screenshot":
@@ -219,6 +221,9 @@ class Runner:
             cmd["nosend"] = True
         elif op in ("press", "keys"):
             cmd["nosend"] = True
+        elif op == "save" and "what" in cmd:
+            what = cmd.pop("what")
+            cmd["url" if re.match(r"(https?|data|blob):", str(what), re.I) else "selector"] = what
         elif op == "drag":
             cmd = {{"source": "from", "target_selector": "to"}.get(k, k): v for k, v in cmd.items()}
         elif op == "eval" and "js" not in cmd and "code" in cmd:
