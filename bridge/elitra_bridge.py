@@ -1431,6 +1431,7 @@ news = {}    # tab -> files that came by themselves (a click started the downloa
 _saved_loaded = []
 RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.I)
 SUFFIX = {"image/webp": ".webp", "image/avif": ".avif", "image/jpeg": ".jpg", "image/svg+xml": ".svg", "text/plain": ".txt", "application/json": ".json", "video/mp4": ".mp4"}
+mimetypes.add_type("image/webp", ".webp")  # older Pythons do not know it
 
 
 def safe_name(s, n=120):
@@ -1499,6 +1500,8 @@ def save_upload(q, stream, length):
         name = time.strftime("%Y%m%d-%H%M%S") + (suffix or ".bin")
     elif not pathlib.PurePath(name).suffix:
         name += suffix
+    elif type_.startswith("image/") and suffix and (mimetypes.guess_type(name)[0] or "").startswith("image/") and mimetypes.guess_type("x" + suffix)[0] != mimetypes.guess_type(name)[0]:
+        name = pathlib.PurePath(name).stem + suffix  # x.jpg that is a WebP: viewers (and Claude's Read) go by the name
     path, f = claim(FILES / (safe_name(t.get("owner_label"), 60) or "shared") / name)
     left = length
     with f:

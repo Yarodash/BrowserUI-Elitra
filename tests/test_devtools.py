@@ -62,7 +62,7 @@ def one_time(port):  # a one-time address: the second request gets a page
 
 
 class DevTools(PlainTest):
-    PAGES = {"/lab": lambda port: LAB.replace("%PORT%", str(port)), "/inner": INNER, "/small": SMALL, "/files": FILES, "/pic.png": ({"Content-Type": "image/png"}, PNG), "/once": one_time,
+    PAGES = {"/lab": lambda port: LAB.replace("%PORT%", str(port)), "/inner": INNER, "/small": SMALL, "/files": FILES, "/pic.png": ({"Content-Type": "image/png"}, PNG), "/once": one_time, "/fake.jpg": ({"Content-Type": "image/png"}, PNG),
              "/report": ({"Content-Type": "application/pdf", "Content-Disposition": "attachment; filename*=UTF-8''%D0%BE%D1%82%D1%87%D1%91%D1%82.pdf"}, b"%PDF-1"), "/video": VIDEO, "/two": "<!doctype html><title>two</title><p id=vis></p><script>setInterval(() => { vis.textContent = document.visibilityState; }, 50)</script>",
              "/api": json.dumps({"ok": True, "access_token": "SECRET456", "items": ["one"]}), "/leave": "<!doctype html><title>leave</title><button id=b>x</button><script>onbeforeunload = (e) => e.preventDefault()</script>"}
 
@@ -268,6 +268,7 @@ class DevTools(PlainTest):
         self.assertTrue(self.saved(selector="#draw")[0].read_bytes().startswith(b"\x89PNG"))
         self.assertIn("<circle", self.saved(selector="#vec")[0].read_text())
         self.assertEqual(self.saved(url="/pic.png", name="../../evil:name.png")[0].name, "_.._evil_name.png")  # no way out of the folder
+        self.assertEqual(self.saved(url="/fake.jpg")[0].name, "fake.png")  # named after what it is
         [p] = self.saved(selector="#doc")
         self.assertEqual((p.name[:5], p.suffix, p.read_bytes()), ("отчёт", ".pdf", b"%PDF-1"))
         proj = self.work / "proj-a" / "assets"

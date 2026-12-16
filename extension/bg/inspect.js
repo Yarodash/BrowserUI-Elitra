@@ -220,44 +220,47 @@ const DULL = /^(none|generic|presentation|InlineTextBox|LineBreak|ignored|RootWe
 const TAG = `function (prefix, ...els) { let n = 0;
   for (const e of this.querySelectorAll('[data-cb-ref^="' + prefix + '"]')) n = Math.max(n, Number(e.dataset.cbRef.slice(prefix.length)) || 0);
   return els.map((e) => { e = e.nodeType === 1 ? e : e.parentElement; if (!e || !e.dataset) return ''; if (!e.dataset.cbRef) e.dataset.cbRef = prefix + (++n); return e.dataset.cbRef; }); }`;
+async function giveRefs(tabId, parts, text) {  // only what is shown gets a ref: \0<frame>/<node>\0 -> a12
+  const refs = new Map(), objectGroup = 'elitra-tree';
+  for (const [i, part] of parts.entries()) {
+    const ids = [...new Set([...text.matchAll(/\0(\d+)\/(\d+)\0/g)].filter((m) => Number(m[1]) === i).map((m) => Number(m[2])))];
+    if (!ids.length) continue;
+    const object = (backendNodeId) => send(tabId, 'DOM.resolveNode', { backendNodeId, objectGroup }, part.s).then((r) => r.object.objectId, () => null);
+    const root = await object(part.root.backendDOMNodeId), objs = await Promise.all(ids.map(object)), got = ids.filter((x, k) => objs[k]);
+    const r = root && await send(tabId, 'Runtime.callFunctionOn', { objectId: root, functionDeclaration: TAG, arguments: [{ value: part.prefix }, ...objs.filter(Boolean).map((objectId) => ({ objectId }))], returnByValue: true, silent: true }, part.s).catch(() => null);
+    ((r && r.result.value) || []).forEach((ref, k) => refs.set(i + '/' + got[k], ref));
+    send(tabId, 'Runtime.releaseObjectGroup', { objectGroup }, part.s).catch(() => {});
+  }
+  if ([...refs.keys()].some((k) => !k.startsWith('0/'))) { chrome.tabs.sendMessage(tabId, { join: true }).catch(() => {}); await sleep(200); }  // small frames talk to the bridge only now
+  return text.replace(/ \[ref=\0(\d+\/\d+)\0\]/g, (m, k) => (refs.get(k) ? ` [ref=${refs.get(k)}]` : ''));
+}
 async function treeOp(tabId, { selector, depth, grep }) {
   return using(tabId, 'tree', ['frames'], async () => {
-    let framed = false;
-    const parts = new Map();  // frameId -> {nodes: Map, root, refs: Map backendId -> ref}
-    for (const [i, s] of ['', ...childs(tabId)].entries()) {
+    const parts = [], byFrame = new Map();  // a frame: {nodes: Map, root, s: session, prefix of its refs}
+    for (const s of ['', ...childs(tabId)]) {
       const top = await send(tabId, 'Page.getFrameTree', {}, s).catch((e) => { if (!s) throw e; return null; });
       const walk = async (f) => {
-        const id = f.frame.id, { nodes } = await send(tabId, 'Accessibility.getFullAXTree', { frameId: id }, s);
-        const use = nodes.filter((x) => !x.ignored && x.role && USABLE.test(x.role.value) && x.backendDOMNodeId).slice(0, 600), refs = new Map(), group = 'elitra-tree';
-        const objs = await Promise.all(use.map((x) => send(tabId, 'DOM.resolveNode', { backendNodeId: x.backendDOMNodeId, objectGroup: group }, s).then((r) => r.object.objectId, () => null)));
-        const root = nodes[0] && await send(tabId, 'DOM.resolveNode', { backendNodeId: nodes[0].backendDOMNodeId, objectGroup: group }, s).catch(() => null);
-        const got = use.filter((x, k) => objs[k]), args = objs.filter(Boolean).map((objectId) => ({ objectId }));
-        if (root && got.length) {
-          const r = await send(tabId, 'Runtime.callFunctionOn', { objectId: root.object.objectId, functionDeclaration: TAG, arguments: [{ value: !i && f === top.frameTree ? 'a' : `a${id.slice(-4).toLowerCase()}_` }, ...args], returnByValue: true, silent: true }, s);
-          (r.result.value || []).forEach((ref, k) => refs.set(got[k].backendDOMNodeId, ref));
-          if (root && f.frame.parentId) framed = true;
-        }
-        send(tabId, 'Runtime.releaseObjectGroup', { objectGroup: group }, s).catch(() => {});
-        parts.set(id, { nodes: new Map(nodes.map((x) => [x.nodeId, x])), root: nodes[0], refs, s });
+        const { nodes } = await send(tabId, 'Accessibility.getFullAXTree', { frameId: f.frame.id }, s);
+        const part = { nodes: new Map(nodes.map((x) => [x.nodeId, x])), root: nodes[0], s, prefix: parts.length ? `a${f.frame.id.slice(-4).toLowerCase()}_` : 'a' };
+        parts.push(part); byFrame.set(f.frame.id, part);
         for (const c of f.childFrames || []) await walk(c).catch(() => {});
       };
       if (top) await walk(top.frameTree).catch((e) => { if (!s) throw e; });
     }
-    if (framed) { chrome.tabs.sendMessage(tabId, { join: true }).catch(() => {}); await sleep(200); }  // small frames talk to the bridge only now
     const ours = await send(tabId, 'Runtime.evaluate', { expression: `[...document.querySelectorAll(${JSON.stringify(OURS)})]`, objectGroup: 'elitra-ours', silent: true });
     const hosts = new Set();
     for (const p of (await send(tabId, 'Runtime.getProperties', { objectId: ours.result.objectId, ownProperties: true })).result) {
       if (p.value && p.value.subtype === 'node') hosts.add((await send(tabId, 'DOM.describeNode', { objectId: p.value.objectId })).node.backendNodeId);
     }
     send(tabId, 'Runtime.releaseObjectGroup', { objectGroup: 'elitra-ours' }).catch(() => {});
-    const main = [...parts.values()][0], lines = [], used = new Set([main]), max = Number(depth) || 1000;
+    const main = parts[0], lines = [], used = new Set([main]), max = Number(depth) || 1000;
     const owner = async (part, node) => {  // the frame an iframe element shows
       const d = await send(tabId, 'DOM.describeNode', { backendNodeId: node.backendDOMNodeId }, part.s).catch(() => null);
-      return d && parts.get((d.node.contentDocument && d.node.contentDocument.frameId) || d.node.frameId);
+      return d && byFrame.get((d.node.contentDocument && d.node.contentDocument.frameId) || d.node.frameId);
     };
     const line = (part, x, name) => {
-      const p = Object.fromEntries((x.properties || []).map((y) => [y.name, y.value.value])), ref = part.refs.get(x.backendDOMNodeId), v = x.value && String(x.value.value);
-      const marks = [...(ref ? ['ref=' + ref] : []), ...(p.level ? ['level=' + p.level] : []), ...['checked', 'pressed', 'expanded', 'selected', 'disabled', 'required', 'focused'].filter((k) => k in p && p[k] !== 'false' && (p[k] !== false || k === 'expanded')).map((k) => (p[k] === true || p[k] === 'true' ? k : `${k}=${p[k]}`))];
+      const p = Object.fromEntries((x.properties || []).map((y) => [y.name, y.value.value])), usable = USABLE.test(x.role.value) && x.backendDOMNodeId, v = x.value && String(x.value.value);
+      const marks = [...(usable ? [`ref=\0${parts.indexOf(part)}/${x.backendDOMNodeId}\0`] : []), ...(p.level ? ['level=' + p.level] : []), ...['checked', 'pressed', 'expanded', 'selected', 'disabled', 'required', 'focused'].filter((k) => k in p && p[k] !== 'false' && (p[k] !== false || k === 'expanded')).map((k) => (p[k] === true || p[k] === 'true' ? k : `${k}=${p[k]}`))];
       return `${x.role.value}${name ? ` "${clip(name, 200)}"` : ''}${marks.map((k) => ` [${k}]`).join('')}${v && v !== name ? `: ${clip(v, 200)}` : ''}`;
     };
     const print = async (part, x, level, above) => {
@@ -284,8 +287,10 @@ async function treeOp(tabId, { selector, depth, grep }) {
     const t = await chrome.tabs.get(tabId);
     let out = lines;
     if (grep) { const re = new RegExp(grep, 'i'); out = lines.filter((l) => re.test(l)).map((l) => l.trim()); }
-    const text = out.join('\n');
-    return { url: t.url, title: t.title, tree: text.length > 50000 ? text.slice(0, 50000) + `\n… ${text.length - 50000} more characters: use grep or selector` : text };
+    let size = 0;
+    const fit = out.findIndex((l) => (size += l.length + 1) > 50000), kept = fit < 0 ? out : out.slice(0, fit);
+    const text = await giveRefs(tabId, parts, kept.join('\n'));
+    return { url: t.url, title: t.title, tree: kept.length < out.length ? text + `\n… ${out.length - kept.length} more lines: use grep or selector` : text };
   });
 }
 
