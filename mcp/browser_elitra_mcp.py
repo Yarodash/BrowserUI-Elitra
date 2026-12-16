@@ -1,5 +1,5 @@
-"""MCP server of Browser Elitra: Claude sees and drives the Chrome tabs Yarik shares (Tampermonkey badge
-«Elitra: раздать доступ к вкладке») and talks with the Elitra browser console. A thin wrapper over
+"""MCP server of Browser Elitra: Claude sees and drives the Chrome tabs Yarik shares (the extension's badge
+«Раздать вкладку») and talks with the Elitra browser console. A thin wrapper over
 bridge/elitra_bridge.py: every tool sends one command to the bridge API (127.0.0.1:8766, hosted by the Browser
 Elitra server, server.py) and starts that server first if it is not running.
 
@@ -28,14 +28,14 @@ import elitra_bridge as bb  # noqa: E402
 import elitra_link as elitra  # noqa: E402  (link to the Elitra browser console: silent while the server is down)
 import chain as chain_mod  # noqa: E402  (chains / queued jobs of page ops)
 
-INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Elitra: раздать доступ к вкладке») + his browser console.
+INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Раздать вкладку») + his browser console.
 GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
 RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
 LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
 MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
 BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
 «чекни вкладку tXXXX»: `tabs`, `text`/`snapshot`, `watch_tab(tab)`; «отпусти вкладку»: stop. `events(since)` = what Yarik did; `selection` = look at that text.
-SITE MODS = page scripts, cheap path first: docs/CHEAP_SCRIPTS.md + `mod(file)` (save+run+facts+cropped shot in one call; header // @name @match @auto, panel kit: no undo fn / observers). Else `script_save` (file=D:/BrowserUI-Elitra/data/page-scripts/x.js), `script_run`, `script_remove`. On GitHub/Gmail eval_js works once per page: use a temp script or `look`. No flash effects.
+SITE MODS = page scripts, cheap path first: docs/CHEAP_SCRIPTS.md + `mod(file)` (save+run+facts+cropped shot in one call; header // @name @match @auto, panel kit: no undo fn / observers). Else `script_save` (file=D:/BrowserUI-Elitra/data/page-scripts/x.js), `script_run`, `script_remove`. No flash effects.
 CONSOLE: «используй browser elitra» → `connect_browser`. <channel via="browser_console"> = the user's message: answer in plain text. `[фото: path]` = image: Read it. `[исполнитель: новый подагент haiku|sonnet]` = start that new subagent.
 In screenshots the console terminal shows your own agent «running»: not another agent. Don't search old transcripts unless asked.
 More (chains, scenes, project_* task_* pin_* terminal_*, paths, debugging): the guide."""
@@ -257,7 +257,7 @@ async def script_save(name: str = "", match: str = "", code: str = "", file: str
       fills panel.slot(name) with any HTML) · {type: separator}. Any widget: tooltip, when: running|stopped.
       In the script: panel.get(name), panel.on(name, fn(value)), panel.set(name, value), panel.slot(name),
       panel.flash(text). Settings (slider / toggle / select) are kept per script across reloads.
-    css: static CSS of the script (None: keep; "": remove). While the script is «авто» the userscript injects it
+    css: static CSS of the script (None: keep; "": remove). While the script is «авто» the extension injects it
       before the first paint (document-start, from its stored copy), so the page never shows its default look
       between navigations; put the look there and keep only the logic in code. Removed when the script stops.
     scene: True for a scene (restyles the whole page: a hall around the player, a theme...). One scene per tab:
@@ -366,7 +366,7 @@ def _look(tab, check, shot, sid=""):
     pr = _call(cmd)
     if not pr.get("ok"):
         err = str(pr.get("error") or "")
-        lines.append("probe: " + ("needs the userscript 3.34+ (Tampermonkey: update Browser Elitra)" if "unknown op" in err else err))
+        lines.append("probe: " + (err))
         return lines, None
     d = pr.get("data") or {}
     lines += _facts(d)
@@ -467,7 +467,7 @@ async def mod(file: str, shot: str = "", check: list[str] | None = None, run: bo
 
 @mcp.tool()
 async def look(check: list[str] | None = None, shot: str = "", tab: str = "") -> types.CallToolResult:
-    """Cheap look at the page, also where eval_js fails (GitHub, Gmail): check = CSS selectors -> count, size,
+    """Cheap look at the page: check = CSS selectors -> count, size,
     position, shown, text; shot = a selector (cropped image of it, inline) or `viewport` (scaled down)."""
     return _result(*await anyio.to_thread.run_sync(_look, tab, check, shot if (shot or check) else "viewport"))
 

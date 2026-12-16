@@ -176,6 +176,21 @@ class Commands(ExtTest):
         self.assertIn("синтакс", ev("let x = ;")["error"])
         self.assertIsNone(ev("undefined")["data"]["value"])
 
+    def test_cursor_is_styled_under_strict_csp(self):
+        page = self.open(self.site_url("/strict/cursor"))
+        tab = self.share(page)
+        self.assertTrue(self.cmd(op="hover", selector="h1", tab=tab, hold=20)["ok"])
+        cdp = self.ctx.new_cdp_session(page)
+        cdp.send("DOM.enable")
+        cdp.send("CSS.enable")
+
+        def position():  # its shadow root is closed: only the debugger sees inside
+            for n in cdp.send("DOM.getFlattenedDocument", {"depth": -1, "pierce": True})["nodes"]:
+                at = n.get("attributes") or []
+                if "fr" in dict(zip(at[::2], at[1::2])).get("class", "").split():
+                    return next(p["value"] for p in cdp.send("CSS.getComputedStyleForNode", {"nodeId": n["nodeId"]})["computedStyle"] if p["name"] == "position")
+        self.assertEqual(wait_for(position), "fixed")
+
     def test_slow_op_does_not_block_reads(self):
         page = self.open(self.site_url("/p/slow"))
         tab = self.share(page)

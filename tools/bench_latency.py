@@ -1,4 +1,4 @@
-"""Round-trip latency of harmless page ops through the bridge (MCP side → bridge → userscript → back).
+"""Round-trip latency of harmless page ops through the bridge (MCP side → bridge → extension → back).
 
   .venv/Scripts/python.exe -I tools/bench_latency.py <tab id> [n=20] [--session <id that the tab is bound to>]
 

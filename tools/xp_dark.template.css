@@ -235,7 +235,7 @@
 .ec-dsec + .ec-dsec { border-top: 1px solid var(--xd-card-line); padding-top: 6px; }
 .ec-dsec-title { color: var(--xd-accent); font: 700 11px/1.3 var(--ui); }
 .ec-dock { color: var(--xd-fg); }
-/* the userscript's dock (tab chip, «Забрать», switches, page-script buttons): XP buttons via its --cbd-* variables */
+/* the extension's dock (tab chip, «Забрать», switches, page-script buttons): XP buttons via its --cbd-* variables */
 .ec .ec-dock { --cbd-font: 11px/1.3 Tahoma, Verdana, sans-serif; --cbd-btn-fg: var(--xd-fg); --cbd-btn-bg: var(--xp-face-gloss), var(--xp-face); --cbd-btn-border: 1px solid var(--xd-face-line); --cbd-radius: 3px;
   --cbd-btn-shadow: 0 1px 0 rgba(0,0,0,.35); --cbd-hover-bg: var(--xp-face-gloss), var(--xp-face); --cbd-hover-line: var(--xd-face-line); --cbd-hover-shadow: var(--xp-hover); --cbd-lift: none; --cbd-press: none;
   --cbd-active-bg: var(--xp-face-down); --cbd-active-shadow: inset 1px 1px 2px rgba(0,0,0,.45); --cbd-on-bg: var(--xd-accent); --cbd-on-fg: var(--xd-on); --cbd-on-line: var(--xd-accent-hi); --cbd-on-hover-bg: var(--xd-accent-hi);

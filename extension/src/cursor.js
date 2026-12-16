@@ -36,7 +36,7 @@ import { api, kvGet } from './rpc.js';
 // requestAnimationFrame loop for all cursors (all reads first, then the writes; styles written only when changed).
 // prefers-reduced-motion: no flight, slide, float, ripple, sweep or typing, only fades. Hidden during screenshots
 // (glowHide). A reload / navigation within the same origin keeps it as a particle (sessionStorage cbCursor). Off
-// switch: the badge's «подсветка» (GM value cbGlow): no cursor, fill inserts the value at once.
+// switch: the badge's «подсветка» (stored as cbGlow): no cursor, fill inserts the value at once.
 // agent-cursor:pure:begin  (no DOM here: tests/test_agent_cursor.mjs runs the text between the two markers)
 export const AC = {
   FLY_MIN: 350, FLY_MAX: 600, FLY_PX: 0.3,  // flight: 350 ms + 0.3 ms per px, at most 600 ms

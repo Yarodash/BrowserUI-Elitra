@@ -2,11 +2,11 @@
 // the script is saved for (build.py SCRIPT["match"]).
 //  - github.com dashboard: the React console (ui/App.jsx) at the top of the feed (#dashboard).
 //  - every other page: a round «Claude» button fixed at the right edge; a click opens the console as a floating
-//    window («Свернуть» turns it back into the button).
+//    window; a click outside closes it (unless 📌).
 // ONE console for all tabs: the window's place and size, open / closed (and in the UI: full screen, the viewed session and
-// project) are kept by the userscript (3.25+) in its GM storage, the same on every site (`prefs` below); each tab differs
+// project) are kept by the extension, the same on every site (`prefs` below); each tab differs
 // only by its own binding (which session is responsible for it, data-cb-bind). The console shows the chat in every tab,
-// bound or not. An older userscript (no data-cb-console): per host in localStorage (elitra-open:<host>, elitra-win:<host>).
+// bound or not. Without the extension (the desk app, no data-cb-console): per host in localStorage (elitra-open:<host>, elitra-win:<host>).
 // A new build (server.py reports browser/build.json) reloads the page once, keeping the draft you were typing.
 // Only DOM APIs that Trusted Types allow are used here (createElement / textContent / style), no innerHTML.
 // Docking the console into page containers (GitHub #dashboard, drag-and-drop into any block) is switched off: the console is
@@ -17,13 +17,13 @@ const DOCKING = false;
 const URL_BASE = 'http://127.0.0.1:8790';
 const call = async (p, opt) => {
   const r = await panel.fetch(URL_BASE + p, opt);
-  if (r.status !== 200) throw new Error('HTTP ' + r.status + (r.status === 404 && opt ? ': обнови userscript моста до 2.14+' : ''));
+  if (r.status !== 200) throw new Error('HTTP ' + r.status);
   return r.json();
 };
 const api = { get: (p) => call(p), post: (p, obj) => call(p, { method: 'POST', body: obj }) };
 const RELOADED_KEY = 'elitra-reloaded-for';
 const OPEN_KEY = 'elitra-open:' + location.host;
-// the console's settings shared by all tabs: <html data-cb-console="{json}"> (written by the userscript, also when another tab
+// the console's settings shared by all tabs: <html data-cb-console="{json}"> (written by the extension, also when another tab
 // changes them), changed with the window event cb-console-set (detail: JSON patch, null removes a key)
 const PREFS_ATTR = 'data-cb-console';
 const prefs = {
@@ -38,16 +38,6 @@ const getOpen = () => {
   return v !== undefined ? v === true : localStorage.getItem(OPEN_KEY) === '1';  // not shared yet: this site's old value
 };
 const setOpen = (v) => { if (prefs.on()) { if (prefs.get('open') !== !!v) prefs.set({ open: !!v }); } else localStorage.setItem(OPEN_KEY, v ? '1' : '0'); };
-// minimized: the console is an 80x80 button (prefs `min` = true / null, its place `mini` = {right, top} px from the window's right / top)
-const MIN_KEY = 'elitra-min:' + location.host, MINI_KEY = 'elitra-mini:' + location.host;
-const MINI = 80, MINI_MIN = 48, MINI_MAX = 240;  // default / min / max side of the minimized button (free width and height)
-const getMin = () => (prefs.on() ? prefs.get('min') === true : localStorage.getItem(MIN_KEY) === '1');
-const setMin = (v) => {
-  if (prefs.on()) { if ((prefs.get('min') === true) !== !!v) prefs.set({ min: v ? true : null }); } else if (v) localStorage.setItem(MIN_KEY, '1'); else localStorage.removeItem(MIN_KEY);
-};
-// autohide: a primary click on the page outside the console collapses it into the button (prefs `autohide` = true / null; the listener is below)
-const AUTOHIDE_KEY = 'elitra-autohide:' + location.host;
-const getAutohideOld = () => (prefs.on() ? prefs.get('autohide') === true : localStorage.getItem(AUTOHIDE_KEY) === '1');
 // a click outside the console closes it (asked), unless it is pinned: the 📌 button of the console's header (prefs `pinned` = true / null)
 const PIN_KEY = 'elitra-pin:' + location.host;
 const getPinned = () => (prefs.on() ? prefs.get('pinned') === true : localStorage.getItem(PIN_KEY) === '1');
@@ -64,19 +54,13 @@ const setQuake = (v) => {
   if (prefs.on()) { if ((prefs.get('quake') === true) !== !!v) prefs.set({ quake: v ? true : null }); } else if (v) localStorage.setItem(QUAKE_KEY, '1'); else localStorage.removeItem(QUAKE_KEY);
 };
 const QUAKE_MIN = 120;
-const loadMini = () => {
-  let g = prefs.on() ? prefs.get('mini') : null;
-  if (!g) { try { g = JSON.parse(localStorage.getItem(MINI_KEY) || 'null'); } catch (e) { g = null; } }
-  return g && typeof g === 'object' ? g : {};
-};
-const saveMini = (g) => { if (prefs.on()) prefs.set({ mini: g }); else localStorage.setItem(MINI_KEY, JSON.stringify(g)); };
 const Z = 2147483520;  // Elitra owns z-index 2147483000+ (always above the page and its page scripts, which stay below 2147483000); window 2147483520 < toasts 2147483540 < ✳/⋮ 2147483550 < menus
 const IS_GITHUB = location.hostname === 'github.com' || location.hostname.endsWith('.github.com');
 const isFull = () => !!document.querySelector('.ec.ec-full');  // full-window mode: position:fixed inside a transformed box would break
 const state = { draft: false };  // shared with the UI: the site has a style draft to save
 let dash = null;      // {box, stop}: console inside the GitHub dashboard
-let float = null;     // {root, win, btn, dot, stop}: round button + floating window
-let lastPoll = 0, reloadTimer = null, watcher = null;
+let float = null;     // {root, win, show, stop, …}: the floating window
+let reloadTimer = null, watcher = null;
 const listeners = [];
 const on = (target, type, fn, opt) => { target.addEventListener(type, fn, opt); listeners.push(() => target.removeEventListener(type, fn, opt)); };
 
@@ -91,7 +75,7 @@ function loadGeo() {
     const g = prefs.get('geo');
     if (g && typeof g === 'object') return Object.assign({}, g);
     if (prefs.get('open') !== undefined) return {};  // the shared value exists: no geometry = the default place
-  }  // else the first start with the new userscript: this site's old value seeds the shared one (saved with the next move)
+  }  // else the very first start: this site's old value seeds the shared one (saved with the next move)
   try {
     const g = JSON.parse(localStorage.getItem(WIN_KEY) || 'null');
     if (g && typeof g === 'object') return g;
@@ -142,16 +126,12 @@ function applyGeo(win, g) {
   win.style.right = clamp(g.right != null ? g.right : 12, 0, innerWidth - w) + 'px';
   win.style.top = clamp(g.top != null ? g.top : Math.round(innerHeight * 0.15), 0, innerHeight - Math.min(hh, 60)) + 'px';
 }
-let btnSheet = null;  // constructable stylesheet: round button states + console fills the window, no light edges
+let btnSheet = null;  // constructable stylesheet: the console fills the window, no light edges
 function installSheet() {
   if (btnSheet || !('adoptedStyleSheets' in document) || typeof CSSStyleSheet !== 'function') return;
   try {
     btnSheet = new CSSStyleSheet();
     btnSheet.replaceSync(
-      '.elitra-btn{transition:background .12s,filter .12s}' +
-      '.elitra-btn:hover{background:#2f4663!important}' +
-      '.elitra-btn:active{background:#162231!important;filter:brightness(.9)}' +
-      '.elitra-btn:focus-visible{outline:2px solid #7aa2f7!important;outline-offset:-2px}' +
       '.elitra-win,.elitra-win *{scrollbar-width:thin}' +
       '.elitra-h[data-mode=l]:hover{box-shadow:inset 2px 0 0 #7aa2f7!important}' +
       '.elitra-h[data-mode=r]:hover{box-shadow:inset -2px 0 0 #7aa2f7!important}' +
@@ -192,8 +172,6 @@ const watchingNow = () => {
 setTimeout(watchingNow, 3000); setTimeout(watchingNow, 10000);  // notice the player early, before any scene moves it
 
 function onPoll(d) {
-  lastPoll = Date.now();
-  paintDot();
   if (!d.build || d.build === ELITRA_BUILD || reloadTimer) return;
   if (sessionStorage.getItem(RELOADED_KEY) === d.build) return;  // reloaded once already: the bridge lags, no loop
   reloadTimer = setTimeout(function tryReload() {
@@ -203,7 +181,7 @@ function onPoll(d) {
     if (watchingNow()) { reloadTimer = setTimeout(tryReload, 5000); return; }
     sessionStorage.setItem(RELOADED_KEY, d.build);
     location.reload();
-  }, 1500);  // let the userscript pull the new script from the bridge first
+  }, 1500);  // the extension takes the new script from the bridge first
 }
 
 function mk(tag, css, text) {
@@ -212,10 +190,6 @@ function mk(tag, css, text) {
   if (text) e.textContent = text;
   return e;
 }
-function paintDot() {
-  if (float) float.dot.style.background = Date.now() - lastPoll < 15000 ? '#2a9d4e' : '#cc6600';
-}
-
 function mkHandle(css, cursor, mode) {
   const h = mk('div', 'all:initial;position:absolute;z-index:3;touch-action:none;cursor:' + cursor + ';' + css);
   h.className = 'elitra-h';
@@ -528,20 +502,6 @@ function mountFloat() {
   const root = mk('div', 'all:initial;position:fixed;z-index:' + Z + ';top:0;left:0;width:0;height:0;');
   root.id = 'elitra-root';
   installSheet();
-  // minimized console: an 80x80 button (✳ + «Claude» + status dot), draggable, its place is prefs `mini` {right, top}
-  const btn = mk('button', 'all:initial;position:fixed;right:12px;top:120px;width:' + MINI + 'px;height:' + MINI + 'px;box-sizing:border-box;z-index:' + Z +
-    ';display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:16px;touch-action:none;user-select:none;' +
-    'background:#1f2d3d;color:#fff;font:600 13px/1 arial,helvetica,sans-serif;cursor:grab;box-shadow:0 4px 16px rgba(0,0,0,.45);');
-  btn.className = 'elitra-btn';
-  btn.title = 'Открыть консоль Claude';
-  btn.setAttribute('aria-label', 'Открыть консоль Claude');
-  const dot = mk('span', 'position:absolute;right:8px;top:8px;width:9px;height:9px;border-radius:50%;background:#cc6600;border:1px solid rgba(255,255,255,.6);');
-  const miniIco = mk('span', 'font-size:30px;line-height:30px;', '\u2733'), miniTxt = mk('span', '', 'Claude');
-  // resize grip at the bottom-left corner (the button is anchored by its right / top, so left+down grows it)
-  const miniGrip = mk('span', 'position:absolute;left:0;bottom:0;width:16px;height:16px;cursor:nesw-resize;touch-action:none;border-bottom-left-radius:16px;' +
-    'background:linear-gradient(45deg,transparent 0,transparent 40%,rgba(255,255,255,.55) 40%,rgba(255,255,255,.55) 50%,transparent 50%,transparent 62%,rgba(255,255,255,.55) 62%,rgba(255,255,255,.55) 72%,transparent 72%);');
-  miniGrip.title = 'Потяни, чтобы изменить размер';
-  btn.append(dot, miniIco, miniTxt, miniGrip);
   const win = mk('div', 'all:initial;position:fixed;right:12px;top:15vh;width:420px;z-index:' + Z +
     ';display:none;flex-direction:column;background:#0f1216;color:#d7dce2;border:0;outline:0;margin:0;padding:0;box-sizing:border-box;' +
     'border:1px solid #2b3441;border-radius:10px;box-shadow:0 6px 28px rgba(0,0,0,.45);overflow:hidden;');
@@ -555,28 +515,11 @@ function mountFloat() {
     mkHandle('left:12px;right:12px;bottom:0;height:8px;', 'ns-resize', 'b'),
     mkHandle('left:0;bottom:0;width:12px;height:12px;', 'nesw-resize', 'lb'),
     mkHandle('right:0;bottom:0;width:12px;height:12px;', 'nwse-resize', 'rb'));
-  root.append(btn, win);
+  root.append(win);
   // Typing in the console must not trigger site hotkeys (YouTube: space/k/j/l/f): stop the keys at the window, after
   // React (its listener sits on the container inside) has seen them.
   for (const t of ['keydown', 'keypress', 'keyup']) win.addEventListener(t, (e) => e.stopPropagation());
-  float = { root, win, btn, dot, stop: null, show: null };
-  let minimized = getMin();
-  const miniSize = (g) => ({ w: Math.round(clamp(+g.w || MINI, MINI_MIN, MINI_MAX)), h: Math.round(clamp(+g.h || MINI, MINI_MIN, MINI_MAX)) });
-  const sizeMini = (w, h) => {  // the ✳ and the text scale with the smaller side
-    const m = Math.min(w, h);
-    btn.style.width = w + 'px'; btn.style.height = h + 'px';
-    miniIco.style.fontSize = Math.round(m * 0.375) + 'px'; miniIco.style.lineHeight = Math.round(m * 0.375) + 'px';
-    miniTxt.style.fontSize = Math.max(8, Math.round(m * 0.16)) + 'px';
-    btn.style.gap = Math.round(m * 0.075) + 'px';
-    miniTxt.style.display = h < 56 ? 'none' : '';
-  };
-  const paintMini = () => {
-    const g = loadMini(), sz = miniSize(g), mw = Math.min(sz.w, innerWidth), mh = Math.min(sz.h, innerHeight);
-    sizeMini(sz.w, sz.h);
-    btn.style.right = clamp(g.right != null ? g.right : 12, 0, innerWidth - mw) + 'px';
-    btn.style.top = clamp(g.top != null ? g.top : 120, 0, innerHeight - mh) + 'px';
-  };
-  const showBtn = () => { const v = false; /* no collapse-to-button (asked) */ btn.style.display = v ? 'flex' : 'none'; if (v) paintMini(); };
+  float = { root, win, stop: null, show: null };
   // quake mode: the window slides down from the top edge / back up (Web Animations; none with reduced motion)
   let sliding = null;
   const slide = (open) => {
@@ -587,7 +530,6 @@ function mountFloat() {
     return sliding;
   };
   const show = (open) => {
-    if (open) { minimized = false; setMin(false); }  // opened (✳ / ⋮ / the button): no longer minimized
     if (open && windowMode()) { popOut(); return; }
     const wasOpen = win.style.display !== 'none';
     setOpen(open);
@@ -599,45 +541,15 @@ function mountFloat() {
       if (a) a.onfinish = () => { sliding = null; if (!isOpen()) win.style.display = 'none'; };
       else win.style.display = 'none';
     } else win.style.display = 'none';
-    showBtn();
-    if (document.fullscreenElement) fsLayer();  // opened / minimized during fullscreen: up into the top layer / hidden
+    if (document.fullscreenElement) fsLayer();  // opened / closed during fullscreen: up into the top layer / hidden
   };
   float.show = show;
-  float.minimize = () => { minimized = true; setMin(true); show(false); };
-  // drag the button (pointer events, 4px threshold so a drag is not a click); a click opens the console where it was
-  const bg = { on: false, moved: false };
-  btn.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    const r = btn.getBoundingClientRect();
-    Object.assign(bg, { on: true, moved: false, rs: e.target === miniGrip, w: r.width, h: r.height, x: e.clientX, y: e.clientY, right: innerWidth - r.right, top: r.top });
-    try { btn.setPointerCapture(e.pointerId); } catch (er) { /* ignore */ }
-  });
-  btn.addEventListener('pointermove', (e) => {
-    if (!bg.on) return;
-    const dx = e.clientX - bg.x, dy = e.clientY - bg.y;
-    if (!bg.moved && Math.hypot(dx, dy) < 4) return;
-    bg.moved = true;
-    if (bg.rs) {  // grip: resize (right / top stay), min 48, max 240, free width and height
-      const w = Math.round(clamp(bg.w - dx, MINI_MIN, Math.min(MINI_MAX, innerWidth - bg.right))), h = Math.round(clamp(bg.h + dy, MINI_MIN, Math.min(MINI_MAX, innerHeight - bg.top)));
-      bg.pos = { right: Math.round(bg.right), top: Math.round(bg.top), w, h };
-      sizeMini(w, h);
-      return;
-    }
-    const cur = miniSize(loadMini());
-    bg.pos = { right: Math.round(clamp(bg.right - dx, 0, innerWidth - cur.w)), top: Math.round(clamp(bg.top + dy, 0, innerHeight - cur.h)), w: cur.w, h: cur.h };
-    btn.style.right = bg.pos.right + 'px'; btn.style.top = bg.pos.top + 'px';
-  });
-  const bgUp = () => { if (bg.on && bg.moved && bg.pos) saveMini(bg.pos); bg.on = false; };
-  btn.addEventListener('pointerup', bgUp);
-  btn.addEventListener('pointercancel', bgUp);
-  btn.onclick = (e) => { if (bg.moved) { bg.moved = false; e.preventDefault(); return; } show(true); };
-  float.showBtn = showBtn;
   root.addEventListener('pointerdown', altDrag, true);
   show(isOpen());
   document.documentElement.appendChild(root);
   const stopUI = ElitraUI.mount(con, mkCtx(savedH() ? (savedH() - 120) + 'px' : 'calc(70vh - 120px)', {
     popOut: pipSupported() ? popOut : null,
-    minimize: () => float && float.minimize && float.minimize(),
+    minimize: () => float && float.show(false),
     refit: () => applyGeo(win, loadGeo()),  // a theme with a fixed aspect was switched on / off (ui/Relight.jsx)
     quake: { get: getQuake, set: (v) => { setQuake(v); applyGeo(win, loadGeo()); if (v && win.style.display !== 'none') slide(true); } },
     setWindowHeight: (px) => {
@@ -698,7 +610,7 @@ function mountFloat() {
     if (gesture.mode && gesture.moved && gesture.geo) saveGeo(gesture.geo);
     gesture.mode = null;
   };
-  float.busy = () => !!gesture.mode || bg.on;  // a drag / resize of the console or of the button is in progress
+  float.busy = () => !!gesture.mode;  // a drag / resize of the console is in progress
   float.isOpen = () => win.style.display !== 'none';
   win.addEventListener('dblclick', (e) => {  // double click on the top strip: the window goes back to its default place
     const hd = e.target.closest && e.target.closest('.ec-grip');
@@ -711,18 +623,15 @@ function mountFloat() {
   // a drag that started on the header must not toggle «collapse» (the header handles click)
   win.addEventListener('click', (e) => { if (gesture.moved) { gesture.moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
 
-  on(window, 'resize', () => { applyGeo(win, loadGeo()); paintMini(); });
+  on(window, 'resize', () => applyGeo(win, loadGeo()));
   // another tab moved / resized / opened / closed the console: this one follows (not in the middle of its own drag)
   float.sync = () => {
     if (gesture.mode) return;
     applyGeo(win, loadGeo());
     const open = isOpen();
     if ((win.style.display !== 'none') !== open && !sliding) { win.style.display = open ? 'flex' : 'none'; }
-    minimized = getMin() && !open;
-    showBtn();
   };
   float.stop = stopUI;
-  paintDot();
 }
 function unmountFloat() {
   if (!float) return;
@@ -755,7 +664,7 @@ function ensure() {
 // поверх всего, выше фулскрин видео даже … должна быть кликабельна») moves into a transparent full-window <dialog> opened with
 // showModal() AFTER the fullscreen: the topmost modal of the top layer is the one that stays interactive. Its page-level popups
 // (.ec-pagehost: menus, toasts, viewer) move in with it. While it is up the film is inert: a click anywhere outside the console
-// (= on the dialog itself) minimizes the console, the dialog goes away and the player takes clicks again. Minimized: hidden in
+// (= on the dialog itself) closes the console, the dialog goes away and the player takes clicks again. Closed: hidden in
 // fullscreen as before (no ✳ over the film). Outside fullscreen nothing changes (z-index, under <html>).
 const CAN_TOP = typeof HTMLDialogElement !== 'undefined' && 'showModal' in HTMLDialogElement.prototype;
 let fsDlg = null;  // {dlg, fs: the fullscreen element it was opened over}
@@ -772,7 +681,7 @@ function raiseTop(fs) {
   const ph = phOf();
   if (ph) dlg.append(ph);
   dlg.addEventListener('cancel', (e) => e.preventDefault());  // Esc: the browser leaves fullscreen itself (then this goes away)
-  dlg.addEventListener('pointerdown', (e) => { if (e.target === dlg && float && float.minimize) float.minimize(); });
+  dlg.addEventListener('pointerdown', (e) => { if (e.target === dlg && float) float.show(false); });
   document.documentElement.appendChild(dlg);
   try { dlg.showModal(); } catch (e) { /* refused: the console stays visible but the film keeps the clicks */ }
   fsDlg = { dlg, fs };
@@ -838,13 +747,13 @@ watcher = setInterval(ensure, 1500);
 const prefsObs = new MutationObserver(() => { if (float && float.sync) float.sync(); });
 prefsObs.observe(document.documentElement, { attributes: true, attributeFilter: [PREFS_ATTR] });
 listeners.push(() => prefsObs.disconnect());
-// click outside the floating console with autohide on: it collapses into the button. Inside = the console root (window, resize handles,
-// the minimized button) or the console's page-level popups / menus / toasts / viewer (all under .ec-pagehost). Only the primary button.
+// click outside the floating console with autohide on: it closes. Inside = the console root (window, resize handles)
+// or the console's page-level popups / menus / toasts / viewer (all under .ec-pagehost). Only the primary button.
 on(document, 'pointerdown', (e) => {
   if (!float || !e.isPrimary || e.button !== 0 || pip || !float.isOpen || !float.isOpen() || float.busy() || isFull() || !getAutohide()) return;
   const path = e.composedPath ? e.composedPath() : [];
   if (path.some((n) => n === float.root || (n.classList && n.classList.contains('ec-pagehost')))) return;
-  float.minimize();
+  float.show(false);
 }, true);
 // hotkey ` (physical Backquote: ё on ru, ' on uk): show / hide the floating console; never while typing
 const deepActive = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
@@ -862,7 +771,7 @@ on(document, 'keydown', (e) => {
   const tgt = e.composedPath ? e.composedPath()[0] : e.target;
   if (isTyping(tgt) || isTyping(deepActive())) return;
   e.preventDefault();
-  if (float.isOpen()) float.minimize(); else float.show(true);
+  if (float.isOpen()) float.show(false); else float.show(true);
 }, true);
 // quake mode: Esc slides the open console back up (not while typing in its terminal / a field: there Esc is Claude's «interrupt»)
 on(document, 'keydown', (e) => {
@@ -872,21 +781,21 @@ on(document, 'keydown', (e) => {
   if (isTyping(tgt) || isTyping(deepActive())) return;
   if (document.querySelector('.ec-dotsmenu:not([hidden]), .ec-themefly')) return;   // a menu is open: Esc closes the menu first
   e.preventDefault();
-  float.minimize();
+  float.show(false);
 }, true);
 // right Ctrl pressed and released ALONE: show / hide the console too (works while typing: alone it types nothing).
 // A key pressed in between (Ctrl+C, ...) or a mouse button cancels it, so the usual shortcuts keep working.
 // (right Alt alone is the pen-drawing overlay: ui/App.jsx)
 // Always, whatever has the focus (asked 2026-12-11): listened on window in the capture phase (before any site handler can stop
-// it), also inside same-origin iframes (hooked below: players without the userscript, e.g. kinogo's datavex) and, through the
-// userscript (3.36+: kind 'console-key' to the top page -> the elitra-console-toggle event), inside cross-origin iframes.
+// it), also inside same-origin iframes (hooked below: players the extension is not in) and, through the
+// extension (kind 'console-key' to the top page -> the elitra-console-toggle event), inside cross-origin iframes.
 let soloKey = '', toggledAt = 0;
 const toggleConsole = () => {
   const now = Date.now();
-  if (now - toggledAt < 250) return;  // one press seen twice (a same-origin frame hooked here AND running the userscript)
+  if (now - toggledAt < 250) return;  // one press seen twice (a same-origin frame hooked here AND by the extension)
   toggledAt = now;
   if (!float || pip || !float.isOpen) return;
-  if (float.isOpen()) { float.minimize(); return; }
+  if (float.isOpen()) { float.show(false); return; }
   float.show(true);
   // opened: the message field gets the focus at once, caret at the end (asked 2026-12-11); a terminal tab: its xterm input
   setTimeout(() => {
@@ -922,7 +831,7 @@ const hookFrames = (doc, depth) => {  // same-origin iframes (any depth up to 3)
 };
 const hookTimer = setInterval(() => { try { hookFrames(document, 0); } catch (e) { /* ignore */ } }, 1500);
 listeners.push(() => clearInterval(hookTimer));
-// the right-click radial menu's «Консоль» petal (ui/App.jsx Radial) and right Ctrl inside a cross-origin frame (the userscript):
+// the right-click radial menu's «Консоль» petal (ui/App.jsx Radial) and right Ctrl inside a cross-origin frame (the extension):
 // show / hide the console like right Ctrl
 on(document, 'elitra-console-toggle', toggleConsole);
 for (const t of ['yt-navigate-finish', 'turbo:render', 'turbo:load', 'popstate']) on(document, t, () => { navAt = Date.now(); ensure(); });

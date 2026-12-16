@@ -1,6 +1,5 @@
-"""server.py's transcript caches: render() reads a growing jsonl incrementally (same items as a full parse, a shorter file is read
-again) and find_transcripts() does not walk every project folder on each call. Run: python -I tests/test_transcript_cache.py
-(no server needed; server.py is imported)."""
+"""server.py's transcript cache: render() reads a growing jsonl incrementally (same items as a full parse, a shorter file is read
+again); the newest transcript is followed. Run: python -I tests/test_transcript_cache.py (no server needed; server.py is imported)."""
 import json
 import sys
 import tempfile
@@ -32,12 +31,10 @@ class TranscriptCache(unittest.TestCase):
         S.PROJECTS = Path(self.tmp.name)
         (S.PROJECTS / "D--x").mkdir()
         S.RENDER_CACHE.clear()
-        S.GLOB_CACHE.clear()
 
     def tearDown(self):
         S.PROJECTS = self.old
         S.RENDER_CACHE.clear()
-        S.GLOB_CACHE.clear()
         self.tmp.cleanup()
 
     def test_render_incremental_equals_full(self):
@@ -56,33 +53,12 @@ class TranscriptCache(unittest.TestCase):
         self.assertEqual(S.render(p), full_parse(p))
         self.assertEqual(len(S.render(p)), 1)
 
-    def test_find_transcripts_cached(self):
-        p = S.PROJECTS / "D--x" / "abc123.jsonl"
-        p.write_text(rec("user", "x", 1), encoding="utf-8")
-        calls = []
-        real = Path.glob
-        Path.glob = lambda self, pat: (calls.append(pat), real(self, pat))[1]
-        try:
-            self.assertEqual(S.find_transcripts("*/abc123.jsonl"), [p])
-            self.assertEqual(S.find_transcripts("*/abc123.jsonl"), [p])
-            self.assertEqual(len(calls), 1)  # the second came from the cache
-            self.assertEqual(S.find_transcripts("*/nope.jsonl"), [])
-            self.assertEqual(S.find_transcripts("*/nope.jsonl"), [])
-            self.assertEqual(len(calls), 2)  # a miss is remembered for a moment too
-            (S.PROJECTS / "D--x" / "nope.jsonl").write_text("", encoding="utf-8")
-            time.sleep(S.GLOB_TTL + 0.1)
-            self.assertEqual(len(S.find_transcripts("*/nope.jsonl")), 1)  # and found once the moment is over
-            p.unlink()
-            self.assertEqual(S.find_transcripts("*/abc123.jsonl"), [])  # a removed file is noticed at once
-        finally:
-            Path.glob = real
-
     def test_newest_transcript_follows_new_file(self):
         a = S.PROJECTS / "D--x" / "a.jsonl"
         a.write_text(rec("user", "x", 1), encoding="utf-8")
         p = type("P", (), {"session": None, "id": "elitra"})()
         self.assertEqual(S.newest_transcript(p), a)
-        time.sleep(S.GLOB_TTL + 0.1)
+        time.sleep(0.05)
         b = S.PROJECTS / "D--x" / "b.jsonl"
         b.write_text(rec("user", "y", 2), encoding="utf-8")
         self.assertEqual(S.newest_transcript(p), b)

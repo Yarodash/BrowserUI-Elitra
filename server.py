@@ -81,7 +81,7 @@ POST and /api/inbox need the header X-Claude-Page-Script: web pages cannot send 
 preflight, which this server never answers, so no other site can post into the Claude session.
 
 Listens on 127.0.0.1 only and answers only to Host 127.0.0.1/localhost (no DNS rebinding). No CORS headers:
-other web pages cannot read it; the Browser Elitra userscript reads it through GM_xmlhttpRequest.
+other web pages cannot read it; the extension's service worker reads it.
 """
 import argparse
 import base64
@@ -566,8 +566,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def site_script_refusal(self, origin=""):
         """A site's page script (panel.fetch, X-Claude-Page-Script: <its id>; not the Elitra console itself) may reach Elitra /
-        Claude only from a tab bound to a console (🔗): the userscript (3.33+) then adds X-Claude-Bind (the bound session,
-        'main' = the main one) and X-Claude-Tab. Unbound tab (or an older userscript): refused, nothing reaches any session.
+        Claude only from a tab bound to a console (🔗): the extension then adds X-Claude-Bind (the bound session,
+        'main' = the main one) and X-Claude-Tab. Unbound tab: refused, nothing reaches any session.
         A message goes only to the bound session. -> error text, or '' when allowed."""
         sid = self.headers.get("X-Claude-Page-Script") or ""
         if sid == "elitra-console" or sid not in site_script_ids():
@@ -1212,7 +1212,7 @@ def origin_channel_mode(sid):
 
 
 # Each session's colour (a hue 0..359), one source for the page cursor (the MCP's agent field carries it), the console tab
-# and the badge: the FNV-1a hash of the session id (the userscript's acHue), turned by the golden angle while within 40°
+# and the badge: the FNV-1a hash of the session id (the agent cursor's acHue), turned by the golden angle while within 40°
 # of the hue of another live session (acPickHue); kept while the origin is known.
 def agent_hue(sid):
     h = 2166136261

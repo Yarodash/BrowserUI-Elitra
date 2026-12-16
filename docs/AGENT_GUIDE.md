@@ -8,8 +8,8 @@ Panels), [../PROTOCOL.md](../PROTOCOL.md) (консоль, входящие, в�
 Не дублируй их тексты в ответах: ссылайся.
 
 ## 0. Что это
-Пользователь (Yarik) сидит в Chrome с Tampermonkey-скриптом «Browser Elitra». На каждой странице снизу слева есть
-бейдж «Elitra: раздать доступ к вкладке»; нажатая вкладка становится **расшаренной**, и ты видишь её и управляешь ею
+Пользователь (Yarik) сидит в Chrome с расширением «BrowserUI Elitra» (`extension/`). На каждой странице снизу слева есть
+бейдж «Раздать вкладку»; нажатая вкладка становится **расшаренной**, и ты видишь её и управляешь ею
 через MCP `browser-elitra`. Сверху живёт **консоль Elitra** (его чат с Claude прямо на странице). Сервер:
 `server.py` (консоль 127.0.0.1:8790 + API моста 127.0.0.1:8766 в одном процессе), MCP: `mcp/browser_elitra_mcp.py`.
 
@@ -43,13 +43,12 @@ Panels), [../PROTOCOL.md](../PROTOCOL.md) (консоль, входящие, в�
   под Monitor команду, которую вернёт `watch_tab` (`python -u -I D:/BrowserUI-Elitra/inbox_watch.py --origin <id> --tab tXXXX`).
 - `events(since, level, wait)`: что делал Yarik (страницы, клики, ввод, диалоги, выделенный текст); `since` = последний
   виденный `seq`. Событие `selection` = он выделил текст и, скорее всего, хочет, чтобы ты на него посмотрел.
-- `open_tab(url)` открывает новую вкладку (расшаривается сама, если на том же хосте), `navigate(url)` ведёт текущую
+- `open_tab(url)` открывает новую вкладку (расшарена и привязана к твоей сессии сама), `navigate(url)` ведёт текущую
   (после таймаута не повторяй: проверь `tabs`). Фреймы: параметр `frame` = top | id фрейма | часть url фрейма.
 
 ## 3. Как смотреть на страницу
 - **`screenshot(tab?, full_page=False)`**: PNG сохраняется в `D:\BrowserUI-Elitra\uploads\shots\<tab>-<дата-время>.png`,
-  ответ `{path, width, height, method}`: **открой путь Read-ом**. Работает и для фоновой вкладки. Нужно расширение
-  `extension/` 1.1.0+. Сняв 1920-пиксельный кадр, **не читай его целиком повторно**: обрежь нужный кусок через PIL
+  ответ `{path, width, height, method}`: **открой путь Read-ом**. Работает и для фоновой вкладки. Сняв 1920-пиксельный кадр, **не читай его целиком повторно**: обрежь нужный кусок через PIL
   (`Image.open(p).crop((l, t, r, b)).save(...)`, при необходимости уменьши) и читай обрезок: экономит токены.
   `full_page` режется на 16384 px.
 - `text(selector?, max)`: видимый текст страницы или элемента. `snapshot`: элементы форм с ref вида
@@ -102,7 +101,7 @@ widgets, css, scene, updated). Бейдж показывает их кнопки
 
 ### Меню объектов (ПКМ на «объекте» страницы): `window.ElitraMenu`
 Не пиши своё контекстное меню: общий компонент даёт страничный скрипт `elitra-menu` (match `*`, авто; код
-`data/page-scripts/elitra-menu.js`). Скрипты одного сайта делят `window`, поэтому он ставит `window.ElitraMenu` и шлёт событие
+`data/page-scripts/elitra-menu.js`, копия в git: `bridge/page_scripts/elitra-menu.js`). Скрипты одного сайта делят `window`, поэтому он ставит `window.ElitraMenu` и шлёт событие
 `elitra-menu-ready` (порядок старта скриптов не гарантирован, жди готовности, как ниже).
 - `ElitraMenu.attach(el, items | (ctx) => items, opts?)` возвращает `{detach(), open(x?, y?), close()}`; `ElitraMenu.open(items, {x, y | anchor})`, `close()`, `isOpen()`.
 - Пункт: `{label, icon (эмодзи или '<svg…>'), hint: 'Ctrl+K', checked: true|false (галка; radio: true + group), min/max/step/value/format/unit + onChange(v) (слайдер), items: [...] (подменю), separator: true, type: 'label' (заголовок), disabled, danger, keepOpen, onClick(value, item, ctx)}`. `ctx = {el, x, y, close(), refresh()}`; пункт-галка и слайдер правят `item.checked` / `item.value` сами. `opts`: `anchor` (el | rect | () => rect: рядом с чем стоять), `label`, `onOpen(ctx)`, `onClose(ctx, why)`.
@@ -132,10 +131,9 @@ return () => h.detach();
 defer`, `panel.keep`, декор в `position: fixed`, восстановление всех изменённых стилей страницы в dispose.
 
 ## 6. Известные подводные камни
-- **GitHub, Gmail (Tampermonkey)**: `eval_js` часто не работает или срабатывает один раз на страницу (Tampermonkey
-  выполняет только первый `<script>`, добавленный `GM_addElement`; BRIDGE.md «Why one runner»). Не долби `eval_js`:
-  временный страничный скрипт → `script_run` → `screenshot` → `script_remove`. (Gmail — проверено на практике: там
-  `eval_js` не отвечает вовсе.)
+- `eval_js` и страничные скрипты работают на любом сайте и сколько угодно раз, GitHub и Gmail не исключение. Ошибка про
+  «Разрешить пользовательские скрипты» = у расширения выключен этот переключатель (`chrome://extensions` → BrowserUI Elitra →
+  «Подробнее»): включить его может только пользователь.
 - **В скриншотах видно окно консоли Elitra**: её терминал показывает главную сессию и её агентов, в том числе
   **твоего собственного агента со статусом «running»**. Это не другой агент, работающий параллельно: не принимай и не жди его.
 - Не повторяй `navigate`, который завершился таймаутом.
@@ -173,19 +171,19 @@ PROTOCOL.md.
 ## 8. Где что лежит (`D:\BrowserUI-Elitra`)
 | Путь | Что |
 |---|---|
-| `data/page-scripts/` | моды сайтов (`<id>.js`, `<id>.css`) и `index.json`; `_backup/` |
+| `data/page-scripts/` | моды сайтов (`<id>.js`, `<id>.css`) и `index.json` |
 | `dashboards/` | HTML-дашборды (отдавай их сюда, не в `D:\job`) |
 | `uploads/` | фото и рисунки пользователя из консоли (`[фото: path]`) |
 | `uploads/shots/` | скриншоты `screenshot` |
 | `ui/*.jsx` | интерфейс консоли (`App.jsx`, `Draw.jsx`, `Threads.jsx`, `Term.jsx`, …), `ui/themes/*.css` темы |
 | `browser/` | `entry.jsx`, `store.js`, `mount.js`, `term.js`, `build.mjs`, `dist/` (бандл) |
-| `bridge/` | `browser-elitra.user.js` (Tampermonkey), `elitra_bridge.py` (мост + CLI), `page_scripts/` (примеры), `tests/` |
+| `bridge/` | `elitra_bridge.py` (мост + CLI), `page_scripts/` (примеры), `tests/` |
 | `mcp/` | `browser_elitra_mcp.py` (этот MCP, строка `INSTRUCTIONS`), `elitra_link.py` |
 | `server.py` | сервер консоли и хост моста; `build.py` сборка и выкатка |
 | `docs/`, `PROTOCOL.md`, `README.md` | документация |
 | `data/logs/` | `elitra-server.log`, `bridge-events.jsonl`, `termhost.log` |
 | `agents/` | прогресс и чат агентов (`<key>.json`, `<key>.chat.jsonl`) |
-| `termhost/`, `extension/`, `desk/`, `tests/` | терминалы, расширение Chrome (скриншоты), окно desk, тесты |
+| `termhost/`, `extension/`, `desk/`, `tests/` | терминалы, расширение Chrome (всё, что работает в браузере), окно desk, тесты |
 
 ## 9. Правка интерфейса консоли
 - Сервер сам пересобирает `ui/*.jsx|js`, `browser/{entry.jsx,store.js,mount.js,term.js}` и выкатывает бандл в открытые
@@ -202,8 +200,8 @@ PROTOCOL.md.
 
 ## 10. Отладка Elitra
 Логи `data/logs/elitra-server.log`, `data/logs/bridge-events.jsonl`; здоровье: GET http://127.0.0.1:8790/health; тесты
-из `D:\BrowserUI-Elitra`: `.venv/Scripts/python.exe -I bridge/tests/test_elitra_bridge.py`, `-I tests/test_one_channel.py`,
-для сцен `-I tests/test_scenes.py -v`. Не убивай процессы и не перезапускай сервер.
+из `D:\BrowserUI-Elitra`: `npm test` (всё) или `python tests/run_all.py scenes` (часть имени). Не убивай процессы и не
+перезапускай сервер.
 
 ## 11. Про эту инструкцию
 Короткая часть живёт в `INSTRUCTIONS` в `D:\BrowserUI-Elitra\mcp\browser_elitra_mcp.py`. Claude Code режет инструкции

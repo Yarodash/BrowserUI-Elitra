@@ -36,12 +36,6 @@
     "ext": {
       "open": "D:\\BrowserUI-Elitra\\extension"
     },
-    "userscript": {
-      "open": "http://127.0.0.1:8766/browser-elitra.user.js",
-      "needs": [
-        "console"
-      ]
-    },
     "bridge-log": {
       "open": "data\\logs\\elitra-server.log"
     },
@@ -52,7 +46,7 @@
       "open": "README.md"
     },
     "tests": {
-      "run": ".venv\\Scripts\\python.exe -I bridge\\tests\\test_elitra_bridge.py"
+      "run": "wt -d . cmd /k \"npm test\""
     },
     "health": {
       "open": "http://127.0.0.1:8790/health",
@@ -333,12 +327,6 @@
     },
     {
       "type": "button",
-      "icon": "download",
-      "tooltip": "Установить / обновить userscript Browser Elitra в Tampermonkey",
-      "do": "userscript"
-    },
-    {
-      "type": "button",
       "icon": "app-window",
       "tooltip": "Свой браузер Elitra (вкладки + консоль, F11)",
       "do": "desk",
@@ -535,7 +523,7 @@
           "do": "events-log"
         },
         {
-          "label": "Тесты моста",
+          "label": "Тесты (мост + расширение)",
           "do": "tests"
         },
         {

@@ -210,7 +210,7 @@ test('agent hue: the server\'s hue wins (= the console tab colour), else the pic
   assert.equal(H.acAgentHue(null, []), AC.HUE);
 });
 
-test('server hue = userscript hue (server.agent_hue / pick_hue port the same FNV-1a + golden angle)', async () => {
+test('server hue = page hue (server.agent_hue / pick_hue port the same FNV-1a + golden angle)', async () => {
   // tests/test_agent_hue.py runs server.py's functions on these ids and compares with this table
   const ids = ['0c39462d-3162-4b31-932c-2fe0014d940b', '7f046415-1111-4222-8333-944455556666', 'fe569403-7e52-470a-a2c5-08c7be6902d6', 'é-ü-ж'];
   const used = [];

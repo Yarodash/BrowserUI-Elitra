@@ -256,7 +256,7 @@
   // the script stops or is hot-swapped, so the script needs no undo function; one that registered anything counts as
   // running. One MutationObserver per script (rAF-throttled; also ticks in a background tab) keeps mounts in place on
   // SPA re-renders (GitHub, Gmail) and feeds watch() / wait(). A callback that throws is reported once (badge note,
-  // console) and does not stop the rest. Runs in the PAGE (the runner gets its source), so no userscript names here.
+  // console) and does not stop the rest. Runs in the PAGE (the runner gets its source), so no names of the extension here.
   function cbKit(id, say) {
     const undo = [];
     let dead = false;

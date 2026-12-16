@@ -1,12 +1,12 @@
 # Parity: browser UI = Explorer Panels = MCP
 
 Rule of parity: **every action exists three times with the same meaning** — a button in the browser UI (⋮ menu,
-console, userscript badge), an Explorer Panels action (`.explorer_components/panel.json`, the API for other Claudes and
+console, extension badge), an Explorer Panels action (`.explorer_components/panel.json`, the API for other Claudes and
 the user in File Explorer) and an MCP tool (`browser-elitra`). The HTTP API of `server.py` is the single
 implementation; the three faces only call it. A function that is deliberately present in fewer faces says so in the
 table (`—` = intentionally absent, with the reason).
 
-Legend: UI = browser (⋮ menu, console, userscript badge), MCP = `browser-elitra` tool, Panel = Explorer Panels
+Legend: UI = browser (⋮ menu, console, extension badge), MCP = `browser-elitra` tool, Panel = Explorer Panels
 (`.explorer_components/panel.json`; CLI helper `tools/elitra_api.py`). Explorer Panels has no free-text input, so
 panel actions that need text take it from the **Windows clipboard** (copy text, press the menu item; the result is
 shown in a terminal window).
@@ -16,9 +16,9 @@ shown in a terminal window).
 | Start / stop server | — | `status` (starts it) | ▶ / ■ / restart (built-in) |
 | Open console | ✳ button | `connect_browser` | «консоль» button, desk button |
 | Connect session to console / list sessions | badge «Консоль ▾»; the console's 🔗 list (below) | `connect_browser`, `disconnect_browser`, `console_status` | — (needs a live session; list: `/api/origins`) |
-| Switch the console's viewed session / project: UI only | session tabs at the top of the console window (one per main / live / chat-ready session and per project; unread dot). A click only VIEWS that session (transcript + composer target): no share, no «чекни вкладку». One console per browser tab (userscript 3.28+): the view, the window's place / size / open state and full screen are kept per tab; a new tab starts from the last choice, a tab opened from another by a click takes that tab's (GM storage `cbConsole` + `GM_saveTab`, docs/BRIDGE.md «One console, a binding per tab») | — | — (a view choice of the browser console) |
-| Bind this browser tab to a session («which session is responsible for the tab»), or unbind it: UI only, page-bound | console icon button 🔗 at the right end of the session tabs, in the bound session's colour (+ a line in that colour along the console's top edge, the blue mark on that session's tab): a list of the sessions + «Отвязать». Binding shares the tab and sends the session «чекни вкладку tXXXX (url)» (userscript `cb-connect`); the session bound before gets «отпусти вкладку tXXXX» (it stops watching the tab); «Отвязать» (`cb-unbind`) releases the session and takes the tab back (= «Забрать»). Kept per browser tab by the userscript (`GM_saveTab`, `<html data-cb-bind>`). The badge menu «Консоль ▾» binds the same way and also switches the view. Two-way (userscript 3.26+): the bridge lets only the bound session work with the tab (another session's ops get 409 naming the owner; its ops without `tab` go to its own bound tab); unbound tabs are open to all | — (the session side has `watch_tab` / `unwatch_tab`; «чекни / отпусти вкладку» apply them by themselves; `tabs` shows `bound` per tab and the session's own `default`) | — (needs the live browser tab) |
-| Share a tab / list tabs | badge «раздать доступ», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
+| Switch the console's viewed session / project: UI only | session tabs at the top of the console window (one per main / live / chat-ready session and per project; unread dot). A click only VIEWS that session (transcript + composer target): no share, no «чекни вкладку». One console per browser tab: the view, the window's place / size / open state and full screen are kept per tab; a new tab starts from the last choice, a tab opened from another by a click takes that tab's (kept by the extension, docs/BRIDGE.md «One console, a binding per tab») | — | — (a view choice of the browser console) |
+| Bind this browser tab to a session («which session is responsible for the tab»), or unbind it: UI only, page-bound | console icon button 🔗 in the console's bottom-right corner (shown when the mouse comes near), in the bound session's colour (+ a line in that colour along the console's top edge, the blue mark on that session's tab): a list of the sessions + «Отвязать». Binding shares the tab and sends the session «чекни вкладку tXXXX (url)» (`cb-connect`); the session bound before gets «отпусти вкладку tXXXX» (it stops watching the tab); «Отвязать» (`cb-unbind`) releases the session and takes the tab back (= «Забрать»). Kept per browser tab by the extension (`<html data-cb-bind>`). The badge's ▾ menu binds the same way and also switches the view. A tab opened from a bound one is bound to the same session. Two-way: the bridge lets only the bound session work with the tab (another session's ops get 409 naming the owner; its ops without `tab` go to its own bound tab); unbound tabs are open to all | — (the session side has `watch_tab` / `unwatch_tab`; «чекни / отпусти вкладку» apply them by themselves; `tabs` shows `bound` per tab and the session's own `default`) | — (needs the live browser tab) |
+| Share a tab / list tabs | badge «Раздать вкладку», value `tabs` | `tabs`, `status` | value `tabs` (read only); sharing is a human click by design |
 | Read / drive tab (snapshot, text, fill, click, hover, select, check, radio, upload, scroll, navigate, open_tab, eval_js, css, screenshot, command) | — | same names (only on unbound tabs and the tabs bound to this session; without `tab`: the session's own bound tab, else the unbound one used last) | — (agent-only by design) |
 | Point at an element without clicking (show Yarik «вот эта кнопка», open JS hover menus / tooltips) | — (Yarik has his own mouse; he sees it as the session's cursor in its hover look) | `hover` (selector, note, events, hold) | — (agent-only, page op); CLI twin `bridge/elitra_bridge.py hover <selector> [note]` (`tools/elitra_api.py` has no page ops) |
 | Tab events | — | `events`, `watch_tab` / `unwatch_tab` (channel) | «Лог событий вкладок» |
@@ -36,14 +36,13 @@ shown in a terminal window).
 | Agent chat (watch / send to a background agent) | ⋮ «Задачи» → agent chat | — | — |
 | Answer a UI question (`/api/answer`) | question buttons in the menu | — | — |
 | Site draft: save / discard | ⋮ «Сохранить правку» / «Отменить» | — | — (page-bound) |
-| Agent cursor on the page (what each session does): UI only, page-bound, per browser | userscript badge / dock switch «подсветка» (on / off, GM value `cbGlow`; each session's page ops drive its own cursor: frame, flight, «изменилось», idle particle; see docs/BRIDGE.md) | — (automatic: page ops carry `agent`) | — (a setting of the browser's userscript) |
+| Agent cursor on the page (what each session does): UI only, page-bound, per browser | extension badge / dock switch «подсветка» (on / off, each session's page ops drive its own cursor: frame, flight, «изменилось», idle particle; see docs/BRIDGE.md) | — (automatic: page ops carry `agent`) | — (a setting of the extension) |
 | Pen drawing: UI only, page-bound | «Рисовать» (composer + ⋮): pen overlay, sent as a photo (`/api/draw/shot` gives the tab screenshot) | — | — |
 | Drawing + voice (captions of objects) | the same «Рисовать» sheet: microphone on while open (`/api/voice/start {partials:true}`), words bound to drawn objects, numbered markers + text in the PNG, «1: …, 2: …» in the message | — | — |
 | Drawing from the right-click window: UI only | «✏ Рисовать» in the right-click window: same sheet, «Готово» attaches the PNG + «1: …» captions to the element message (sent via `sendContext`) | — | — |
-| Local files: Elitra on `file://` .html and .pdf | automatic: userscript `@match file:///*` (match `file` of a page script), the extension sends `file:///….pdf` to the pdf.js viewer `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…` | — (open_tab / navigate with a `file:///` URL; `screenshot` works there) | — (no action; pdf.js is installed by `tools/install_pdfjs.py`) |
-| Install userscript | — | — | «userscript» button |
+| Local files: Elitra on `file://` .html and .pdf | automatic: the extension (match `file` of a page script; its «Разрешить доступ к URL файлов» switch) works there too and sends `file:///….pdf` to the pdf.js viewer `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…` | — (open_tab / navigate with a `file:///` URL; `screenshot` works there) | — (no action; pdf.js is installed by `tools/install_pdfjs.py`) |
 | Build + deploy | automatic watcher | — | «Собрать и отправить в мост» |
-| Tests | — | — | «Тесты моста», «Тесты доставки (канал / inbox)» |
+| Tests | — | — | «Тесты (мост + расширение)» |
 | Logs | — | — | server log, events log, `/health` |
 
 Gaps left on purpose:

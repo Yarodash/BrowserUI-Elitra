@@ -218,9 +218,9 @@ AGENT = {}  # agent_info's cached identity (walking the process tree is not free
 
 
 def agent_info():
-    """{id, name, hue?} of this Claude session for the page's «agent cursor» (userscript): the session id, the project
+    """{id, name, hue?} of this Claude session for the page's «agent cursor»: the session id, the project
     folder's name and the colour the Elitra server gave the session (the same as its console tab; absent while the
-    server is unreachable: the userscript then hashes the id the same way). Every page op of the MCP server carries it
+    server is unreachable: the page then hashes the id the same way). Every page op of the MCP server carries it
     as `agent`, so each session gets its own cursor."""
     if not AGENT:
         try:

@@ -737,8 +737,8 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-links .ec-chip button:hover:not(:disabled) { background: #7aa2f733; border-color: #7aa2f7aa; }
 .ec .ec-links .ec-chip button:active:not(:disabled) { background: #7aa2f71a; box-shadow: inset 0 2px 4px rgba(0,0,0,.5); }
 .ec-links .ec-note { grid-column: 1 / -1; }
-/* the userscript's dock (tab share, page-script widgets): one block, drawn by the userscript in its shadow root; its colours
-   come from these --cbd-* variables (themes override them; the userscript's fallbacks fit this dark look) */
+/* the extension's dock (tab share, page-script widgets): one block, drawn by the extension in its shadow root; its colours
+   come from these --cbd-* variables (themes override them; the extension's fallbacks fit this dark look) */
 .ec-dock { display: block; }
 .ec .ec-dock { --cbd-font: 12px/1.3 var(--ui); --cbd-focus: var(--accent); }
 /* session tabs: the console's own session / project picker, one row under the header */
@@ -1800,7 +1800,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw,
   }, [open]);
   useEffect(() => {  // the badge (bottom left) picked a session: the console connects to it too
     const win = DOC.defaultView || window;
-    const h = (e) => {  // detail arrives as a JSON string from the userscript sandbox
+    const h = (e) => {  // detail arrives as a JSON string from the extension
       try {
         const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
         if (d && d.id) store.switchOrigin(d.default ? '' : String(d.id), true);  // true: the badge handed the tab to it (it watches now)
@@ -2755,7 +2755,7 @@ const SEEN = 'elitra-seen';
 const seenLoad = () => { try { const v = JSON.parse(localStorage.getItem(SEEN) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; } };
 
 // the session's colour = its agent cursor's on the page: the server's hue (/api/origins), else the same FNV-1a hash of the
-// session id as the userscript's acHue (an older server)
+// session id as the agent cursor's acHue (an older server)
 function agentHue(id) {
   if (!id) return 214;
   let h = 2166136261;
@@ -2987,7 +2987,7 @@ function SessionTabs({ s, store }) {
   // (share + «чекни вкладку») is the separate 🔗 button (TabBind). The blue mark sits on the bound session's tab (store: watcher).
   const w = s.watcher;
   const watches = (t) => !!w && t.kind === 'origin' && (w.id === t.id || (t.def && w.id === ''));
-  const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture): the userscript runs here, there is a browser tab to bind
+  const hasTab = !!document.documentElement.getAttribute('data-cb-tab');  // the page's root (also from Picture-in-Picture): the extension runs here, there is a browser tab to bind
   const [closing, setClosing] = useState('');  // the tab whose ✕ was pressed once: the second press stops its session
   const closeTimer = useRef(0);
   const [restarting, setRestarting] = useState('');  // the tab whose ⟳ was pressed once: the second press restarts its Claude
@@ -3099,7 +3099,7 @@ function CurTabCtl({ t, mode, store, restarting, closing, canClose, onRestart, o
 
 // ------------------------------------------------------------------ the tab's binding
 // One console for all browser tabs; each tab differs only by its binding: which Claude session is responsible for it (store:
-// watcher, kept by the userscript per tab) and whether its events go out. 🔗: the sessions to bind the tab to + «Отвязать»
+// watcher, kept by the extension per tab) and whether its events go out. 🔗: the sessions to bind the tab to + «Отвязать»
 // (the button wears the bound session's colour, like its tab dot and its agent cursor); 🔔: this tab's «События в консоль»
 // (the switch for all tabs is the ⋮ tile).
 const ICO_LINK = 'M4.6 7.4l2.8-2.8 M5.2 3.6l.9-.9a2.1 2.1 0 0 1 3 3l-.9.9 M6.8 8.4l-.9.9a2.1 2.1 0 0 1-3-3l.9-.9';
@@ -3134,7 +3134,7 @@ function TabBind({ s, store, mode }) {  // mode 'link': the 🔗 button of the b
   const evKnown = !!ev && typeof ev.tabOn === 'boolean';
   const evOn = evKnown && ev.tabOn && ev.on && s.shared;  // green = this tab's events really go out (bell / crossed bell = its own switch)
   // the binding is about this tab both ways: its events go to that session and only that session works with the tab (the bridge
-  // refuses the others, userscript 3.26+); the chat is with any session, from any tab
+  // refuses the others); the chat is with any session, from any tab
   const bindTip = (b ? 'События вкладки идут сессии «' + b.name + '», и работать с вкладкой может только она (другим сессиям мост откажет)'
     : s.shared ? 'Вкладка раздана, но ни к какой сессии не привязана: работать с ней может любая сессия' : 'Вкладка ни к какой сессии не привязана: её события никуда не идут')
     + '\nПисать можно любой сессии — вкладками сессий сверху' + '\nКлик: выбрать сессию' + (b || s.shared ? ' или отвязать' : '');
@@ -3256,7 +3256,7 @@ function SharedTabs({ s, store }) {
             : st.old ? <div className="ec-shpop-h">Сервер консоли старый: перезапусти его, и здесь появится список расшаренных вкладок.</div>
               : st.error ? <div className="ec-shpop-h">Мост не ответил: {st.error}</div>
                 : !st.bridge ? <div className="ec-shpop-h">Мост вкладок не запущен в этом сервере.</div>
-                  : !tabs.length ? <div className="ec-shpop-h">Ни одна вкладка не расшарена: на странице нажми бейдж «Elitra: раздать доступ к вкладке».</div> : null}
+                  : !tabs.length ? <div className="ec-shpop-h">Ни одна вкладка не расшарена: на странице нажми «Раздать вкладку» на бейдже.</div> : null}
           {mine.length ? <div className="ec-shpop-h">Привязаны к «{curName}» (эта консоль)</div> : null}
           {mine.map(row)}
           {rest.length ? <div className="ec-shpop-h">{mine.length ? 'Остальные расшаренные' : 'Расшаренные, к этой сессии не привязаны'}</div> : null}
@@ -3338,7 +3338,7 @@ export default function App({ store }) {
   const host = location.hostname;
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage off */ } return null; };
   const rootRef = useRef(null);
-  // full screen is one setting of the one console (store.prefs: every tab and site) with a userscript 3.25+, else per site
+  // full screen is one setting of the one console (store.prefs: every tab and site) with the extension, else per site
   const [full, setFullState] = useState(() => (store.prefs && typeof store.prefs.get('full') === 'boolean' ? store.prefs.get('full') : ls('elitra-full:' + host) === '1'));
   // the reading-text size (prefs `font`: 1 | 1.15 | 1.3 | 1.5 | 1.75): the feed, the input and the terminal; per tab like `full`
   const [fontLocal, setFontLocal] = useState(() => normFont(ls('elitra-font:' + host)));
@@ -3488,7 +3488,7 @@ export default function App({ store }) {
   const chatAgent = chat ? agents.find((t) => t.akey === chat) : null;
 
   const dotState = s.net ? 'err' : (s.buildError || !s.styleOk ? 'warn' : 'ok');
-  const sub = s.net ? (/fetch is not a function/.test(s.net) ? 'обнови userscript моста в Tampermonkey до 2.14+' : 'нет связи с сервером')
+  const sub = s.net ? 'нет связи с сервером'
     : [s.styleOk ? '' : 'стили не применились', s.buildError ? 'ошибка сборки: ' + clip(s.buildError.split('\n')[0], 60) : ''].filter(Boolean).join(' · ');  // only problems are shown
   const live = s.tasks.filter((x) => x.kind === 'agent' && (x.percent || 0) < 100);
   const avg = live.length ? Math.round(live.reduce((n, x) => n + (x.percent || 0), 0) / live.length) : 0;

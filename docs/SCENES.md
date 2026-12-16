@@ -1,4 +1,4 @@
-# Page-script scenes: seamless switching and hot updates (userscript 3.21)
+# Page-script scenes: seamless switching and hot updates
 
 A **scene** is a page script that restyles the whole page (the kinogo halls: «Замок», «Плеер в центр (взрыв)»,
 «Командный зал»). One scene per tab: pressing another scene's button switches straight to it, no ■ first, and the
@@ -8,8 +8,7 @@ at once, keeping what it marked as persistent. The idea comes from the VR scene 
 until the new scene has drawn, expensive objects survive swaps in a cache, cleanup is deferred until the new scene is
 on screen.
 
-Code: `bridge/browser-elitra.user.js`, block `scene-host:begin … scene-host:end` (`cbSceneHost`, runs in the page)
-and the runner (`runnerSource`). Test: `python -I tests/test_scenes.py -v`.
+Code: `extension/runner.js` (`cbSceneHost` and the runner, in the page's world). Test: `python -I tests/test_scenes.py -v`.
 
 ## Making a script a scene
 
@@ -100,7 +99,7 @@ normal intro under/over the ghost (the intro may show the page exploding, as on 
 - Long setups (fetching, compiling): fine, they no longer block anything; the ghost stays until the setup is over.
 - Keep expensive things in `panel.keep` so a hot update does not redo them.
 
-## Concurrency of page scripts (userscript 3.21)
+## Concurrency of page scripts
 
 - Every script runs on its own: run / stop / hot update of one never waits for another; a stop while a script is
   still starting undoes its setup as soon as it finishes. Errors stay with their script.

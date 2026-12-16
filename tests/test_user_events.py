@@ -192,7 +192,7 @@ class UserEvents(unittest.TestCase):
 
 class Faces(unittest.TestCase):
     def test_bind_and_release_text(self):
-        # the userscript binds a tab with «чекни вкладку tX (url)» and releases it with «отпусти вкладку tX (…)» (another session
+        # the extension binds a tab with «чекни вкладку tX (url)» and releases it with «отпусти вкладку tX (…)» (another session
         # took it / it was unbound): the session's watch set follows both (elitra_link / inbox_watch call add_from_text)
         w = tab_events.Watch(set())
         self.assertEqual(w.add_from_text("чекни вкладку t0a1b2 (https://example.com/)"), ["t0a1b2"])
@@ -207,7 +207,7 @@ class Faces(unittest.TestCase):
         self.assertIsNone(everything.listed())
 
     def test_bind_event_selects_tabs(self):
-        # the bridge's `bind` events (userscript 3.26+): a tab bound to this session is watched (also one it opened itself
+        # the bridge's `bind` events: a tab bound to this session is watched (also one it opened itself
         # with `open` from its bound tab), one bound to another session is dropped, unbinding keeps the selection
         me, other = "aaaa1111-0000-4000-8000-00000000000a", "bbbb2222-0000-4000-8000-00000000000b"
         w = tab_events.Watch({"tkeep1"})

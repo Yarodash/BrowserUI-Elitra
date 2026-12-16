@@ -1,6 +1,6 @@
 // The host's HTTP API and WebSocket on 127.0.0.1, and the standalone page. Protection mirrors server.py: only Host 127.0.0.1:<port> /
 // localhost:<port> is answered (no DNS rebinding); every POST needs the header X-Claude-Page-Script, which a web page cannot send to
-// 127.0.0.1 without a CORS preflight that is never answered (the Browser Elitra userscript's panel.fetch sends it, so the console can);
+// 127.0.0.1 without a CORS preflight that is never answered (the extension's panel.fetch sends it, so the console can);
 // no CORS headers, so no other site can read an answer. A WebSocket cannot carry that header, so /ws takes only a request without an
 // Origin (a program), with this page's own Origin, or with a chrome-extension:// one (the BrowserUI Elitra extension's service
 // worker carries the Elitra console's terminal, browser/term.js): a page of another site cannot open it (cross-site WebSocket

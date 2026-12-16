@@ -17,9 +17,9 @@ const errText = (e) => String((e && e.message) || e);
 
 export function createStore(ctx) {
   const api = ctx.api;
-  // ONE console for all tabs (browser/mount.js): with a userscript that keeps the console's shared settings (ctx.prefs.on(),
-  // userscript 3.25+) the viewed session and project are the same in every tab and on every site (prefs origin / originLabel
-  // / proj); each browser tab has only its own binding (data-cb-bind, see `watcher`). Older userscript: per tab, as below.
+  // ONE console for all tabs (browser/mount.js): with the extension, which keeps the console's shared settings (ctx.prefs.on()),
+  // the viewed session and project are the same in every tab and on every site (prefs origin / originLabel
+  // / proj); each browser tab has only its own binding (data-cb-bind, see `watcher`). Without it (the desk app): per tab, as below.
   const prefs = ctx.prefs && ctx.prefs.on() ? ctx.prefs : null;
   const prefsOn = () => !!(ctx.prefs && ctx.prefs.on());
   let applyingPrefs = false;  // following another tab's change: nothing is written back
@@ -54,12 +54,12 @@ export function createStore(ctx) {
     if (fresh) { watcher = { id: fresh, label: sessionStorage.getItem(OLABEL) || fresh }; sessionStorage.setItem(WKEY, JSON.stringify(watcher)); }
     if (!watcher || typeof watcher !== 'object' || typeof watcher.id !== 'string') watcher = null;
   } catch (_) { watcher = null; /* storage off or a bad value */ }
-  // the tab's binding kept by the userscript (3.25+): <html data-cb-bind="{id, label}">, no attribute = not bound
+  // the tab's binding kept by the extension: <html data-cb-bind="{id, label}">, no attribute = not bound
   const bindAttr = () => {
     try { const b = JSON.parse(document.documentElement.getAttribute('data-cb-bind') || 'null'); return b && typeof b === 'object' && typeof b.id === 'string' ? { id: b.id, label: String(b.label || '') } : null; } catch (_) { return null; }
   };
   if (prefs) watcher = bindAttr();
-  // The tab's share state (the bridge userscript sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date) is
+  // The tab's share state (the extension sets documentElement[data-cb-shared] = "1" / "0" and keeps it up to date) is
   // `shared`; the console itself is connected in every tab (ctx.alwaysConnected: browser/mount.js and the standalone page), so it
   // shows the chat also in a tab bound to no session. Without alwaysConnected an unshared tab would get only the ⋮ panel.
   const shareRoot = document.documentElement;  // the PAGE's root also for the Picture-in-Picture store
@@ -106,9 +106,9 @@ export function createStore(ctx) {
     recLive: false,      // the microphone is on right now
     recNote: '',         // short notice (the mode switched itself off)
     watcher,             // {id, label}: the session this browser tab is bound to (id '' = the main one), null = none; see WKEY / data-cb-bind
-    shared: shareRoot.getAttribute('data-cb-shared') === '1',  // the tab itself is shared with Claude (the userscript's switch)
+    shared: shareRoot.getAttribute('data-cb-shared') === '1',  // the tab itself is shared with Claude (the badge's switch)
     tabEv: null,         // this tab's «События в консоль» (the 🔔 button): {on: global, tabOn: this tab (undefined: an old server)} | null
-    cprefs: prefs ? prefs.all() : null,  // the console's settings shared by all tabs (ctx.prefs), null = an older userscript
+    cprefs: prefs ? prefs.all() : null,  // the console's settings shared by all tabs (ctx.prefs), null = without the extension
     bindNote: '',        // a short note under the tab's 🔗 / 🔔 buttons
     sharedTabs: null,    // the Chrome tabs shared with Claude (the «Вкладки N» button): {tabs: [{id, url, host, title, seen_s, bound: {session, label} | null}], bridge, old?} | null = not asked yet; old = the server has no /api/shared_tabs (restart it)
     ui: { title: '', pinned: [], task: null, questions: [], thread: null },
@@ -709,7 +709,7 @@ export function createStore(ctx) {
   const originOf = (id) => state.origins.find((x) => x.id === id) || (!id && state.origins.find((x) => x.default)) || null;
   const labelOf = (id, o) => (o ? (o.label || (o.default ? 'главная' : (o.folder || o.name || id))) : id || 'главная');
   function setWatcher(w) {
-    if (prefsOn()) { w = bindAttr(); if (JSON.stringify(w) !== JSON.stringify(state.watcher)) { watcher = w; set({ watcher: w }); } return; }  // the userscript keeps the binding
+    if (prefsOn()) { w = bindAttr(); if (JSON.stringify(w) !== JSON.stringify(state.watcher)) { watcher = w; set({ watcher: w }); } return; }  // the extension keeps the binding
     watcher = w;
     try { sessionStorage.setItem(WKEY, JSON.stringify(w || null)); } catch (_) { /* storage off */ }
     set({ watcher: w });
@@ -733,8 +733,8 @@ export function createStore(ctx) {
     if (sn) { snaps.delete(viewKey()); restoreSnap(sn, { origin: id }); } else if (was) resetFeed({ origin: id }); else set({ origin: id });
   }
   // Bind THIS browser tab to the viewed session (or `id`; the console's bind button, the old «Следить за вкладкой»): cb-connect
-  // makes the userscript share the tab, send that session «чекни вкладку tXXXX (url)», release the one bound before
-  // («отпусти вкладку …») and keep the binding (data-cb-bind). An older userscript: the watcher is set here when it answers ok.
+  // makes the extension share the tab, send that session «чекни вкладку tXXXX (url)», release the one bound before
+  // («отпусти вкладку …») and keep the binding (data-cb-bind). Without the extension the watcher is set here.
   let pendingWatch = null;
   function watchTab(id) {
     id = id == null ? originId : id || '';
@@ -742,14 +742,14 @@ export function createStore(ctx) {
     pendingWatch = { id, label: labelOf(id, o) };
     try { recWin.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify({ id: id || (o && o.id) || '', label: pendingWatch.label }) })); } catch (_) { pendingWatch = null; }  // main included
   }
-  // «Отвязать»: no session is responsible for this tab any more; the userscript (3.25+) releases the session and takes the tab
+  // «Отвязать»: no session is responsible for this tab any more; the extension releases the session and takes the tab
   // back (= «Забрать»). -> Promise<bool>
   function unbindTab() {
     return new Promise((resolve) => {
       let done = false;
       const fin = (ok, msg) => { if (done) return; done = true; recWin.removeEventListener('cb-unbind-result', on); clearTimeout(t); if (msg) bindFlash(msg); resolve(ok); };
       const on = (e) => { let d = null; try { d = JSON.parse(e.detail); } catch (_) { /* bad detail */ } fin(!!(d && d.ok), d && d.ok ? 'вкладка отвязана' : 'не отвязалась: ' + ((d && d.error) || '?')); };
-      const t = setTimeout(() => fin(false, prefsOn() ? 'userscript не ответил' : 'обнови userscript моста (⋮ → «⬆ обновить мост»): нужен 3.25+'), prefsOn() ? 15000 : 2500);
+      const t = setTimeout(() => fin(false, prefsOn() ? 'расширение не ответило' : 'нужно расширение BrowserUI Elitra'), prefsOn() ? 15000 : 2500);
       recWin.addEventListener('cb-unbind-result', on);
       try { recWin.dispatchEvent(new CustomEvent('cb-unbind', { detail: '{}' })); } catch (_) { fin(false, 'не вышло'); }
     });
@@ -779,7 +779,7 @@ export function createStore(ctx) {
     const sh = shareRoot.getAttribute('data-cb-shared') === '1';
     if (sh !== state.shared) {
       set({ shared: sh });
-      if (!sh && !prefsOn()) setWatcher(null);  // an older userscript: the tab was taken back («Забрать»), nobody watches it
+      if (!sh && !prefsOn()) setWatcher(null);  // the tab was taken back («Забрать»), nobody watches it
     }
     if (prefsOn()) setWatcher(null);  // re-read data-cb-bind
     const on = isShared();
@@ -935,7 +935,7 @@ export function createStore(ctx) {
   const termFolders = () => termApi.get('/api/folders');
   const termResumable = (folder) => termApi.get('/api/resumable?folder=' + encodeURIComponent(folder));
   const termSubagents = (id) => termApi.get('/api/sessions/' + id + '/subagents');
-  const onTermOpen = (e) => {  // the badge's «▸ Claude» started a session here (userscript 3.27+): show its terminal
+  const onTermOpen = (e) => {  // the badge's «▸ Claude» started a session here: show its terminal
     try { const d = JSON.parse(e.detail); if (d && typeof d.id === 'string' && /^[0-9a-f]{8}$/.test(d.id)) { openTerm(d.id); pollNow(); } } catch (_) { /* bad detail */ }
   };
   document.addEventListener('cb-term-open', onTermOpen);
@@ -997,7 +997,7 @@ export function createStore(ctx) {
     if (ctx.setShown) { ctx.setShown(true); set({ shownAt: Date.now() }); }
     set({ bump: state.bump + 1 });
   }
-  const onConnectResult = (e) => {  // the userscript answers cb-connect
+  const onConnectResult = (e) => {  // the extension answers cb-connect
     try {
       const d = e && typeof e.detail === 'string' ? JSON.parse(e.detail) : e && e.detail;
       if (d && d.ok === false) bindFlash('не удалось привязать вкладку к сессии' + (d.error === 'needs a click' ? ': нужен клик' : ''));

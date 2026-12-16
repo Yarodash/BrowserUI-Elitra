@@ -1,8 +1,8 @@
 // The terminal of a termhost session in the Elitra console: the transport, no rendering (ui/Term.jsx draws it with xterm.js).
 // Two ways to the host (127.0.0.1:8791), the first that works:
 //  - socket (fast: output is pushed the moment the pty writes it, a key goes out at once): the host's WebSocket /ws through the
-//    BrowserUI Elitra extension (1.3.0+), since a page may not open a WebSocket to 127.0.0.1 itself: page --window.postMessage-->
-//    extension/content.js --port--> extension/background.js --WebSocket--> host (extSocket below). Its messages are the host's
+//    BrowserUI Elitra extension, since a page may not open a WebSocket to 127.0.0.1 itself: page --window.postMessage-->
+//    extension/src/pagebus.js --port--> extension/bg/term.js --WebSocket--> host (extSocket below). Its messages are the host's
 //    own (termhost/lib/server.mjs attach): snapshot | out | resize | state | exit | error; we send in | keys | resize | snapshot.
 //    No extension (or an old one), no answer in OPEN_MS, or the socket closes before its snapshot: the poll way, and the socket is
 //    not tried again for SOCKET_RETRY_MS in this page;

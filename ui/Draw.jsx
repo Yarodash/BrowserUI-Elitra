@@ -119,7 +119,7 @@ const loadImage = (src) => new Promise((resolve, reject) => {
   im.src = src;
 });
 // A page scene drawn on a WebGL canvas (the YouTube «магия» cinema) answers «elitra-page-snapshot» by putting a picture of
-// itself into <html data-elitra-snap> (synchronous DOM event, works across the userscript / page worlds): the fallback when the
+// itself into <html data-elitra-snap> (synchronous DOM event, works across the extension's and the page's worlds): the fallback when the
 // server's tab screenshot is unavailable (the tab isn't shared) — the drawing then lands on the game, not on a white sheet.
 async function pageSnap(doc) {
   try {

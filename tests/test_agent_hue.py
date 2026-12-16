@@ -1,12 +1,12 @@
 """One colour per Claude session everywhere, and the turn state of the agent cursor. Run: .venv\\Scripts\\python.exe -I tests/test_agent_hue.py
 
-- server.agent_hue / pick_hue (Python) give exactly the userscript's acHue / acPickHue (JS, run by node) for many ids;
+- server.agent_hue / pick_hue (Python) give exactly the content script's acHue / acPickHue (JS, run by node) for many ids;
 - a COPY of server.py (own data/home, free port, no bridge; the live 8790/8766 are not touched): hello answers the
   session's hue, /api/origins and /api/tabs carry it (tabs also as `color`), live sessions are ≥ 40° apart, a session
   keeps its hue across hellos;
 - elitra_link.agent_info carries the hue the hello returned (the MCP's `agent` field → the cursor);
-- the userscript's acAgentHue takes that hue as is (so the cursor and the console tab match); the console's fallback
-  (ui/App.jsx agentHue, for an older server) hashes like the userscript;
+- the content script's acAgentHue takes that hue as is (so the cursor and the console tab match); the console's fallback
+  (ui/App.jsx agentHue, for an older server) hashes like it;
 - bridge feed: POST /event answers {fwd, to, on} from the followers' polls (sid, tabs) and «События в консоль»;
 - bridge turn state (GET /agents): busy / done / interrupted / stale from a transcript tail, the latest request as
   `task`, a background agent's newer transcript keeps a done session busy.

@@ -1,6 +1,6 @@
 """Local PDFs in Elitra: the server serves the official pdf.js viewer (vendor/pdfjs, see tools/install_pdfjs.py) at
-/pdf/web/viewer.html?file=/pdf/file?path=<abs path>, an ordinary http://127.0.0.1 page where the userscript (badge, console,
-drawing, screenshots) runs. Chrome's built-in PDF viewer is an extension page: no userscript or content script gets in.
+/pdf/web/viewer.html?file=/pdf/file?path=<abs path>, an ordinary http://127.0.0.1 page where the extension (badge, console,
+drawing, screenshots) runs. Chrome's built-in PDF viewer is an extension page: no content script gets in.
 
 Safety of /pdf/file: only an absolute local drive / POSIX path (no UNC, no relative, no NUL), only *.pdf, only an existing
 regular file whose first bytes are %PDF-, and only same-origin requests (Sec-Fetch-Site) on top of the server's Host check."""

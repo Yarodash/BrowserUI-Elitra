@@ -5,7 +5,7 @@ sessions started without the channel flag). Stdlib only.
 Selection: the main console (tabs=None) gets every tab except those bound to another session (Yarik gave them to that
 one: the bridge's `tabs` when it starts, then the `bind` events); a session only its tabs: «чекни вкладку tXXXX» in its messages and tabs
 added by hand (watch_tab / --tab); «отпусти вкладку tXXXX» in its messages (the tab was bound to another session or unbound in
-the browser) drops the tab again, like unwatch_tab. The bridge's `bind` events (userscript 3.26+) do the same: a tab bound to this
+the browser) drops the tab again, like unwatch_tab. The bridge's `bind` events do the same: a tab bound to this
 session is watched (also one it opened itself with the `open` op from its bound tab), one bound to another session is dropped.
 A tab Yarik opens from a watched tab is NOT followed (Yarik routes the tabs to consoles himself);
 its `share` line still tells the session that it was opened. Typing is not reported (only that
@@ -84,7 +84,7 @@ class Watch:
                 self.tabs.discard(tab)
 
     def add_from_text(self, text):
-        """«чекни вкладку tX» adds tX, «отпусти вкладку tX» removes it (the userscript sends these when a tab is bound /
+        """«чекни вкладку tX» adds tX, «отпусти вкладку tX» removes it (the extension sends these when a tab is bound /
         released); -> the tabs added."""
         found = CHECK.findall(text or "")
         self.add(*found)

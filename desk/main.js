@@ -92,7 +92,7 @@ function pageScriptSource() {
   for (const p of CFG.pageScripts) { try { return { p, code: fs.readFileSync(p, 'utf8') }; } catch (_) { /* next */ } }
   return null;
 }
-// Runs as `async function (panel) { <code> }`, like the Tampermonkey bridge does; the returned function is the cleanup.
+// Runs as `async function (panel) { <code> }`, like the extension does; the returned function is the cleanup.
 function injectPageScript(t) {
   const wc = t.view.webContents;
   if (wc.isDestroyed() || !isWeb(wc.getURL())) return;

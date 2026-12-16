@@ -3,7 +3,7 @@
 A chain is a list of steps run one after another by the MCP server, without a model round trip per step. Every page
 step is an ordinary bridge command (`call(cmd)` = the MCP's `_call`: it stamps this session as `agent`), so the bridge's
 rules hold for each step: a tab bound to another session refuses it, passwords stay ***. On top of them a chain never
-clicks a send / submit button (clicks go with `nosend`, the userscript 3.35+ refuses such a button; button text that
+clicks a send / submit button (clicks go with `nosend`, the extension refuses such a button; button text that
 reads like one is refused here already) and stops at a refusal whatever `on_error` says.
 
 `Jobs` runs chains in the background: one lane (thread) per tab, so the jobs of a tab run in order and different tabs
@@ -21,7 +21,7 @@ PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "che
 LOCAL_OPS = {"wait_for", "sleep", "look", "mod", "script_save"}
 ALIASES = {"eval_js": "eval", "open_tab": "open", "script_run": "script", "js": "eval"}
 MAX_STEPS = 60
-# the userscript's looksLikeSend() texts: a chain never presses these (Yarik sends himself)
+# the content script's looksLikeSend() texts: a chain never presses these (Yarik sends himself)
 SEND_RE = re.compile(r"^\s*(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|"
                      r"apply now|submit application|send application|send message)\b", re.I)
 # errors after which no later step may run, whatever on_error says (do not retry a refusal)
@@ -226,7 +226,7 @@ class Runner:
 
     def wait_for(self, s):
         """Until `selector` is on the page (with `text` in it, if given), `text` is on the page, or (gone=true) the
-        selector is not: polls the `text` op every 0.3 s (works with any userscript version)."""
+        selector is not: polls the `text` op every 0.3 s."""
         sel, text, gone = s.get("selector") or "", s.get("text") or "", bool(s.get("gone"))
         if not sel and not text:
             return False, "wait_for: selector and / or text", None, []

@@ -7,15 +7,17 @@ Claude Code прямо в браузере, одной системой: **ко�
 ## Запуск
 Один процесс: `python -u server.py` (в Проводнике: сервис «console», кнопка ▶) поднимает
 - `127.0.0.1:8790` — консоль Elitra (`/api/...`, веб-страница консоли);
-- `127.0.0.1:8766` — API моста (потоком в том же процессе; порт тот же, что у userscript).
+- `127.0.0.1:8766` — API моста (потоком в том же процессе; сюда ходит расширение).
 Порты: `ELITRA_PORT`, `ELITRA_BRIDGE_PORT`; `ELITRA_NO_BRIDGE=1` — без моста; `ELITRA_NO_WATCH=1` — без сборки на лету.
 Если сервер лежит, CLI моста и MCP сами запускают этот `server.py`.
 
 ## Что где
 - `server.py` — сервер (консоль, сообщения в сессию, сборка, хостинг моста). `build.py` — сборка `browser/` + `ui/` в страничный скрипт `elitra-console`.
-- `ui/`, `browser/`, `web/`, `sites/`, `desk/`, `extension/` — интерфейс консоли (см. README в `desk/`, `extension/`).
+- `extension/` — расширение Chrome «BrowserUI Elitra»: всё, что работает в браузере (раздача и привязка вкладок, бейдж, команды, страничные
+  скрипты, окно консоли, курсор агента, скриншоты). Устройство и установка: [extension/README.md](extension/README.md).
+- `ui/`, `browser/`, `web/`, `sites/`, `desk/` — интерфейс консоли (см. README в `desk/`).
 - `bridge/elitra_bridge.py` — код моста и CLI (`python -I bridge/elitra_bridge.py tabs|snapshot|watch ...`);
-  `bridge/browser-elitra.user.js` — Tampermonkey-скрипт «Browser Elitra»; `bridge/page_scripts/` — примеры страничных скриптов;
+  `bridge/page_scripts/` — примеры страничных скриптов;
   `bridge/tests/` — тесты. Подробно: [docs/BRIDGE.md](docs/BRIDGE.md), протокол консоли: [PROTOCOL.md](PROTOCOL.md).
 - `mcp/browser_elitra_mcp.py` + `mcp/elitra_link.py` — MCP-сервер `browser-elitra` (инструменты браузера + связь с консолью, канал `claude/channel`).
 - `data/` (не в git) — страничные скрипты, привязанные папки, логи, `cv/`. `.venv/` — Python с пакетом `mcp` (`requirements.txt`).
@@ -26,8 +28,9 @@ Claude Code прямо в браузере, одной системой: **ко�
 Сессию запускать с `--dangerously-load-development-channels server:browser-elitra` (единый флаг: `server.CHANNEL_FLAG`): сообщения из консоли и события вкладок (`#tab …`, `watch_tab`) придут каналом, один путь доставки.
 Фраза «используй browser elitra» → инструмент `connect_browser`.
 
-## Userscript
-Открыть http://127.0.0.1:8766/browser-elitra.user.js → Install (обновление с прежнего «Claude browser bridge»: см. docs/BRIDGE.md, «Install / update»).
+## Расширение
+`chrome://extensions` → «Загрузить распакованное» → папка `extension`, затем в «Подробнее» включить «Разрешить пользовательские скрипты»
+(и «Разрешить доступ к URL файлов» для локальных файлов). Больше в браузере ничего ставить не нужно.
 Страничный скрипт консоли приходит в браузер через мост (`build.py --deploy`); страница общается с сервером через `panel.fetch` (GitHub CSP не пускает её к localhost).
 
 ## Терминалы Claude в браузере (termhost)
@@ -53,19 +56,20 @@ Claude Code прямо в браузере, одной системой: **ко�
 
 ## Скриншоты вкладок
 MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screenshot --tab <id>`: PNG расшаренной вкладки,
-также фоновой (держать её на экране не надо) → `uploads/shots/<tab>-<дата-время>.png`. Снимает расширение `extension/`
-(1.1.0+): видимую вкладку через `captureVisibleTab`, фоновую через `chrome.debugger` + крошечный screencast. Свёрнутое
+также фоновой (держать её на экране не надо) → `uploads/shots/<tab>-<дата-время>.png`. Снимает расширение: видимую вкладку через `captureVisibleTab`, фоновую через `chrome.debugger` + крошечный screencast. Свёрнутое
 окно — не гарантированно. Подробно: docs/BRIDGE.md, «Screenshots».
 
 ## Локальные файлы (.html, .pdf)
-Бейдж и консоль работают и на `file://`: нужны `@match file:///*` (userscript 3.10+) и переключатель «Разрешить доступ к URL файлов»
-у Tampermonkey и у BrowserUI Elitra (`chrome://extensions` → Подробнее). Для .pdf встроенный просмотрщик Chrome недоступен скриптам,
-поэтому расширение (1.2.0+) перенаправляет `file:///….pdf` на вьюер pdf.js нашего сервера: `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…`
+Бейдж и консоль работают и на `file://`: нужен переключатель «Разрешить доступ к URL файлов»
+у BrowserUI Elitra (`chrome://extensions` → Подробнее). Для .pdf встроенный просмотрщик Chrome недоступен скриптам,
+поэтому расширение перенаправляет `file:///….pdf` на вьюер pdf.js нашего сервера: `http://127.0.0.1:8790/pdf/web/viewer.html?file=/pdf/file?path=…`
 (ставится один раз: `.venv\Scripts\python.exe -I tools/install_pdfjs.py` → `vendor/pdfjs`, в git не лежит). `/pdf/file` отдаёт только `.pdf` по абсолютному пути.
 Значение `file` в `match` страничного скрипта = «локальные файлы». Тесты: `tests/test_pdf.py`.
 
 ## Тесты
-`.venv\Scripts\python.exe -I bridge/tests/test_elitra_bridge.py` (без браузера); `-I tests/test_one_channel.py` (доставка: канал / inbox); `-I tests/test_pdf.py`, `-I tests/test_voice_partials.py`, `node tests/test_draw_speech.mjs`, `node tests/test_agent_cursor.mjs`; `node bridge/tests/test_extension_shot.js` (расширение); `python -I tests/test_console_shared.py` (одна консоль на все вкладки + привязка вкладки, headless Chromium); `-I tests/test_user_events.py` («События в консоль», также по вкладке); `cd termhost && npm test` + `-I tests/test_termhost_autostart.py` + `-I tests/test_console_terminal.py` + `node --test tests/test_term_conn.mjs` (терминалы); `bridge/tests/bridge_test/scenario.py --badge` — со стендом `serve_bridge.py` + `serve_test.py` (см. docs/BRIDGE.md).
+`npm test` — всё подряд (`python tests/run_all.py scenes` — только подходящие по имени). Серверы тестов одноразовые, на свободных портах; рабочий
+сервер и `data/` не трогаются. Браузерным наборам нужен Python с Playwright: они ставят настоящее расширение в отдельный headless Chromium.
+Что какой набор проверяет: [docs/BRIDGE.md](docs/BRIDGE.md), «Tests». Хост терминалов: `cd termhost && npm test`.
 
 ## Компоненты консоли
 - `server.py` — 127.0.0.1:8790: журнал сессии (`/api/console`), сообщения в сессию (`/api/send`, `/api/inbox`),
@@ -75,7 +79,7 @@ MCP `screenshot(tab, full_page)` / CLI `python -I bridge/elitra_bridge.py screen
 - `web/console.js` — окно консоли; `browser/mount.js` — куда всё ставится (дашборд GitHub или кнопка «Claude» сбоку на других сайтах); `browser/entry.jsx` —
   корень React (компоненты в shadow DOM, у каждого свой ErrorBoundary).
 - `inbox_watch.py` — запасной путь для сессии без флага канала, под Monitor: каждая строка — сообщение из окна. Для сессии с каналом выходит сам.
-- Связь со страницей — через `panel.fetch` userscript Browser Elitra (мост, userscript 2.14+).
+- Связь со страницей — через `panel.fetch` расширения.
 
 ## Паритет и автозапуск
 - **Паритет:** каждое действие есть в браузере (⋮ меню, консоль, бейдж), в панели Проводника и в MCP с одним смыслом —

@@ -6,10 +6,9 @@ canvas/DPR, pausing and reduced motion. Old scripts (returning an undo function)
 ## Flow (2-3 calls)
 1. `ToolSearch select:mcp__browser-elitra__mod,mcp__browser-elitra__look` (once per session).
 2. `look(check=["nav react-partial"], shot="viewport")`: does the anchor exist, where is it (text facts + a small image).
-   It reads the DOM from the userscript, so it works on GitHub / Gmail where `eval_js` does not.
+   It reads the DOM from the extension, so no script runs in the page.
 3. Write `D:/BrowserUI-Elitra/data/page-scripts/<id>.js`, then `mod(file, shot="#my-widget", check=[...])`:
    save (header below) + run in your tab + facts + a cropped image of the element inline (no Read, no PIL).
-   A page that ignores new code (GitHub, Gmail) is reloaded and the script run again by itself.
    Fix → `Edit` the file → `mod` again. A temporary test script: `script_remove(id)` afterwards.
 
 ## The file
@@ -86,7 +85,7 @@ panel.watch(() => panel.move(panel.find(/HelloFresh/, 'tr.zA'), panel.find(/Akam
 More: bridge/page_scripts/cheap/ (the aquarium, its crab and gmail-row-order rewritten; originals in `before/`).
 
 ## Notes
-- `look` / `mod` need the userscript 3.34+; the cropped image needs the Chrome extension (as `screenshot`). Crops are
+- The image of `look` / `mod` is cropped to the element:
   at most 800 px on the long side (~100-800 tokens instead of ~1800 for a full shot).
 - `look`/`mod` `check` facts per selector: count, `w×h at x,y` (viewport px), `HIDDEN`, `off-screen`, text start.
 - `script_save(file=...)` also reads the header; `mod` is that plus run + look.
@@ -108,7 +107,7 @@ chain(steps=[
   `hover` `scroll` `upload` `text` (`selector`, `max`) `snapshot` (compact: `ref tag[type] «text» label=… =value`) `eval`
   (`js`) `probe` (`selectors`) `screenshot` (path only) `script` (`id`, `action`, `wait`) `css` `wait` (`ms`, in the
   page); MCP steps: `wait_for` (`selector` and / or `text`, `gone: true` = until it is not there, `timeout` s, ≤ 60;
-  polls `text` every 0.3 s, so it works on any userscript), `sleep` (`ms`), `look`, `mod` (`file`, `shot`, `check`),
+  polls `text` every 0.3 s, so it works across page loads), `sleep` (`ms`), `look`, `mod` (`file`, `shot`, `check`),
   `script_save` (`file`). Not allowed: tabs / binding / launch / script_remove (call those tools directly).
 - **Per step**: `timeout`, `tab`, `frame`, `optional: true` (its error does not stop the chain), `max` (chars of its value,
   default 200; a snapshot gets ≥ 1500), `full: true` (the whole result JSON, ≤ 4000 chars).
@@ -118,7 +117,7 @@ chain(steps=[
   to another session, no shared tab, a send button) stops the chain always and is never retried.
 - **Safety**: every step is an ordinary bridge command of your session (the binding holds per step). A chain never presses
   Send / Submit: a click whose text reads like it is refused here, and every chain click goes with `nosend`, so the
-  userscript (3.35+) refuses a send / submit button found by selector or ref too. Captchas and passwords stay Yarik's.
+  extension refuses a send / submit button found by selector or ref too. Captchas and passwords stay Yarik's.
 - **Queue (do not wait)**: `chain(steps, wait=false)` returns `j3 queued` at once; send more chains meanwhile. Jobs of
   one tab (the `tab` argument, "" = your default tab) run in order, different tabs in parallel. `jobs()` returns the
   finished jobs not shown yet (each once) and `jN running 2/5` for the others; `jobs(job="j3", wait=30)` waits for one;
