@@ -216,7 +216,7 @@ class Runner:
         if op == "click":
             sel = cmd.pop("selector_or_text", None) or cmd.get("selector") or cmd.get("text") or ""
             if SEND_RE.search(str(sel)):
-                return False, f"refused: «{clip(sel, 40)}» reads like a send / submit button: Yarik presses it himself", None, []
+                return False, f"refused: «{clip(sel, 40)}» reads like a send / submit button: a chain never sends; `click` it only when Yarik explicitly asked to send", None, []
             cmd["selector"] = sel
             cmd["nosend"] = True
         elif op in ("press", "keys"):

@@ -82,9 +82,9 @@ export async function run(cmd) {
     case 'click': {
       if (cmd.real !== undefined || cmd.x !== undefined || cmd.button || cmd.double || cmd.modifiers) return realClick(cmd);
       const el = findTarget(cmd.selector, cmd.text);
-      // Yarik 2026-12-10: the bridge no longer refuses send / submit buttons; Claude's own rules decide when to send (see memory)
-      // 3.35: a click the model did not look at first (MCP `chain` / queued jobs send nosend) still refuses them
-      if (cmd.nosend && looksLikeSend(el)) throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): Yarik presses it himself; chains never send');
+      // a plain click does not refuse send / submit buttons (Yarik, 2026-12-10): Claude presses them only when he explicitly asked to.
+      // A click the model did not look at first (MCP `chain` / queued jobs send nosend) refuses them
+      if (cmd.nosend && looksLikeSend(el)) throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): a chain never sends; click it only when Yarik explicitly asked to send');
       if (glowOn() && !acReduced() && !hidden()) { actionGlow(el, 'клик'); await acIntoView(el, 'center'); }
       else { el.scrollIntoView({ block: 'center' }); actionGlow(el, 'клик'); }
       hvAway(el);  // the virtual mouse of an earlier hover leaves

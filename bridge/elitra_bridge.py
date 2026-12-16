@@ -1,6 +1,6 @@
 """Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares (the extension's ⋮ menu at the bottom right of a page,
 «Раздать вкладку» / «Забрать») and the tabs it opens itself.
-Yarik presses Send / Submit himself. Docs and examples: docs/BRIDGE.md.
+Claude sends / submits only when Yarik explicitly asked for it. Docs and examples: docs/BRIDGE.md.
 It is part of Browser Elitra: server.py (127.0.0.1:8790) hosts this HTTP API (127.0.0.1:8766) in a thread, so there is
 ONE server process; `start` below starts that server.py. The CLI/`watch` side is stdlib-only and works against it.
 
@@ -50,7 +50,8 @@ Ops: launchers, bind {folder, label}, unbind {id}, launch {id, tab, window?}.
 
 Safety: 127.0.0.1 only and the Host header is checked (no DNS rebinding); every endpoint except /ping needs
 the header X-Claude-Bridge, which a web page cannot send without a CORS preflight (never
-allowed); /file serves only files under data/cv/; the script refuses to click submit / send buttons.
+allowed); /file serves only files under data/cv/; a command with `nosend`
+(every step of a chain) refuses to press submit / send buttons.
 /shot takes one upload for a screenshot command the bridge has just delivered.
 """
 import atexit

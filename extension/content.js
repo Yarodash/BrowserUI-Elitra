@@ -2210,7 +2210,7 @@
     return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   };
   var refuse = (el2) => {
-    throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): Yarik presses it himself; chains never send");
+    throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): a chain never sends; click it only when Yarik explicitly asked to send");
   };
   async function realClick(cmd) {
     const el2 = cmd.selector || cmd.text ? findTarget(cmd.selector, cmd.text) : topAt(Number(cmd.x), Number(cmd.y));
@@ -2364,7 +2364,7 @@
   }
   async function press2(el2, cmd) {
     const text = squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || el2.title || ""), b = el2.closest("button,input,[role=button]");
-    if (b && looksLikeSend(b) && !/download|export|save|print|скач|загруз|завантаж|експорт|экспорт|сохран|збере|pobierz|pdf|csv|xlsx?|docx?|zip/i.test(text)) throw new Error("refused: a send / submit button («" + clip(text, 60) + "»): Yarik presses it himself");
+    if (b && looksLikeSend(b) && !/download|export|save|print|скач|загруз|завантаж|експорт|экспорт|сохран|збере|pobierz|pdf|csv|xlsx?|docx?|zip/i.test(text)) throw new Error("refused: a send / submit button («" + clip(text, 60) + "»): saving never sends");
     const since = await bg("expect");
     await realClick({ selector: cmd.selector, real: true });
     return bg("caught", { since, ms: Math.max(5, (Number(cmd.timeout) || 120) - 15) * 1e3 });
@@ -2487,7 +2487,7 @@
       case "click": {
         if (cmd.real !== void 0 || cmd.x !== void 0 || cmd.button || cmd.double || cmd.modifiers) return realClick(cmd);
         const el2 = findTarget(cmd.selector, cmd.text);
-        if (cmd.nosend && looksLikeSend(el2)) throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): Yarik presses it himself; chains never send");
+        if (cmd.nosend && looksLikeSend(el2)) throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): a chain never sends; click it only when Yarik explicitly asked to send");
         if (glowOn() && !acReduced() && !hidden()) {
           actionGlow(el2, "клик");
           await acIntoView(el2, "center");

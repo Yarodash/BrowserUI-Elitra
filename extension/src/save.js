@@ -46,7 +46,7 @@ async function sourceOf(el) {  // -> {url, image?, link?, name?} | null: nothing
 }
 async function press(el, cmd) {
   const text = squash(el.innerText || el.value || el.getAttribute('aria-label') || el.title || ''), b = el.closest('button,input,[role=button]');
-  if (b && looksLikeSend(b) && !/download|export|save|print|скач|загруз|завантаж|експорт|экспорт|сохран|збере|pobierz|pdf|csv|xlsx?|docx?|zip/i.test(text)) throw new Error('refused: a send / submit button («' + clip(text, 60) + '»): Yarik presses it himself');
+  if (b && looksLikeSend(b) && !/download|export|save|print|скач|загруз|завантаж|експорт|экспорт|сохран|збере|pobierz|pdf|csv|xlsx?|docx?|zip/i.test(text)) throw new Error('refused: a send / submit button («' + clip(text, 60) + '»): saving never sends');
   const since = await bg('expect');
   await realClick({ selector: cmd.selector, real: true });
   return bg('caught', { since, ms: Math.max(5, (Number(cmd.timeout) || 120) - 15) * 1000 });

@@ -30,9 +30,9 @@ import chain as chain_mod  # noqa: E402  (chains / queued jobs of page ops)
 
 INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Раздать вкладку») + his browser console.
 GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
-RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
+RULES: send / submit (a message, an application, an order) only when Yarik explicitly asked for it in this request; filling a form or writing a text is not yet sending: leave the button to him. `click` does not stop you, so mind it yourself. No captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
 LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
-REAL INPUT, when a plain click / fill does nothing: `click(real=true)` (also right, double, x/y), `press_key`, `type_text`, `drag`. Enter that sends a message or an application is Yarik's, like the button.
+REAL INPUT, when a plain click / fill does nothing: `click(real=true)` (also right, double, x/y), `press_key`, `type_text`, `drag`. Enter that sends counts as the button.
 DEBUG A SITE: `page_console` (errors), `network` (requests, bodies), `wait_for`, `history` (back, reload). A page stopped by alert / confirm: `dialog`. `video_frames`: watch a video.
 FILES of a site (pictures, documents, «Download» buttons): `save_file` → the full path, right away. Where did it go? `files` lists everything saved. Never search the disk.
 MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
@@ -148,7 +148,8 @@ async def fill(selector: str, value: str, instant: bool = False, tab: str = "", 
 @mcp.tool()
 async def click(selector_or_text: str = "", real: bool = False, button: str = "", double: bool = False, modifiers: list[str] | None = None,
                 x: float | None = None, y: float | None = None, tab: str = "", frame: str = "", timeout: float = 20) -> str:
-    """Click an element by CSS selector or by its visible text. Send / submit buttons are Yarik's.
+    """Click an element by CSS selector or by its visible text. A send / submit button: only when Yarik explicitly
+    asked to send.
     real=True: with a real mouse (trusted: menus, players, canvas, sites that ignore a plain click); says so when something
     covers the element. Also real: button right | middle, double, modifiers [Control, Shift, Alt], x / y instead of the
     selector (CSS px of the window: a screenshot's px divided by its scale)."""
@@ -166,7 +167,8 @@ async def press_key(key: str, selector: str = "", tab: str = "", frame: str = ""
 async def type_text(text: str, selector: str = "", slowly: bool = False, submit: bool = False, tab: str = "", frame: str = "",
                     timeout: float = 60) -> str:
     """Type with a real keyboard, after what is in the field already (`fill` replaces it). slowly: key by key (suggestions,
-    games); submit: Enter at the end (a search; not to send a message or an application)."""
+    games); submit: Enter at the end (a search; a message or an application only when Yarik explicitly asked to
+    send it)."""
     return await run({"op": "keys", "selector": selector, "text": text, "slowly": slowly, "submit": submit, **target(tab, frame, timeout)})
 
 
@@ -679,7 +681,7 @@ async def chain(steps: list[dict], tab: str = "", on_error: str = "stop", wait: 
     press {key} keys {text} drag {from, to} dialog console network idle history {go} tree,
     wait_for {selector|text, gone, timeout}, sleep {ms}, look, mod, script_save {file}. Per step: timeout, optional,
     max (value chars, 200), full. "{{2.value}}" = a field of step 2's result. Stops at an error (on_error=continue
-    goes on) and always at a refusal; clicks never press send/submit. Returns one short line per step.
+    goes on) and always at a refusal; a chain never presses send / submit (asked to send: `click`). Returns one short line per step.
     wait=false: queue it (per tab, in order) and get a job id at once; `jobs` collects. Docs: CHEAP_SCRIPTS.md «Chains»."""
     if not wait:
         jid, ahead = JOBS.submit(steps, tab, on_error)

@@ -2,8 +2,9 @@
 
 Part of Browser Elitra (see ../README.md). Yarik browses LinkedIn, Djinni, DOU, NoFluffJobs, JustJoin and career
 pages himself. In a tab he shares, Claude sees what happens (pages, clicks, typing, dialogs, new messages) and can
-read the page, fill fields and attach a CV. **Yarik presses Send / Submit himself**; the script refuses to click
-send / submit buttons and never touches captchas.
+read the page, fill fields and attach a CV. **Claude sends / submits only when Yarik explicitly asked for it**
+(a rule for Claude: a plain `click` does not check; a command with `nosend`, like every step of a chain, refuses such
+buttons) and never touches captchas.
 
 Parts (all in this one project):
 - `server.py`: THE server process. It hosts the Elitra console (`127.0.0.1:8790`) and, in a thread, the bridge HTTP
@@ -294,7 +295,7 @@ limit it; a Claude session's MCP ops do, see «Two-way» above). Results are JSO
 | `select <selector> <text> [--free true]` | a `<select>` or a combobox (react-select, Oracle picklist, `[role=combobox]`): types the text, waits for the list, clicks the matching option; `--free true` picks only an exact match and otherwise keeps the typed text |
 | `check <selector>`, `radio <name> <text>` | choices |
 | `upload [selector] <cv/...pdf>` | attaches a file from `data/cv/` to a file input (without a selector: the CV-looking one); any other file: see «DevTools ops» |
-| `click <selector or text>` | refused for send / submit buttons; buttons that add an item to the form («Add skill», «Додати») are allowed |
+| `click <selector or text>` | a send / submit button only when Yarik explicitly asked to send; with `nosend` (chains) it is refused, buttons that add an item to the form («Add skill», «Додати») are allowed |
 | `hover <selector or text> [note] [--events false] [--hold S]` | point at an element without clicking: the cursor frames it with the note, JS hover menus / tooltips open; see «Hover» |
 | `press <key> [selector]`, `keys <selector> <text>`, `drag <from> <to>`, `history <back\|forward\|reload>`, `dialog <true\|false> [text]` and more | see «DevTools ops» |
 | `scroll [selector] [--dy 400]`, `wait <ms>`, `eval <js>` | misc |
@@ -342,7 +343,7 @@ rotated at 20 MB).
 - `did not take the command ... NOT executed`: safe to send again.
 - `took the command but sent no result ... may have run`: check with `tabs` / `text` first; never repeat a navigate.
 - `not found: <selector>`: no such element in the top page or any frame.
-- `refused: ... looks like a send / submit button`: by design.
+- `refused: a send / submit button ...`: by design, chains and `save` never send.
 
 Timeouts are short (20 s by default). Commands never run twice and a timed-out command never runs later.
 

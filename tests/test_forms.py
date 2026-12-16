@@ -85,7 +85,7 @@ class Forms(BridgeExtTest):
         self.assertEqual(self.text("#skills-state"), "free:Kafka")
 
     def test_send_is_refused(self):
-        self.refused("refused", "click", selector="#send", nosend=True)  # nosend: the MCP server always sets it
+        self.refused("refused", "click", selector="#send", nosend=True)  # nosend: every step of a chain has it
         self.refused("refused", "click", text="Submit application", nosend=True)  # in the iframe
         self.assertEqual(self.text("#sent"), "0")
         self.ok("fill", selector="#skill", value="SQL")

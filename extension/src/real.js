@@ -25,7 +25,7 @@ async function pointOf(el) {  // the middle of its visible part, once it stands 
   throw new Error(over ? `covered: ${nameOf(over)} lies over ${nameOf(el)}` : `no place to point at: ${nameOf(el)} has no size or is out of the window`);
 }
 const inView = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; };
-const refuse = (el) => { throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): Yarik presses it himself; chains never send'); };
+const refuse = (el) => { throw new Error('refused: a send / submit button («' + clip(squash(el.innerText || el.value || el.getAttribute('aria-label') || ''), 60) + '»): a chain never sends; click it only when Yarik explicitly asked to send'); };
 
 export async function realClick(cmd) {  // selector | x, y (px of the window); button, double, modifiers
   const el = cmd.selector || cmd.text ? findTarget(cmd.selector, cmd.text) : topAt(Number(cmd.x), Number(cmd.y));

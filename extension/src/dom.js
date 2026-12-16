@@ -132,7 +132,7 @@ export async function pickCombo(el, want, free) {
   return { free: true, value: clip(input.value, 80) };
 }
 
-// Claude never sends or submits for Yarik.
+// Chains and `save` never press these; a plain click does, when Yarik explicitly asked to send.
 export function looksLikeSend(el) {
   const t = squash(el.innerText || el.value || el.getAttribute('aria-label') || '').toLowerCase();
   if (/^(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|apply now|submit application|send application|send message)\b/.test(t)) return true;
