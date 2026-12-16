@@ -32,6 +32,8 @@ INSTRUCTIONS = """Browser Elitra: Yarik's shared Chrome tabs (badge «Разда
 GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/docs/AGENT_GUIDE.md
 RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
 LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
+REAL INPUT, when a plain click / fill does nothing: `click(real=true)` (also right, double, x/y), `press_key`, `type_text`, `drag`. Enter that sends a message or an application is Yarik's, like the button.
+DEBUG A SITE: `page_console` (errors), `network` (requests, bodies), `wait_for`, `history` (back, reload). A page stopped by alert / confirm: `dialog`. `video_frames`: watch a video.
 MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
 OWN TABS: `open_tab(url)` works with nothing shared (your tab group, in the background), `group_tabs`, `close_tabs`: close what you opened when done, Yarik's tabs only when asked.
 BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
@@ -46,7 +48,8 @@ mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 
 # ops run by the page: they carry `agent` ({id, name} of this session), the page shows them as this session's cursor
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
-            "open", "eval", "css", "screenshot", "script", "wait", "probe"}
+            "open", "eval", "css", "screenshot", "script", "wait", "probe", "press", "keys", "drag", "video",
+            "dialog", "console", "network", "idle", "history", "show", "tree", "listen"}
 # the bridge also routes by it: a tab bound to another session refuses them, without `tab` they go to this session's tab
 AGENT_OPS = PAGE_OPS | {"tabs", "close", "group"}  # tabs: `default` and `bound.yours` are this session's; close, group: its own tabs
 
@@ -90,9 +93,9 @@ async def tabs() -> str:
 
 
 @mcp.tool()
-async def events(since: int = 0, level: str = "key", wait: float = 0) -> str:
+async def events(since: int = 0, level: str = "key", wait: float = 0, tab: str = "") -> str:
     """Events from shared tabs after `since` (seq). level: key (pages, shares, submits, dialogs, files, launches) or
-    all (also clicks, typing, changes, new chat messages). wait: long-poll up to 25 s for new events.
+    all (also clicks, typing, changes, new chat messages, and `dom`: see listen). tab: only this one's. wait: long-poll up to 25 s for new events.
     Returns them also while Yarik switched «События в консоль» off (see user_events): then they are just not pushed live."""
     def go():
         r = bb.request("GET", f"/events?since={int(since)}&wait={min(float(wait), 25)}&all=1", timeout=40)
@@ -101,15 +104,24 @@ async def events(since: int = 0, level: str = "key", wait: float = 0) -> str:
             r = bb.request("GET", f"/events?since={int(since)}&wait=0&all=1", timeout=10)
         if level == "key" and "events" in r:
             r["events"] = [e for e in r["events"] if e.get("type") in bb.KEY_TYPES]
+        if tab and "events" in r:
+            r["events"] = [e for e in r["events"] if e.get("tab") == tab]
         return r
     return json.dumps(await anyio.to_thread.run_sync(go), ensure_ascii=False, indent=1)
 
 
 @mcp.tool()
-async def snapshot(tab: str = "", frame: str = "", timeout: float = 20) -> str:
+async def snapshot(tree: bool = False, grep: str = "", selector: str = "", depth: int = 0, tab: str = "", frame: str = "",
+                   timeout: float = 20) -> str:
     """Form elements with refs (use selector `[data-cb-ref=r12]`), dialogs, frames (with their elements) and the
-    start of the page text."""
-    return await run({"op": "snapshot", **target(tab, frame, timeout)})
+    start of the page text. tree=True: the accessibility tree of the whole page with its frames instead (roles, names, states;
+    what can be used has [ref=a12]: selector `[data-cb-ref=a12]`); for it grep: only lines matching this regex
+    (e.g. `button|link "Sign`), selector: only this part of the page, depth: levels."""
+    if not (tree or grep or selector or depth):
+        return await run({"op": "snapshot", **target(tab, frame, timeout)})
+    r = await anyio.to_thread.run_sync(_call, {"op": "tree", "grep": grep, "selector": selector, "depth": depth or None, "tab": tab, "timeout": max(timeout, 45)})
+    d = r.get("data") or {}
+    return f"{r.get('tab')} {d.get('url')}\n{d.get('title')}\n{d.get('tree') or '(nothing)'}" if r.get("ok") else json.dumps(r, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -131,9 +143,116 @@ async def fill(selector: str, value: str, instant: bool = False, tab: str = "", 
 
 
 @mcp.tool()
-async def click(selector_or_text: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
-    """Click an element by CSS selector or by its visible text. Refused for send / submit buttons (Yarik presses those)."""
-    return await run({"op": "click", "selector": selector_or_text, **target(tab, frame, timeout)})
+async def click(selector_or_text: str = "", real: bool = False, button: str = "", double: bool = False, modifiers: list[str] | None = None,
+                x: float | None = None, y: float | None = None, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Click an element by CSS selector or by its visible text. Send / submit buttons are Yarik's.
+    real=True: with a real mouse (trusted: menus, players, canvas, sites that ignore a plain click); says so when something
+    covers the element. Also real: button right | middle, double, modifiers [Control, Shift, Alt], x / y instead of the
+    selector (CSS px of the window: a screenshot's px divided by its scale)."""
+    return await run({"op": "click", "selector": selector_or_text, "real": real or None, "button": button, "double": double or None,
+                      "modifiers": modifiers, "x": x, "y": y, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def press_key(key: str, selector: str = "", tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Press a real key: Enter, Escape, Tab, ArrowDown, F5, a, Control+a, Shift+Tab …, in `selector` or where the focus is."""
+    return await run({"op": "press", "key": key, "selector": selector, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def type_text(text: str, selector: str = "", slowly: bool = False, submit: bool = False, tab: str = "", frame: str = "",
+                    timeout: float = 60) -> str:
+    """Type with a real keyboard, after what is in the field already (`fill` replaces it). slowly: key by key (suggestions,
+    games); submit: Enter at the end (a search; not to send a message or an application)."""
+    return await run({"op": "keys", "selector": selector, "text": text, "slowly": slowly, "submit": submit, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def drag(source: str, target_selector: str = "", dx: float = 0, dy: float = 0, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Drag `source` with a real mouse onto `target_selector` (both selectors or texts), or by dx / dy px (sliders). Both must fit in the window."""
+    return await run({"op": "drag", "from": source, "to": target_selector, "dx": dx, "dy": dy, **target(tab, frame, timeout)})
+
+
+@mcp.tool()
+async def dialog(accept: bool = True, text: str | None = None, tab: str = "") -> str:
+    """Answer the alert / confirm / prompt (text) / «leave the page?» the page waits with. An op that opened one returns `dialog`.
+    Yarik can answer in Chrome as well. A question that decides something for him (delete, pay, send): ask him first."""
+    return await run({"op": "dialog", "accept": accept, "text": text, "tab": tab})
+
+
+@mcp.tool()
+async def page_console(level: str = "", limit: int = 100, clear: bool = False, tab: str = "", timeout: float = 20) -> str:
+    """The page's console since it was loaded: messages, uncaught errors, failed loads. level: error | warn | info | log | debug."""
+    r = await anyio.to_thread.run_sync(_call, {"op": "console", "level": level, "limit": limit, "clear": clear, "tab": tab, "timeout": timeout})
+    if not r.get("ok"):
+        return json.dumps(r, ensure_ascii=False)
+    e = r["data"]["entries"]
+    return f"{r['tab']}: {len(e)} of {r['data']['total']}\n" + "\n".join(f"{x['time']} {x['level']}: {x['text']}" + (f"  ({x['at']})" if x["at"] else "") for x in e)
+
+
+@mcp.tool()
+async def network(filter: str = "", id: str = "", reload: bool = False, all: bool = False, limit: int = 100, clear: bool = False,
+                  off: bool = False, tab: str = "", timeout: float = 45) -> str:
+    """The tab's requests: #id method status type ms url. The first call starts the record (kept until 10 min after the last call);
+    reload=True loads the page again with it on. id: the answer's body (text, ≤100 KB). filter: part of the URL; all: images, fonts,
+    styles too; off: stop. Tokens and passwords come as ***."""
+    r = await anyio.to_thread.run_sync(_call, {"op": "network", "filter": filter, "request": id, "reload": reload or None, "all": all or None, "limit": limit,
+                                               "clear": clear or None, "off": off or None, "tab": tab, "timeout": timeout})
+    d = r.get("data") or {}
+    if not r.get("ok") or "requests" not in d:
+        return json.dumps(d if r.get("ok") else r, ensure_ascii=False, indent=1)
+
+    def line(e):
+        return " ".join(str(x) for x in (f"#{e['id']}" if "id" in e else "-", e.get("method"), e.get("failure") or e.get("status") or ("…" if e.get("pending") else "?"),
+                                         e.get("type"), f"{e['ms']}ms" if "ms" in e else None, e["url"]) if x)
+    lines = [line(e) for e in d["requests"]]
+    if d.get("earlier"):
+        lines += ["", d["note"], *[line(e) for e in d["earlier"]]]
+    return f"{r['tab']}: {len(d['requests'])} requests\n" + "\n".join(lines)
+
+
+@mcp.tool()
+async def wait_for(selector: str = "", text: str = "", gone: bool = False, network_idle: bool = False, timeout: float = 10, tab: str = "", frame: str = "") -> str:
+    """Wait until `selector` (with `text` in it) or `text` is on the page (gone: no longer), or the page is loaded and its requests are done."""
+    if selector or text:
+        ok, value, _, _ = await anyio.to_thread.run_sync(CHAIN.wait_for, {"selector": selector, "text": text, "gone": gone, "timeout": timeout, "tab": tab, "frame": frame})
+        if not ok or not network_idle:
+            return ("ok: " if ok else "ERROR: ") + value
+    return await run({"op": "idle", "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def listen(events: list[str] | None = None, selector: str = "", off: bool = False, tab: str = "") -> str:
+    """Record further DOM events of the tab (default click input change submit keydown; also dblclick, keyup, focus, blur, pointerdown,
+    scroll, drop, paste, play …), only inside `selector` if given, also on its next pages, until off=True. Read them with
+    `events(level="all", tab=…)`: type `dom`. Letters typed into fields come as •."""
+    return await run({"op": "listen", "events": events, "selector": selector, "off": off or None, "tab": tab})
+
+
+@mcp.tool()
+async def history(go: str = "reload", tab: str = "", timeout: float = 20) -> str:
+    """The tab's back | forward | reload; answers with the page it arrived at."""
+    return await run({"op": "history", "go": go, "tab": tab, "timeout": timeout})
+
+
+@mcp.tool()
+async def show_tab(tab: str = "") -> str:
+    """Bring a tab to the front of Yarik's screen (only when he asks to see it: everything else works in the background)."""
+    return await run({"op": "show", "tab": tab})
+
+
+@mcp.tool()
+async def video_frames(frames: int = 10, interval_ms: int = 500, selector: str = "", tab: str = "", frame: str = "") -> types.CallToolResult:
+    """Watch a video: `frames` (≤30) pictures of the playing <video> (or of `selector`, or of the window), one per interval_ms, each
+    with its time. No sound. Protected films come out black."""
+    r = await anyio.to_thread.run_sync(_call, {"op": "video", "frames": frames, "interval": interval_ms, "selector": selector,
+                                               **target(tab, frame, 30 + frames * (interval_ms / 1000 + 1))})
+    if not r.get("ok") or "frames" not in (r.get("data") or {}):
+        return _result([json.dumps(r, ensure_ascii=False)], None)
+    out = [types.TextContent(type="text", text=f"{r.get('tab')}: {r['data']['source']}")]
+    for i, f in enumerate(r["data"]["frames"], 1):
+        out += [types.TextContent(type="text", text=f"{i}" + (f" @ {f['time']}" if f["time"] else "")), types.ImageContent(type="image", data=f["jpeg"], mimeType="image/jpeg")]
+    return types.CallToolResult(content=out)
 
 
 @mcp.tool()
@@ -151,15 +270,16 @@ async def hover(selector: str, note: str = "", events: bool = True, hold: float 
 
 
 @mcp.tool()
-async def select(selector: str, text: str, free: bool = False, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+async def select(selector: str, text: str = "", free: bool = False, values: list[str] | None = None, tab: str = "", frame: str = "", timeout: float = 20) -> str:
     """Choose an option whose text equals (or starts with / contains) `text`.
 
     Works on a native <select> and on comboboxes (react-select, Oracle picklists, MUI Autocomplete, [role=combobox]):
     `selector` is the combobox input or its container; the text is typed, the list awaited and the option clicked.
     free=True: only an option with exactly this text is picked; otherwise the typed text is kept as the value
     (for skills / schools missing from the list: «Python» stays «Python», not «Python in Azure»).
+    values: several options of a <select multiple>, by value or text; the others are cleared.
     """
-    return await run({"op": "select", "selector": selector, "text": text, "free": free, **target(tab, frame, timeout)})
+    return await run({"op": "select", "selector": selector, "text": text, "free": free, "values": values, **target(tab, frame, timeout)})
 
 
 @mcp.tool()
@@ -175,15 +295,16 @@ async def radio(name: str, text: str, tab: str = "", frame: str = "", timeout: f
 
 
 @mcp.tool()
-async def upload(path: str, selector: str = "", tab: str = "", frame: str = "", timeout: float = 30) -> str:
-    """Attach a file under cv/ (e.g. cv/CV.pdf) to a file input; without a selector, the CV-looking one."""
-    return await run({"op": "upload", "path": path, "selector": selector, **target(tab, frame, timeout)})
+async def upload(path: str = "", selector: str = "", paths: list[str] | None = None, tab: str = "", frame: str = "", timeout: float = 45) -> str:
+    """Attach a file: one under cv/ (cv/CV.pdf) or any by its full path, `paths` for several. selector: the file input or the button
+    that opens the chooser; without it the CV-looking input. Only files Yarik meant for this site; keys and passwords are refused."""
+    return await run({"op": "upload", "path": path, "paths": paths, "selector": selector, **target(tab, frame, timeout)})
 
 
 @mcp.tool()
-async def scroll(selector: str = "", tab: str = "", frame: str = "", timeout: float = 20) -> str:
-    """Scroll an element (or the page) into view."""
-    return await run({"op": "scroll", "selector": selector, **target(tab, frame, timeout)})
+async def scroll(selector: str = "", dy: float | None = None, dx: float | None = None, tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Scroll an element (or the page) into view; with dy / dx (px, + = down / right) scroll the page or the list `selector` is in."""
+    return await run({"op": "scroll", "selector": selector, "dx": dx, "dy": dy, **target(tab, frame, timeout)})
 
 
 @mcp.tool()
@@ -215,8 +336,10 @@ async def group_tabs(tabs: list[str] | None = None, group: str = "", timeout: fl
 
 
 @mcp.tool()
-async def eval_js(js: str, tab: str = "", frame: str = "", timeout: float = 20) -> str:
-    """Run JavaScript in the page and return its value (an expression, or `(() => {...})()`)."""
+async def eval_js(js: str, selector: str = "", tab: str = "", frame: str = "", timeout: float = 20) -> str:
+    """Run JavaScript in the page and return its value (an expression, or `(() => {...})()`). selector: js is a function of that element, `el => el.value`."""
+    if selector:
+        js = f"(({js}))(document.querySelector({json.dumps(selector)}))"
     return await run({"op": "eval", "js": js, **target(tab, frame, timeout)})
 
 
@@ -516,6 +639,7 @@ def _text_images(lines, images):
 async def chain(steps: list[dict], tab: str = "", on_error: str = "stop", wait: bool = True) -> types.CallToolResult:
     """Run many page ops in ONE call, in order, without a round trip each. steps: [{op, ...that tool's params}]; ops:
     navigate click fill select check radio hover scroll text snapshot eval probe screenshot script css upload open,
+    press {key} keys {text} drag {from, to} dialog console network idle history {go} tree,
     wait_for {selector|text, gone, timeout}, sleep {ms}, look, mod, script_save {file}. Per step: timeout, optional,
     max (value chars, 200), full. "{{2.value}}" = a field of step 2's result. Stops at an error (on_error=continue
     goes on) and always at a refusal; clicks never press send/submit. Returns one short line per step.

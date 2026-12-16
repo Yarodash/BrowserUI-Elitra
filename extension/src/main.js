@@ -8,8 +8,8 @@ import { setAway } from './away.js';
 import { bg, kvChanged, kvGet, loadKv } from './rpc.js';
 import { host, render, syncDock } from './badge.js';
 import { initView } from './console.js';
-import { emit } from './events.js';
-import { frameState } from './frames.js';
+import { emit, listen } from './events.js';
+import { frameAt, frameState, joinNow } from './frames.js';
 import { announce, tabsChanged } from './pagebus.js';
 import { addStyle, startScripts, syncCss } from './scripts.js';
 import { startShared } from './share.js';
@@ -26,6 +26,7 @@ async function boot() {
   const t = await init();
   S.tab = t.tab;
   setAway(t.away);
+  listen(t.listen);
   if (!IS_TOP) return frameState(t);
   S.bind = t.bind; S.console = t.console;
   initView(t.view);
@@ -60,6 +61,9 @@ else {
   chrome.runtime.onMessage.addListener((m) => {
     if (m.state && !IS_TOP) frameState(m.state);
     if ('away' in m) setAway(m.away);
+    if ('listen' in m) listen(m.listen);
+    if (m.frameAt && !IS_TOP) frameAt(m.frameAt);
+    if (m.join && !IS_TOP) joinNow();
     if (m.tabsChanged && IS_TOP) tabsChanged();
   });
   start().catch((e) => { if (alive()) console.error('[elitra]', e); });

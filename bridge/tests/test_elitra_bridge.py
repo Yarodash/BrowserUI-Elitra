@@ -608,6 +608,26 @@ class ScreenshotTest(unittest.TestCase):
         self.assertFalse(res["ok"])
 
 
+class UploadPathsTest(unittest.TestCase):
+    def test_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d).resolve()
+            for n in ("a.pdf", ".env", "id_rsa", "key.pem"):
+                (d / n).write_text("x")
+            ok = {"path": str(d / "a.pdf")}
+            self.assertIsNone(bb.upload_paths(ok))
+            self.assertEqual(ok, {"paths": [str(d / "a.pdf")]})
+            cv = {"path": "cv/CV.pdf"}  # the old way: the page gets the bytes
+            self.assertIsNone(bb.upload_paths(cv))
+            self.assertEqual(cv, {"path": "cv/CV.pdf"})
+            for n in (".env", "id_rsa", "key.pem"):
+                self.assertIn("refused", bb.upload_paths({"paths": [str(d / "a.pdf"), str(d / n)]}))
+            self.assertIn("refused", bb.upload_paths({"path": str(d / "x" / ".." / ".env")}))
+            self.assertIn("no such file", bb.upload_paths({"path": str(d / "none")}))
+            self.assertIn("full path", bb.upload_paths({"path": "a.pdf"}))
+            self.assertIn("needs", bb.upload_paths({}))
+
+
 class ScriptsTest(unittest.TestCase):
     """Page scripts: the registry, /scripts for the extension, srev in /next, the `script` op."""
 

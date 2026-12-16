@@ -861,9 +861,9 @@
     const r = acRectOf(target);
     if (!r) return acPing(c, label2);
     acUndock(c);
-    const now = Date.now(), prev = c.state, same = prev === "frame" && acSame(c.target, target);
-    const burst = op && !same && acBurst(now, c) && acSatellite(c);
-    if (op && !burst && !same) acMergeAll(c);
+    const now = Date.now(), prev = c.state, same2 = prev === "frame" && acSame(c.target, target);
+    const burst = op && !same2 && acBurst(now, c) && acSatellite(c);
+    if (op && !burst && !same2) acMergeAll(c);
     const from = prev === "frame" && c.shown ? acCenter(c.shown) : prev !== "off" ? c.pos : null;
     const old = prev === "frame" && c.shown && !c.shown.out && !burst ? Object.assign({}, c.shown) : null;
     c.target = target;
@@ -873,7 +873,7 @@
     c.lbKey = "";
     c.clips = acClipsOf(target);
     c.box = acBoxOf(c.clips);
-    if (same) {
+    if (same2) {
       c.fr.classList.toggle("hv", mode === "hover");
       acPlace(c, performance.now(), acVw(), acVh());
       c.fr.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220 });
@@ -1079,9 +1079,9 @@
     acTurnBusy = true;
     api("GET", "/agents?ids=" + encodeURIComponent(list.map((c) => c.id).join(",")), null, 5e3).then((r) => {
       acTurnBusy = false;
-      const all = r && r.agents || {};
+      const all2 = r && r.agents || {};
       for (const c of list) {
-        const t = all[c.id];
+        const t = all2[c.id];
         if (!t || acCursors.get(c.id) !== c) continue;
         if (typeof t.task === "string") c.task = t.task.slice(0, 300);
         if (typeof t.label === "string") c.title = t.label.slice(0, 60);
@@ -1553,8 +1553,23 @@
     if (!el2.dataset.cbRef) el2.dataset.cbRef = refPrefix + ++refCounter;
     return el2.dataset.cbRef;
   }
-  function find(selector) {
+  function* shadows(root) {
+    for (const el2 of root.querySelectorAll("*")) if (el2.shadowRoot && !el2.matches("[data-elitra-menu-host]")) {
+      yield el2.shadowRoot;
+      yield* shadows(el2.shadowRoot);
+    }
+  }
+  function query(selector) {
     const el2 = document.querySelector(selector);
+    if (!el2) for (const s of shadows(document)) {
+      const x = s.querySelector(selector);
+      if (x) return x;
+    }
+    return el2;
+  }
+  var all = (selector) => [...document.querySelectorAll(selector), ...[...shadows(document)].flatMap((s) => [...s.querySelectorAll(selector)])];
+  function find(selector) {
+    const el2 = query(selector);
     if (!el2) throw new Error("not found: " + selector);
     return el2;
   }
@@ -1686,13 +1701,13 @@
   function findTarget(selector, text) {
     let el2 = null;
     try {
-      el2 = selector ? document.querySelector(selector) : null;
+      el2 = selector ? query(selector) : null;
     } catch (e) {
       el2 = null;
     }
     if (!el2 && (text || selector)) {
       const t = String(text || selector).toLowerCase();
-      const cands = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary")].filter(visible);
+      const cands = all("button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary").filter(visible);
       const txt = (e) => squash(e.innerText || e.value || e.getAttribute("aria-label")).toLowerCase();
       el2 = cands.find((e) => txt(e) === t) || cands.find((e) => txt(e).includes(t));
     }
@@ -1701,7 +1716,7 @@
   }
   function snapshot() {
     const items = [];
-    for (const el2 of document.querySelectorAll('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
+    for (const el2 of all('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
       if (!visible(el2) && !(el2.type === "file" || el2.type === "checkbox" || el2.type === "radio")) continue;
       if (el2.type === "hidden") continue;
       const tag = el2.tagName.toLowerCase();
@@ -1728,15 +1743,15 @@
     const frames = [...document.querySelectorAll("iframe")].filter(visible).map((f) => clip(f.src, 150));
     return { url: location.href, title: document.title, dialogs, frames, elements: items, text: document.body.innerText.replace(/\n{2,}/g, "\n").slice(0, 3e3) };
   }
+  function fileField(selector) {
+    if (selector) return findTarget(selector);
+    const list = all("input[type=file]"), el2 = list.find((e) => /cv|resume|résumé|резюме|curriculum/i.test([e.name, e.id, e.accept, labelOf(e)].join(" "))) || list[0];
+    if (!el2) throw new Error("not found: input[type=file]");
+    return el2;
+  }
   async function upload(selector, path) {
     if (!/^cv[\\/]/.test(path || "")) throw new Error("upload: path must be under cv/");
-    let el2;
-    if (selector) el2 = find(selector);
-    else {
-      const all = [...document.querySelectorAll("input[type=file]")];
-      el2 = all.find((e) => /cv|resume|résumé|резюме|curriculum/i.test([e.name, e.id, e.accept, labelOf(e)].join(" "))) || all[0];
-      if (!el2) throw new Error("not found: input[type=file]");
-    }
+    const el2 = fileField(selector);
     const data = Uint8Array.from(atob(await bg("file", { path })), (c) => c.charCodeAt(0));
     const name = path.split(/[\\/]/).pop();
     const dt = new DataTransfer();
@@ -1870,6 +1885,23 @@
     if (!el2 || isText(el2)) return;
     emit({ type: "click", el: describe(el2) }, { x: e.clientX, y: e.clientY });
   }, true);
+  var listening = [];
+  function listen(cfg) {
+    for (const [t, fn] of listening) document.removeEventListener(t, fn, true);
+    listening = (cfg && cfg.events || []).map((t) => {
+      const fn = (e) => {
+        const el2 = origin(e);
+        if (!S.shared || ours(e) || !el2 || !el2.closest) return;
+        const hit = cfg.selector ? el2.closest(cfg.selector) : el2;
+        if (!hit) return;
+        const key = e.key === void 0 ? {} : { key: [...e.key].length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && isText(el2.closest('[contenteditable=""],[contenteditable=true]') || el2) ? "•" : e.key };
+        emit({ type: "dom", event: t, trusted: e.isTrusted, at: Math.round(e.timeStamp), el: { ...describe(hit), ..."value" in hit && hit.tagName !== "BUTTON" ? { text: valueOf(hit) } : {} }, ...key });
+      };
+      document.addEventListener(t, fn, true);
+      return [t, fn];
+    });
+  }
+  onStop(listen);
   on(document, "submit", (e) => {
     if (!S.shared || !e.isTrusted) return;
     flushTyping();
@@ -2139,6 +2171,148 @@
     return Object.assign({ hovered: hvDescribe(el2), events, scrolled }, at2 ? { at: at2 } : {}, stop2());
   }
 
+  // extension/src/real.js
+  var same = (a, b) => {
+    for (let e = a; e; e = e.parentNode || e.host) if (e === b) return true;
+    return false;
+  };
+  function topAt(x, y) {
+    let e = document.elementFromPoint(x, y);
+    while (e && e.shadowRoot) {
+      const i = e.shadowRoot.elementFromPoint(x, y);
+      if (!i || i === e) break;
+      e = i;
+    }
+    return e;
+  }
+  var nameOf = (e) => `<${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}${typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/)[0] : ""}>`;
+  async function pointOf(el2) {
+    await acIntoView(el2, "center");
+    if (!inView(el2)) el2.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    let over = null, last = "";
+    for (const end = Date.now() + 2500; Date.now() < end; await sleep(60)) {
+      const r = [...el2.getClientRects()].find((q) => q.width > 0 && q.height > 0) || el2.getBoundingClientRect();
+      const l = Math.max(r.left, 0), t = Math.max(r.top, 0), x = (l + Math.min(r.right, innerWidth)) / 2, y = (t + Math.min(r.bottom, innerHeight)) / 2, k = Math.round(x) + "," + Math.round(y);
+      if (!r.width || !r.height) {
+        over = null;
+        last = "";
+        continue;
+      }
+      const hit = topAt(x, y);
+      over = hit && (same(hit, el2) || el2.labels && [...el2.labels].some((q) => same(hit, q))) ? null : hit;
+      if (hit && !over && k === last) return { x, y };
+      last = k;
+    }
+    throw new Error(over ? `covered: ${nameOf(over)} lies over ${nameOf(el2)}` : `no place to point at: ${nameOf(el2)} has no size or is out of the window`);
+  }
+  var inView = (el2) => {
+    const r = el2.getBoundingClientRect();
+    return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  var refuse = (el2) => {
+    throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): Yarik presses it himself; chains never send");
+  };
+  async function realClick(cmd) {
+    const el2 = cmd.selector || cmd.text ? findTarget(cmd.selector, cmd.text) : topAt(Number(cmd.x), Number(cmd.y));
+    const button2 = el2 && el2.closest("button,input,[role=button]");
+    if (cmd.nosend && button2 && looksLikeSend(button2)) refuse(button2);
+    actionGlow(el2, "клик");
+    hvAway(el2);
+    const p = cmd.selector || cmd.text ? await pointOf(el2) : { x: Number(cmd.x), y: Number(cmd.y) };
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error("click: selector, or x and y");
+    const clicked = el2 ? clip(squash(el2.innerText || el2.value || el2.tagName), 80) : "";
+    await bg("mouse", { ...p, button: cmd.button, double: as_bool(cmd.double), modifiers: [].concat(cmd.modifiers || []) });
+    return { clicked, x: Math.round(p.x), y: Math.round(p.y), real: true };
+  }
+  var focused = () => {
+    let e = document.activeElement;
+    while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+    return e;
+  };
+  function sends(el2) {
+    if (!el2) return null;
+    if (el2.isContentEditable) return el2;
+    const form = el2.form || el2.closest("form"), b = form && [...form.querySelectorAll("button,input[type=submit],input[type=image]")].find(looksLikeSend);
+    return b && el2.type !== "search" && form.getAttribute("role") !== "search" ? b : null;
+  }
+  async function pressOp(cmd) {
+    const el2 = cmd.selector ? find(cmd.selector) : focused(), key = String(cmd.key || "");
+    if (!key) throw new Error("press: key");
+    const b = cmd.nosend && /(^|\+)(enter|return)$/i.test(key) && sends(el2);
+    if (b) refuse(b);
+    if (cmd.selector) {
+      await acIntoView(el2, "center");
+      el2.focus();
+    }
+    actionGlow(el2 && el2 !== document.body ? el2 : null, "клавиша " + key);
+    await bg("keys", { key });
+    return { pressed: key, in: el2 ? nameOf(el2) : "" };
+  }
+  async function keysOp(cmd) {
+    const el2 = cmd.selector ? find(cmd.selector) : focused(), submit = as_bool(cmd.submit), text = String(cmd.text ?? "");
+    const b = cmd.nosend && submit && sends(el2);
+    if (b) refuse(b);
+    actionGlow(el2, "ввод");
+    if (cmd.selector) {
+      if (focused() !== el2) await bg("mouse", await pointOf(el2));
+      if (focused() !== el2 && !same(focused(), el2)) el2.focus();
+      try {
+        el2.setSelectionRange(el2.value.length, el2.value.length);
+      } catch (e) {
+        if (el2.isContentEditable) {
+          const s = getSelection();
+          s.selectAllChildren(el2);
+          s.collapseToEnd();
+        }
+      }
+    }
+    await bg("keys", { text, slowly: as_bool(cmd.slowly), submit });
+    return { typed: text.length, ...el2 && "value" in el2 && el2.type !== "password" ? { value: clip(el2.value, 80) } : {}, ...submit ? { pressed: "Enter" } : {} };
+  }
+  async function dragOp(cmd) {
+    const a = findTarget(cmd.from);
+    const b = cmd.to ? findTarget(cmd.to) : null;
+    actionGlow(a, "тащу");
+    const from = await pointOf(a);
+    let to = { x: from.x + (Number(cmd.dx) || 0), y: from.y + (Number(cmd.dy) || 0) };
+    if (b) {
+      const r2 = b.getBoundingClientRect();
+      to = { x: r2.left + r2.width / 2, y: r2.top + r2.height / 2 };
+      if (to.x < 0 || to.y < 0 || to.x > innerWidth || to.y > innerHeight) throw new Error("drag: both ends must fit in the window at once");
+    }
+    const r = await bg("drag", { from, to });
+    if (b) actionGlow(b, "сюда");
+    return { dragged: clip(squash(a.innerText || a.tagName), 60), to: b ? clip(squash(b.innerText || b.tagName), 60) : to, ...r };
+  }
+  async function uploadFiles(cmd) {
+    const el2 = fileField(cmd.selector);
+    await bg("filesArm");
+    if (el2.matches("input[type=file]")) el2.click();
+    else await bg("mouse", await pointOf(el2));
+    const r = await bg("filesSet", { paths: cmd.paths });
+    return { ...r, names: cmd.paths.map((p) => p.split(/[\\/]/).pop()) };
+  }
+  async function videoOp(cmd) {
+    const seen = (v) => {
+      const r = v.getBoundingClientRect();
+      return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    };
+    const pick = () => cmd.selector ? find(cmd.selector) : all("video").filter((v) => seen(v) > 0).sort((a, b) => a.paused - b.paused || seen(b) - seen(a))[0];
+    let el2 = pick();
+    if (!el2 && !IS_TOP) throw new Error("not found: video");
+    const n = Math.min(30, Math.max(1, Number(cmd.frames) || 10)), pause = Math.min(1e4, Math.max(0, cmd.interval === void 0 ? 500 : Number(cmd.interval) || 0)), out = [];
+    if (cmd.selector) el2.scrollIntoView({ block: "nearest" });
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now();
+      if (el2 && !el2.isConnected) el2 = pick();
+      const r = el2 ? el2.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      const time = el2 && el2.tagName === "VIDEO" ? `${el2.currentTime.toFixed(1)}/${Number.isFinite(el2.duration) ? el2.duration.toFixed(1) : "live"} s${el2.paused ? " paused" : ""}` : "";
+      out.push({ time, jpeg: await bg("frame", { x: r.left, y: r.top, w: r.width, h: r.height }) });
+      if (i < n - 1) await sleep(Math.max(0, pause - (performance.now() - t0)));
+    }
+    return { source: el2 ? nameOf(el2) : "window (no video on the page)", frames: out };
+  }
+
   // extension/src/ops.js
   async function probe(cmd) {
     if (!IS_TOP) throw new Error("probe: top page only");
@@ -2228,6 +2402,7 @@
         return { checked: r.checked };
       }
       case "click": {
+        if (cmd.real !== void 0 || cmd.x !== void 0 || cmd.button || cmd.double || cmd.modifiers) return realClick(cmd);
         const el2 = findTarget(cmd.selector, cmd.text);
         if (cmd.nosend && looksLikeSend(el2)) throw new Error("refused: a send / submit button («" + clip(squash(el2.innerText || el2.value || el2.getAttribute("aria-label") || ""), 60) + "»): Yarik presses it himself; chains never send");
         if (glowOn() && !acReduced() && !hidden()) {
@@ -2245,6 +2420,15 @@
         const el2 = find(cmd.selector);
         actionGlow(el2, "выбор");
         hvAway(el2);
+        if (Array.isArray(cmd.values)) {
+          if (!el2.multiple) throw new Error("values: only for a <select multiple>, this one takes `text`");
+          const want2 = cmd.values.map(String), miss = want2.filter((v) => ![...el2.options].some((o) => o.value === v || o.text.trim() === v));
+          if (miss.length) throw new Error("option not found: " + miss.join(", "));
+          for (const o of el2.options) o.selected = want2.includes(o.value) || want2.includes(o.text.trim());
+          el2.dispatchEvent(new Event("input", { bubbles: true }));
+          el2.dispatchEvent(new Event("change", { bubbles: true }));
+          return { selected: [...el2.selectedOptions].map((o) => o.text.trim()) };
+        }
         if (el2.tagName !== "SELECT") {
           const res = await pickCombo(el2, String(cmd.text ?? ""), as_bool(cmd.free));
           acNote("выбор · " + (res.selected || res.value || ""));
@@ -2273,9 +2457,17 @@
       case "hover":
         return hoverOp(cmd);
       // point at an element without clicking, see «hover»
+      case "press":
+        return pressOp(cmd);
+      case "keys":
+        return keysOp(cmd);
+      case "drag":
+        return dragOp(cmd);
+      case "video":
+        return videoOp(cmd);
       case "upload":
         actionGlow(null, "загружаю файл");
-        return upload(cmd.selector, cmd.path);
+        return cmd.paths ? uploadFiles(cmd) : upload(cmd.selector, cmd.path);
       case "screenshot":
         if (!IS_TOP) throw new Error("screenshot: top page only");
         glowHide(true);
@@ -2284,6 +2476,14 @@
         return bg("reload");
       // apply changed files of the extension without chrome://extensions
       case "scroll": {
+        if (cmd.dx !== void 0 || cmd.dy !== void 0) {
+          let box2 = cmd.selector ? find(cmd.selector) : document.scrollingElement || document.documentElement;
+          if (cmd.selector) while (box2.parentElement && !(/(auto|scroll)/.test(getComputedStyle(box2).overflow) && (box2.scrollHeight > box2.clientHeight || box2.scrollWidth > box2.clientWidth))) box2 = box2.parentElement;
+          actionGlow(null, "прокрутка");
+          box2.scrollBy({ left: Number(cmd.dx) || 0, top: Number(cmd.dy) || 0, behavior: "instant" });
+          await sleep(100);
+          return { x: Math.round(box2.scrollLeft), y: Math.round(box2.scrollTop), bottom: box2.scrollTop + box2.clientHeight >= box2.scrollHeight - 2 };
+        }
         const sel = cmd.selector ? find(cmd.selector) : document.body;
         sel.scrollIntoView({ block: "center" });
         actionGlow(cmd.selector ? sel : null, "прокрутка");
@@ -2312,14 +2512,14 @@
         return probe(cmd);
       // DOM facts as text, without eval (GitHub / Gmail), see probe()
       case "css": {
-        const all = { ...kvGet("css") };
+        const all2 = { ...kvGet("css") };
         if (cmd.persist) {
-          if (cmd.css) all[location.host] = cmd.css;
-          else delete all[location.host];
-          await kvSet("css", all);
+          if (cmd.css) all2[location.host] = cmd.css;
+          else delete all2[location.host];
+          await kvSet("css", all2);
         }
         if (cmd.css) addStyle(cmd.css);
-        return { host: location.host, saved: !!all[location.host] };
+        return { host: location.host, saved: !!all2[location.host] };
       }
       default:
         throw new Error("unknown op: " + cmd.op);
@@ -2696,8 +2896,8 @@
   }
   function saveValue(s, name, value) {
     if (!widgetsOf(s).some((w) => w.value === name && ["slider", "toggle", "select"].includes(w.type))) return;
-    const all = kvGet("values");
-    kvSet("values", { ...all, [s.id]: { ...all[s.id], [name]: value } });
+    const all2 = kvGet("values");
+    kvSet("values", { ...all2, [s.id]: { ...all2[s.id], [name]: value } });
   }
   function setSetting(s, name, value, quiet) {
     saveValue(s, name, value);
@@ -2842,21 +3042,21 @@
     S.view = view && typeof view === "object" ? view : Object.fromEntries(Object.entries(kvGet("console")).filter(([k]) => !SHARED.includes(k)));
   }
   function publishConsole() {
-    const all = kvGet("console"), v = JSON.stringify({ ...Object.fromEntries(SHARED.filter((k) => k in all).map((k) => [k, all[k]])), ...S.view });
+    const all2 = kvGet("console"), v = JSON.stringify({ ...Object.fromEntries(SHARED.filter((k) => k in all2).map((k) => [k, all2[k]])), ...S.view });
     const de = document.documentElement;
     if (de.getAttribute("data-cb-console") !== v) de.setAttribute("data-cb-console", v);
   }
   function setPrefs(p) {
-    const all = { ...kvGet("console") };
+    const all2 = { ...kvGet("console") };
     let own = false;
     for (const [k, v] of Object.entries(p)) {
       if (!/^[a-zA-Z]{1,24}$/.test(k)) continue;
-      for (const o of SHARED.includes(k) ? [all] : [all, S.view]) if (v === null) delete o[k];
+      for (const o of SHARED.includes(k) ? [all2] : [all2, S.view]) if (v === null) delete o[k];
       else o[k] = v;
       own = own || !SHARED.includes(k);
     }
-    if (JSON.stringify(all).length > 4e3) return;
-    kvSet("console", all);
+    if (JSON.stringify(all2).length > 4e3) return;
+    kvSet("console", all2);
     if (own) bg("keep", { view: S.view }).catch(() => {
     });
     publishConsole();
@@ -3528,16 +3728,16 @@
       b2.addEventListener("click", toggleShare);
       const groups = scriptBtns(btnCss + "background:#57606a;box-shadow:0 1px 3px rgba(0,0,0,.3);");
       for (const g of groups) g.style.opacity = ".6";
-      const all = [b2, ...consoleBtns(dim), ...groups];
-      for (const x of all) {
+      const all2 = [b2, ...consoleBtns(dim), ...groups];
+      for (const x of all2) {
         x.addEventListener("mouseenter", () => {
-          for (const y of all) y.style.opacity = "1";
+          for (const y of all2) y.style.opacity = "1";
         });
         x.addEventListener("mouseleave", () => {
-          for (const y of all) y.style.opacity = ".6";
+          for (const y of all2) y.style.opacity = ".6";
         });
       }
-      box.append(...all);
+      box.append(...all2);
       box.append(...noScripts);
       if (note) box.appendChild(note);
       return;
@@ -3687,8 +3887,8 @@
           const q = a || {};
           const scope = q.group ? [...document.querySelectorAll(String(q.group))][Number(q.g) || 0] : document;
           if (!scope) return answer({ error: "no such group" });
-          const all = [...scope.querySelectorAll(String(q.sel))];
-          const x = q.text != null ? all.find((y) => (y.textContent || "").trim().replace(/\s+/g, " ") === String(q.text)) : all[Number(q.i) || 0];
+          const all2 = [...scope.querySelectorAll(String(q.sel))];
+          const x = q.text != null ? all2.find((y) => (y.textContent || "").trim().replace(/\s+/g, " ") === String(q.text)) : all2[Number(q.i) || 0];
           if (!x) return answer({ error: "nothing to click" });
           press2(x);
           return answer({ r: true });
@@ -3716,6 +3916,9 @@
       await sleep(2e3);
     }
   }
+  function joinNow() {
+    if (wanted && !S.shared && document.querySelector("[data-cb-ref]")) startShared("frame");
+  }
   var KEY = IS_TOP ? crypto.randomUUID() : "";
   var parentKey = "";
   var replies = {};
@@ -3730,9 +3933,18 @@
     }
     return false;
   }
+  var frameAt = (token) => window.parent.postMessage({ cbBridge: 1, kind: "at", token }, "*");
+  function tellAt(e) {
+    const f = all("iframe,frame,object,embed").find((x) => x.contentWindow === e.source);
+    if (!f) return;
+    const r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+    bg("frameAt", { token: String(e.data.token), x: r.left + f.clientLeft + parseFloat(cs.paddingLeft), y: r.top + f.clientTop + parseFloat(cs.paddingTop) }).catch(() => {
+    });
+  }
   on(window, "message", (e) => {
     const d = e.data;
     if (!d || d.cbBridge !== 1) return;
+    if (d.kind === "at" && e.source) return tellAt(e);
     if (!IS_TOP) {
       if (d.kind === "key" && (e.source === window.parent || e.source === window.top)) parentKey = d.key;
       if (d.kind === "media" && parentKey && d.key === parentKey && e.source === window.parent) mediaOp(d);
@@ -3835,6 +4047,7 @@
     const t = await init();
     S.tab = t.tab;
     setAway(t.away);
+    listen(t.listen);
     if (!IS_TOP) return frameState(t);
     S.bind = t.bind;
     S.console = t.console;
@@ -3869,6 +4082,9 @@
     chrome.runtime.onMessage.addListener((m) => {
       if (m.state && !IS_TOP) frameState(m.state);
       if ("away" in m) setAway(m.away);
+      if ("listen" in m) listen(m.listen);
+      if (m.frameAt && !IS_TOP) frameAt(m.frameAt);
+      if (m.join && !IS_TOP) joinNow();
       if (m.tabsChanged && IS_TOP) tabsChanged();
     });
     start().catch((e) => {

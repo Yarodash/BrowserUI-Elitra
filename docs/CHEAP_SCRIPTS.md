@@ -106,7 +106,7 @@ chain(steps=[
 - **Ops**: the page tools by their bridge names: `navigate` `open` `click` `fill` (`instant`) `select` `check` `radio`
   `hover` `scroll` `upload` `text` (`selector`, `max`) `snapshot` (compact: `ref tag[type] «text» label=… =value`) `eval`
   (`js`) `probe` (`selectors`) `screenshot` (path only) `script` (`id`, `action`, `wait`) `css` `wait` (`ms`, in the
-  page); MCP steps: `wait_for` (`selector` and / or `text`, `gone: true` = until it is not there, `timeout` s, ≤ 60;
+  page) `press` (`key`) `keys` (`text`) `drag` (`from`, `to`) `dialog` `console` `network` `idle` `history` (`go`) `tree`; MCP steps: `wait_for` (`selector` and / or `text`, `gone: true` = until it is not there, `timeout` s, ≤ 60;
   polls `text` every 0.3 s, so it works across page loads), `sleep` (`ms`), `look`, `mod` (`file`, `shot`, `check`),
   `script_save` (`file`). Not allowed: tabs / binding / launch / script_remove (call those tools directly).
 - **Per step**: `timeout`, `tab`, `frame`, `optional: true` (its error does not stop the chain), `max` (chars of its value,

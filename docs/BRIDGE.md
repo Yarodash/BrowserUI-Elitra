@@ -155,6 +155,7 @@ registered handlers or slots counts as running even without a stop function. Exa
 ## MCP server
 
 `mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`, `hover`,
+`press_key`, `type_text`, `drag`, `dialog`, `page_console`, `network`, `wait_for`, `history`, `show_tab`, `video_frames`, `listen`,
 `select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `close_tabs`, `group_tabs`, `eval_js`, `css`, `screenshot`, `command`, `status`,
 `launchers`, `bind_folder`, `unbind_folder`, `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`,
 `script_run`); every tool starts the Browser Elitra server if it is down. It runs from the project's
@@ -292,10 +293,11 @@ limit it; a Claude session's MCP ops do, see «Two-way» above). Results are JSO
 | `fill <selector> <value>` | inputs, textareas, React-controlled and Knockout (Oracle) fields, contenteditable editors (LinkedIn) |
 | `select <selector> <text> [--free true]` | a `<select>` or a combobox (react-select, Oracle picklist, `[role=combobox]`): types the text, waits for the list, clicks the matching option; `--free true` picks only an exact match and otherwise keeps the typed text |
 | `check <selector>`, `radio <name> <text>` | choices |
-| `upload [selector] <cv/...pdf>` | attaches a file from `data/cv/` to a file input (without a selector: the CV-looking one) |
+| `upload [selector] <cv/...pdf>` | attaches a file from `data/cv/` to a file input (without a selector: the CV-looking one); any other file: see «DevTools ops» |
 | `click <selector or text>` | refused for send / submit buttons; buttons that add an item to the form («Add skill», «Додати») are allowed |
 | `hover <selector or text> [note] [--events false] [--hold S]` | point at an element without clicking: the cursor frames it with the note, JS hover menus / tooltips open; see «Hover» |
-| `scroll [selector]`, `wait <ms>`, `eval <js>` | misc |
+| `press <key> [selector]`, `keys <selector> <text>`, `drag <from> <to>`, `history <back\|forward\|reload>`, `dialog <true\|false> [text]` and more | see «DevTools ops» |
+| `scroll [selector] [--dy 400]`, `wait <ms>`, `eval <js>` | misc |
 | `navigate <url>` | answers first, then leaves; the next command reaches the new page |
 | `open <url> [--active 1]`, `close <ids>` | a new tab, closing tabs; see «Claude's own tabs» |
 | `autofill-plan <url>` | the plan for that URL from `data/autofill.json` (Claude runs its steps as commands) |
@@ -321,6 +323,9 @@ One JSON per line: `seq`, `ts`, `type`, `tab`, `frame` (`top` or a frame id plus
 | `submit` | key | a form was submitted: `form`, `button` |
 | `file` | key | Yarik chose a file: `field`, `files` |
 | `dialog` | key | a visible modal, alert, error or toast appeared: `kind`, `text`. Not reported: hidden modals, media-player notices (Play, Mute), and "alerts" whose box is a page wrapper (longer than 500 chars or holding main / nav) |
+| `dialog` with `kind` alert, confirm, prompt, beforeunload | key | the page asks with Chrome's own dialog and stands still until somebody answers (op `dialog`); only in a tab kept awake |
+| `download` | key | a file was downloaded from the tab: `url`, `path`, `state` |
+| `dom` | all | only after op `listen`: `event`, `el`, `key`, `trusted` |
 | `selection` | key | Yarik selected text (sent 0.7 s after the selection stops changing): `text`, `context` (the paragraph / block around it), `path`, or `field` when selected inside an input; never from password fields |
 | `click` | all | `el`: tag, text, name, href, short CSS path; only clickable things (links, buttons, inputs, roles, pointer cursor), not empty space |
 | `input` | all | `field` (label, name, path) and the final `value`, after a 1.5 s pause or on leaving the field |
@@ -341,6 +346,30 @@ rotated at 20 MB).
 
 Timeouts are short (20 s by default). Commands never run twice and a timed-out command never runs later.
 
+## DevTools ops
+
+What Claude does with the debugger (`chrome.debugger`, shared: `extension/bg/debugger.js`): all of it works in a tab nobody looks at.
+`bg/input.js` + `src/real.js`: input; `bg/inspect.js`: the rest, done by the worker itself, so it works while the page stands still.
+
+| Op (MCP tool) | What |
+|---|---|
+| `click {selector, real}`, also `button: right \| middle`, `double`, `modifiers: [Control…]`, `x` + `y` instead of the selector (`click`) | a real mouse: `isTrusted`, user activation, `:hover`. Waits ≤ 2.5 s until the element stands still and is on top, else `covered: …`. The plain click stays `el.click()` |
+| `press {key, selector?}` (`press_key`), `keys {text, selector?, slowly?, submit?}` (`type_text`) | real keys (US layout; `Control+a`, `Shift+Tab`); text goes in after what the field holds |
+| `drag {from, to \| dx, dy}` (`drag`) | HTML5 drag and drop and plain mouse drags (sliders, canvas) |
+| `upload {selector, paths}` (`upload`) | any files by full path, through the page's own file chooser; `selector` may be the button that opens it. The bridge refuses keys and password files (`SECRET_FILE`). Needs «Разрешить доступ к URL файлов» |
+| `scroll {dx, dy, selector?}`, `select {values}` | by pixels; `<select multiple>` |
+| `dialog {accept, text?}` (`dialog`) | answers alert / confirm / prompt / «leave the page?». The op that made the page ask returns `dialog: {kind, text}` at once; until the answer page ops are refused. Nothing is answered by itself: Yarik can do it in Chrome, too |
+| `console {level?, limit?, clear?}` (`page_console`) | messages, uncaught errors, failed loads since the page was loaded (Chrome keeps them), iframes too. Nothing runs between the calls |
+| `network {filter?, request?, all?, reload?, limit?, clear?, off?}` (`network`) | requests; recording starts with the first call and ends 10 min after the last. `request`: the body of one (text ≤ 100 KB). `reload`: load the page again with the record on. Tokens, passwords, cookies: `***` |
+| `idle {timeout}` (`wait_for(network_idle)`) | the page is loaded and nothing has been on its way for 0.5 s (not counting WebSocket / EventSource) |
+| `tree {grep?, selector?, depth?}` (`snapshot(tree=true)`) | the accessibility tree with refs `[data-cb-ref=a12]`, iframes and open shadow roots included, Elitra's own UI left out; ≤ 50 KB |
+| `history {go}` (`history`), `show` (`show_tab`) | back, forward, reload (answers when it is there); bring the tab to the front |
+| `video {frames, interval, selector?}` (`video_frames`) | a burst of JPEGs (≤ 640 px) of the playing video, each with its time |
+| `listen {events, selector?, off?}` (`listen`) | further DOM events of the tab as events `dom`, also on its next pages. Letters typed into a field come as `•`, a password's value as `***` |
+
+In chains Enter is refused where it would send (a form with a send button, a chat's field), like the click on that button.
+Not possible from an extension: a separate profile or a headless window (the claude-browser MCP has them).
+
 ## Screenshots
 
 `screenshot {fullPage?, clip?: {x, y, width, height, scale?}}` (CLI `screenshot`, MCP `screenshot(tab, full_page)`).
@@ -351,7 +380,7 @@ height}`. The page never sees the pixels and cannot choose the path.
 
 Background tabs: a tab that is not the visible one of its window (or whose window is behind other windows) produces
 no compositor frames on Windows, so a plain `Page.captureScreenshot` waits forever, and `fromSurface:false` is refused
-for extensions. The fix used here: a tiny `Page.startScreencast {maxWidth: 32, maxHeight: 32}` (`paint` in `bg/debugger.js`)
+for extensions. The fix used here: a tiny `Page.startScreencast {maxWidth: 32, maxHeight: 32}` (feature `paint` in `bg/debugger.js`)
 for the length of the capture keeps the tab painting without activating it or focusing its window (0.1–1 s per
 capture in the reports: Tencent/BrowserSkill#325, ai-ecoverse/slicc-extension#251, yetone/magpie#9008).
 Limits: a **minimized** window: one report captured it with the cast (5/5), another says it does not paint; if the
@@ -459,6 +488,7 @@ headless Chromium with a throw-away server and bridge (`tests/ext_harness.py`; n
 | `bridge/tests/test_elitra_bridge.py` | the bridge without a browser: the poll, commands, binding, events, scripts |
 | `tests/test_extension.py` | sharing, what a new tab inherits, ops, CSP, worker stop / server restart / extension reload, the lazy console |
 | `tests/test_awake.py` | a hidden bound tab runs at full speed, an unbound one does not; screenshots, another site (Chromium without Playwright) |
+| `tests/test_devtools.py` | real mouse and keys, drag, files, dialogs, console, requests, accessibility tree, history, video, downloads, `listen` (Chromium without Playwright) |
 | `tests/test_forms.py` | forms: React, contenteditable, comboboxes, uploads, frames, refused «Send», notices, the dock |
 | `tests/test_scenes.py`, `tests/test_cheap_scripts.py` | page scripts: scenes, hot swap, the panel kit, `probe`, the MCP `mod` flow |
 | `tests/test_console_shared.py` | the real console in two tabs: view per tab, binding, 🔔, font, pin, hotkeys |

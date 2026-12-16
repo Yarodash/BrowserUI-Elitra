@@ -109,6 +109,25 @@ on(document, 'click', (e) => {
   if (!el || isText(el)) return;  // clicking into a text field: its value comes with the "input" event
   emit({ type: 'click', el: describe(el) }, { x: e.clientX, y: e.clientY });
 }, true);
+// op listen: further DOM events for a while, as raw events `dom` (Claude's own ones, too). Letters typed into a field never go out this way:
+// its value comes with `input`, a password as ***.
+let listening = [];
+export function listen(cfg) {
+  for (const [t, fn] of listening) document.removeEventListener(t, fn, true);
+  listening = (cfg && cfg.events || []).map((t) => {
+    const fn = (e) => {
+      const el = origin(e);
+      if (!S.shared || ours(e) || !el || !el.closest) return;
+      const hit = cfg.selector ? el.closest(cfg.selector) : el;
+      if (!hit) return;
+      const key = e.key === undefined ? {} : { key: [...e.key].length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && isText(el.closest('[contenteditable=""],[contenteditable=true]') || el) ? '•' : e.key };
+      emit({ type: 'dom', event: t, trusted: e.isTrusted, at: Math.round(e.timeStamp), el: { ...describe(hit), ...('value' in hit && hit.tagName !== 'BUTTON' ? { text: valueOf(hit) } : {}) }, ...key });
+    };
+    document.addEventListener(t, fn, true);
+    return [t, fn];
+  });
+}
+onStop(listen);
 on(document, 'submit', (e) => {
   if (!S.shared || !e.isTrusted) return;
   flushTyping();

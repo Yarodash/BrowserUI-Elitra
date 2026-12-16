@@ -4,6 +4,7 @@
 // A change of the list sends a new poll at once; the bridge then lets the older one go (empty), so no answer is ever thrown away.
 import { bridge, bridgeJson } from './net.js';
 import * as browser from './browser.js';
+import * as inspect from './inspect.js';
 import * as tabs from './tabs.js';
 import { knownRev, syncTo } from './scripts.js';
 
@@ -20,7 +21,7 @@ function setUp(v) {
   for (const c of clients.values()) say(c, { status: v ? 'online' : 'offline' });
 }
 const keyOf = (c) => c.tab + '/' + c.frame;
-const here = () => [...clients.values()].filter((c) => !c.leaving);
+const here = () => [...clients.values()].filter((c) => !c.leaving || inspect.dialogOf(c.tabId));  // «leave the page?»: not gone yet, and op dialog must get through
 
 function poke() {  // the list changed: poll anew (changes of one moment together)
   if (poking) return;
@@ -57,13 +58,31 @@ async function forBrowser(cmd) {
   try { r = { ok: true, data: await browser.run(cmd) }; } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
   result({ id: cmd.id, ...r });
 }
+const blocked = (d) => `the page waits for an answer to its ${d.kind} «${d.text}»: op dialog {accept, text?}, or Yarik answers in Chrome`;
 function deliver({ tab, frame, cmd, ttl }) {
-  const c = clients.get(tab + '/' + frame);
-  if (c && !c.leaving) say(c, { cmd }); else parked.push({ key: tab + '/' + frame, cmd, until: Date.now() + (ttl || 5) * 1000 });
+  const c = clients.get(tab + '/' + frame), tabId = c ? c.tabId : tabs.byName(tab), d = inspect.dialogOf(tabId);
+  const op = Object.hasOwn(inspect.OPS, cmd.op) && inspect.OPS[cmd.op];
+  if (d && (!op || inspect.NEED_PAGE.has(cmd.op))) return void result({ id: cmd.id, ok: false, error: blocked(d) });
+  if (op) {
+    const t0 = Date.now(), say = (r) => result({ id: cmd.id, ms: Date.now() - t0, ...r });
+    return void op(tabId, cmd).then((data) => say({ ok: true, data }), (e) => say({ ok: false, error: String((e && e.message) || e) }));
+  }
+  if (c && !c.leaving) { c.running.set(cmd.id, cmd.op); say(c, { cmd }); } else parked.push({ key: tab + '/' + frame, cmd, until: Date.now() + (ttl || 5) * 1000 });
 }
+// the command that made the page ask cannot end before the answer: its result is the question
+inspect.onDialog((tabId, d) => {
+  for (const c of clients.values()) if (c.tabId === tabId) {
+    for (const [id, op] of c.running) {
+      const read = /^(text|snapshot|probe|wait|screenshot)$/.test(op), dialog = { kind: d.kind, text: d.text };
+      result(read ? { id, ok: false, error: blocked(d) } : { id, ok: true, data: { dialog, note: blocked(d) } });
+    }
+    c.running.clear();
+  }
+  poke();
+});
 function unpark(c) {
   const now = Date.now();
-  for (const p of parked.splice(0)) { if (p.until < now) continue; if (p.key === keyOf(c)) say(c, { cmd: p.cmd }); else parked.push(p); }
+  for (const p of parked.splice(0)) { if (p.until < now) continue; if (p.key === keyOf(c)) { c.running.set(p.cmd.id, p.cmd.op); say(c, { cmd: p.cmd }); } else parked.push(p); }
 }
 async function result(res) {  // the bridge waits for it
   for (let i = 0; i < 3; i++) {
@@ -84,13 +103,13 @@ export async function connect(port) {
   if (!t || !t.shared) { port.disconnect(); return; }
   const on = (m) => {
     if (m.hello) {
-      c = { port, tabId, tab: t.id, ...m.hello, leaving: false };
+      c = { port, tabId, tab: t.id, ...m.hello, leaving: false, running: new Map() };
       clients.set(keyOf(c), c);
       say(c, { status: up === false ? 'offline' : up ? 'online' : 'connecting' });
       unpark(c); poke();
     } else if (!c) { /* before hello */ } else if (m.at) { Object.assign(c, m.at); poke(); }
     else if ('leaving' in m) { c.leaving = m.leaving; if (!c.leaving) unpark(c); poke(); }
-    else if (m.result) result(m.result);
+    else if (m.result) { if (c.running.delete(m.result.id) || !inspect.dialogOf(tabId)) result(m.result); }
   };
   port.onMessage.removeListener(first);
   port.onMessage.addListener(on);

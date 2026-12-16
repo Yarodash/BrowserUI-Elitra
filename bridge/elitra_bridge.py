@@ -18,7 +18,12 @@ Ops (run in the page): snapshot, text {selector}, navigate {url}, fill/type {sel
 fill/type also {instant} (else the page shows it typed letter by letter, ≤ 1.5 s),
 radio {name, text}, click {selector | text}, hover {selector | text, note, events, hold} (points without clicking),
 select {selector, value | text}, check {selector, checked},
-upload {selector, path under cv/}, scroll {selector}, wait {ms}, eval {js}.
+upload {selector, path under cv/ | paths}, scroll {selector | dx, dy}, wait {ms}, eval {js}.
+With a real mouse and keyboard (the extension's debugger, extension/bg/input.js): click {real | button, double, modifiers | x, y}, press {key, selector?},
+keys {text, selector?, slowly?, submit?}, drag {from, to | dx, dy}, upload {paths}; video {frames, interval, selector?}: a burst of pictures.
+Done by the extension itself, for the tab (bg/inspect.js): dialog {accept, text}, console {level, limit, clear}, network {filter, request, all, limit, clear,
+reload, off}, idle {timeout}, history {go: back | forward | reload}, show, tree {grep, selector, depth},
+listen {events, selector, off}: further DOM events as events `dom`. docs/BRIDGE.md «DevTools ops».
 screenshot {fullPage?, clip?}: the extension's service worker captures the tab (also a background one) and uploads the PNG itself
 (POST /shot); the bridge saves it under uploads/shots/ and answers {path, width, height}. ext_reload reloads the extension.
 
@@ -88,12 +93,16 @@ LIVE_S = 75                   # a shared tab no poll has named for this long is 
 DEBUG = bool(os.environ.get("CLAUDE_BRIDGE_DEBUG"))
 HOLD_S = 25                   # the longest long poll (the extension asks for 20 s)
 DEFAULT_TIMEOUT = 20
-KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "launch", "selection", "bind"}
-EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
-SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll"}
+KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "dialog", "download", "launch", "selection", "bind"}
+EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation", "dom"}
+SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll", "press", "keys", "drag", "video"}
+WORKER_OPS = {"dialog", "console", "network", "idle", "history", "show", "tree", "listen"}  # the extension does them itself (bg/inspect.js), for the whole tab
 EXT_OPS = {"screenshot", "ext_reload"}   # ops of the extension itself, not of the page
 BROWSER_OPS = {"open", "close", "group"}  # tabs and tab groups: see browser_command
 EXT_TIMEOUT = 45                         # a full-page capture of a big page takes a while
+TIMEOUTS = {**dict.fromkeys(EXT_OPS | {"video", "tree", "network", "upload"}, EXT_TIMEOUT), "keys": 60, "idle": 10}
+# op upload: files that must never go to a website, whoever asks
+SECRET_FILE = re.compile(r"(^|[\\/])(\.env[^\\/]*|\.ssh|\.aws|\.gnupg|\.claude|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*|[^\\/]*credentials?[^\\/]*|[^\\/]*\.(pem|key|pfx|p12|kdbx|ppk)|login data|cookies|local state)([\\/]|$)", re.I)
 SHOTS = ROOT / "uploads" / "shots"       # screenshots: <tab>-<YYYYmmdd-HHMMSS>.png
 MAX_BODY = 5_000_000
 MAX_SHOT = 80_000_000                    # /shot: base64 PNG of a full page can be tens of MB
@@ -1474,6 +1483,35 @@ def browser_command(body, agent, aid):
     return 200, res
 
 
+def upload_paths(body):
+    """op upload: `path` under cv/ goes the old way (the page gets the bytes); any other file, or several: full `paths` for the
+    extension's file chooser. -> an error, or None"""
+    given = body.get("paths") or ([body["path"]] if body.get("path") else [])
+    if isinstance(given, str):
+        given = [given]
+    if len(given) == 1 and re.match(r"cv[\\/]", str(given[0])):
+        body["path"] = str(given[0])
+        body.pop("paths", None)
+        return None
+    if not given:
+        return "upload needs `paths`: full paths of the files"
+    out = []
+    for g in given:
+        p = pathlib.Path(str(g))
+        p = (DATA / p if re.match(r"cv[\\/]", str(g)) else p)
+        if not p.is_absolute():
+            return f"upload: a full path, not {g!r}"
+        p = p.resolve()
+        if not p.is_file():
+            return f"upload: no such file: {p}"
+        if SECRET_FILE.search(str(p)):
+            return f"upload refused: {p.name} looks like keys or passwords; Yarik chooses such a file himself"
+        out.append(str(p))
+    body.pop("path", None)
+    body["paths"] = out
+    return None
+
+
 def run_command(body):
     code, res = _run_command(body)
     if body.get("op") in ("script_save", "script_auto", "script_remove"):
@@ -1530,7 +1568,17 @@ def _run_command(body):
                      "error": f"tab {tab} is bound to another Claude session {other['name']}: refused. " + ASK_BIND}
     frame = body.pop("frame", None)
     op = body.get("op")
-    timeout = float(body.pop("timeout", EXT_TIMEOUT if op in EXT_OPS else DEFAULT_TIMEOUT))
+    timeout = float(body.get("timeout") or TIMEOUTS.get(op, DEFAULT_TIMEOUT))
+    if op == "idle":  # it answers itself when the time is over
+        timeout += 3
+    else:
+        body.pop("timeout", None)
+    if op in WORKER_OPS:
+        frame = "top"
+    if op == "upload":
+        bad = upload_paths(body)
+        if bad:
+            return 200, {"ok": False, "tab": tab, "error": bad}
     if op == "screenshot":
         body["fullPage"] = as_bool(body.pop("full_page", body.get("fullPage", False)))
         frame = "top"  # the extension captures the whole tab; only the top page asks for it
@@ -1871,6 +1919,7 @@ ARGS = {"navigate": ["url"], "open": ["url"], "close": ["tabs"], "text": ["selec
         "type": ["selector", "value"], "click": ["selector"], "hover": ["selector", "note"], "select": ["selector", "text"],
         "check": ["selector"], "upload": ["selector", "path"], "scroll": ["selector"], "wait": ["ms"],
         "eval": ["js"], "radio": ["name", "text"], "autofill-plan": ["url"], "bind": ["folder", "label"],
+        "press": ["key", "selector"], "keys": ["selector", "text"], "drag": ["from", "to"], "history": ["go"], "dialog": ["accept", "text"],
         "unbind": ["id"], "launch": ["id"], "script_save": ["name", "match"], "script_get": ["id"],
         "script_auto": ["id", "auto"], "script_remove": ["id"], "script": ["script", "action"]}
 

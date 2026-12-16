@@ -10,8 +10,16 @@ function ref(el) {
   if (!el.dataset.cbRef) el.dataset.cbRef = refPrefix + (++refCounter);
   return el.dataset.cbRef;
 }
-export function find(selector) {
+// open shadow roots belong to the page: looked into when the page itself has no match (as Playwright does)
+function* shadows(root) { for (const el of root.querySelectorAll('*')) if (el.shadowRoot && !el.matches('[data-elitra-menu-host]')) { yield el.shadowRoot; yield* shadows(el.shadowRoot); } }
+export function query(selector) {
   const el = document.querySelector(selector);
+  if (!el) for (const s of shadows(document)) { const x = s.querySelector(selector); if (x) return x; }
+  return el;
+}
+export const all = (selector) => [...document.querySelectorAll(selector), ...[...shadows(document)].flatMap((s) => [...s.querySelectorAll(selector)])];
+export function find(selector) {
+  const el = query(selector);
   if (!el) throw new Error('not found: ' + selector);
   return el;
 }
@@ -138,10 +146,10 @@ export function looksLikeSend(el) {
 // click / hover: a CSS selector (a snapshot ref [data-cb-ref=r12]) or the visible text of a button / link / tab
 export function findTarget(selector, text) {
   let el = null;
-  try { el = selector ? document.querySelector(selector) : null; } catch (e) { el = null; }  // text, not a selector
+  try { el = selector ? query(selector) : null; } catch (e) { el = null; }  // text, not a selector
   if (!el && (text || selector)) {
     const t = String(text || selector).toLowerCase();
-    const cands = [...document.querySelectorAll('button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary')].filter(visible);
+    const cands = all('button, a, [role=button], [role=tab], [role=option], label, input[type=submit], input[type=button], summary').filter(visible);
     const txt = (e) => squash(e.innerText || e.value || e.getAttribute('aria-label')).toLowerCase();
     el = cands.find((e) => txt(e) === t) || cands.find((e) => txt(e).includes(t));
   }
@@ -151,7 +159,7 @@ export function findTarget(selector, text) {
 
 export function snapshot() {
   const items = [];
-  for (const el of document.querySelectorAll('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
+  for (const el of all('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable=true], [role=textbox], [role=button], [role=checkbox], [role=combobox], [role=option], label[for]')) {
     if (!visible(el) && !(el.type === 'file' || el.type === 'checkbox' || el.type === 'radio')) continue;
     if (el.type === 'hidden') continue;
     const tag = el.tagName.toLowerCase();
@@ -179,15 +187,15 @@ export function snapshot() {
   return { url: location.href, title: document.title, dialogs, frames, elements: items, text: document.body.innerText.replace(/\n{2,}/g, '\n').slice(0, 3000) };
 }
 
-export async function upload(selector, path) {
+export function fileField(selector) {
+  if (selector) return findTarget(selector);
+  const list = all('input[type=file]'), el = list.find((e) => /cv|resume|résumé|резюме|curriculum/i.test([e.name, e.id, e.accept, labelOf(e)].join(' '))) || list[0];
+  if (!el) throw new Error('not found: input[type=file]');
+  return el;
+}
+export async function upload(selector, path) {  // a file of data/cv, without the debugger; any other: real.js uploadFiles
   if (!/^cv[\\/]/.test(path || '')) throw new Error('upload: path must be under cv/');
-  let el;
-  if (selector) el = find(selector);
-  else {
-    const all = [...document.querySelectorAll('input[type=file]')];
-    el = all.find((e) => /cv|resume|résumé|резюме|curriculum/i.test([e.name, e.id, e.accept, labelOf(e)].join(' '))) || all[0];
-    if (!el) throw new Error('not found: input[type=file]');
-  }
+  const el = fileField(selector);
   const data = Uint8Array.from(atob(await bg('file', { path })), (c) => c.charCodeAt(0));
   const name = path.split(/[\\/]/).pop();
   const dt = new DataTransfer();

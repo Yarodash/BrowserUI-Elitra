@@ -51,6 +51,8 @@ def describe(e):
         return f"вкладка подключена ({e.get('reason', '')}): {clip(e.get('title'), 80)} {e.get('url', '')}"
     if t in ("unshare", "gone"):
         return {"unshare": "доступ к вкладке забран", "gone": "вкладка закрыта"}[t]
+    if t == "download":
+        return f"скачивание ({e.get('state', '')}): {e.get('path', '')} ← {clip(e.get('url'), 160)}"
     if t == "file":
         return f"файл: {clip(e.get('name') or e.get('text'), 120)}"
     return None

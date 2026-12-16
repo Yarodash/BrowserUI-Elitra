@@ -2,7 +2,9 @@
 // trackers). Between the frames themselves: right Ctrl (console.js) and panel.frame, a page script driving the player in an iframe.
 import { IS_TOP, S, on, sleep, stopped } from './core.js';
 import { keyFromFrame } from './console.js';
+import { all } from './dom.js';
 import { mediaOp } from './media.js';
+import { bg } from './rpc.js';
 import { isActive } from './scripts.js';
 import { startShared, stopShared } from './share.js';
 
@@ -17,6 +19,7 @@ export async function frameState({ tab, shared }) {
     await sleep(2000);
   }
 }
+export function joinNow() { if (wanted && !S.shared && document.querySelector('[data-cb-ref]')) startShared('frame'); }  // op tree gave refs to a small frame: they must work, too
 
 // panel.frame: the command goes to that one iframe with KEY, a secret the frames got from us (the top page never sees messages sent to
 // its child frames); only for a script that runs here
@@ -27,9 +30,18 @@ function ownFrame(w) {  // a window nested (at any depth) in this top page
   try { for (let i = 0; w && i < 12; i++) { if (w === window) return true; if (w === w.parent) return false; w = w.parent; } } catch (_) { /* ignore */ }
   return false;
 }
+// where a frame lies in its parent: the worker asks the frame (token), the frame its parent, the parent tells the worker (bg/input.js toTop)
+export const frameAt = (token) => window.parent.postMessage({ cbBridge: 1, kind: 'at', token }, '*');
+function tellAt(e) {
+  const f = all('iframe,frame,object,embed').find((x) => x.contentWindow === e.source);
+  if (!f) return;
+  const r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+  bg('frameAt', { token: String(e.data.token), x: r.left + f.clientLeft + parseFloat(cs.paddingLeft), y: r.top + f.clientTop + parseFloat(cs.paddingTop) }).catch(() => {});
+}
 on(window, 'message', (e) => {
   const d = e.data;
   if (!d || d.cbBridge !== 1) return;
+  if (d.kind === 'at' && e.source) return tellAt(e);
   if (!IS_TOP) {
     if (d.kind === 'key' && (e.source === window.parent || e.source === window.top)) parentKey = d.key;
     if (d.kind === 'media' && parentKey && d.key === parentKey && e.source === window.parent) mediaOp(d);

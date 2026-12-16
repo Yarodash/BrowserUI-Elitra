@@ -57,6 +57,16 @@ def runner(fb, **kw):
 
 
 class ChainTest(unittest.TestCase):
+    def test_devtools_ops(self):
+        fb = FakeBridge()
+        lines, _, ok = runner(fb).run([{"op": "press_key", "key": "Enter"}, {"op": "type_text", "text": "x", "submit": True}, {"op": "drag", "source": "#a", "target_selector": "#b"},
+                                       {"op": "page_console"}, {"op": "history", "go": "back"}])
+        self.assertTrue(ok, lines)
+        self.assertEqual([c["op"] for c in fb.cmds], ["press", "keys", "drag", "console", "history"])
+        self.assertTrue(fb.cmds[0]["nosend"] and fb.cmds[1]["nosend"])  # Enter that sends is refused like the button
+        self.assertEqual((fb.cmds[2]["from"], fb.cmds[2]["to"]), ("#a", "#b"))
+        self.assertIn("confirm", chain.brief("click", {"dialog": {"kind": "confirm", "text": "Delete?"}}, 200))
+
     def test_runs_in_order_and_is_short(self):
         fb = FakeBridge()
         lines, imgs, ok = runner(fb).run([

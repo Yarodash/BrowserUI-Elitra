@@ -3,6 +3,7 @@
 //   tabs.js     what each browser tab is: shared, bound to which session, opened from where
 //   link.js     the long poll that brings Claude's commands      browser.js  new tabs, closing them, tab groups
 //   awake.js    bound tabs are not slowed down when hidden (debugger.js: chrome.debugger, shared with the screenshots)
+//   inspect.js  the page's console, requests, dialogs, accessibility tree      input.js  real mouse, keys, files
 //   scripts.js  page scripts and op eval      capture.js  screenshots
 //   term.js     the console's terminal        pdf.js      local PDFs in the pdf.js viewer
 import { PORTS, b64, bridge, http } from './net.js';
@@ -11,7 +12,8 @@ import * as link from './link.js';
 import { settled } from './browser.js';
 import * as awake from './awake.js';
 import * as scripts from './scripts.js';
-import { capture } from './capture.js';
+import { capture, frame } from './capture.js';
+import * as input from './input.js';
 import { connect as connectTerm } from './term.js';
 import './pdf.js';
 
@@ -43,7 +45,7 @@ for (const ev of ['onCreated', 'onActivated', 'onAttached', 'onMoved', 'onRemove
 chrome.tabs.onUpdated.addListener((id, info) => { if ('title' in info || 'url' in info || 'favIconUrl' in info || info.status === 'complete') push(); });
 
 const tell = (tabId, msg) => chrome.tabs.sendMessage(tabId, msg).catch(() => {});  // every frame of the tab; none there: ignore
-const stateOf = (t, tabId) => ({ tab: t.id, shared: t.shared, bind: t.bind, away: awake.away(tabId) });
+const stateOf = (t, tabId) => ({ tab: t.id, shared: t.shared, bind: t.bind, away: awake.away(tabId), listen: t.listen });
 
 const reload = () => { setTimeout(() => chrome.runtime.reload(), 300); return { reloading: true, version: VERSION }; };
 
@@ -60,8 +62,8 @@ const HANDLERS = {
     return { ...stateOf(t, tabId), view: t.view, console: t.console, reason, from };
   },
   share(m, tabId) {
-    const t = tabs.update(tabId, { shared: !!m.on, ...(m.on ? {} : { bind: null }) });
-    if (!t.shared) link.drop(tabId);
+    const t = tabs.update(tabId, { shared: !!m.on, ...(m.on ? {} : { bind: null, listen: null }) });
+    if (!t.shared) { link.drop(tabId); tell(tabId, { listen: null }); }
     tell(tabId, { state: stateOf(t, tabId) });
     return stateOf(t, tabId);
   },
@@ -98,6 +100,13 @@ const HANDLERS = {
   eval: (m, tabId, sender) => scripts.evaluate(tabId, sender.frameId, m.js),
   sync: () => scripts.syncTo(),
   screenshot: (m, tabId) => capture(tabId, m.cid, { fullPage: !!m.fullPage, clip: m.clip || null }),
+  mouse: (m, tabId, sender) => input.mouse(m, tabId, sender.frameId),
+  drag: (m, tabId, sender) => input.drag(m, tabId, sender.frameId),
+  keys: (m, tabId) => input.keys(m, tabId),
+  filesArm: (m, tabId) => input.filesArm(m, tabId),
+  filesSet: (m, tabId) => input.filesSet(m, tabId),
+  frameAt: (m) => input.frameAt(m),
+  frame: async (m, tabId, sender) => frame(tabId, m, await input.toTop(tabId, sender.frameId, m.x, m.y)),
   settings() { chrome.tabs.create({ url: 'chrome://extensions/?id=' + chrome.runtime.id }); return true; },
   list: (m, tabId) => listTabs(tabId),
   activate: (m) => activate(m.tabId),

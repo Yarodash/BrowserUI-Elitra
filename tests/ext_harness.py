@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -409,6 +410,31 @@ class ExtTest(unittest.TestCase):
         r = page.evaluate("""(d) => new Promise((res) => { window.addEventListener('cb-connect-result', (e) => res(JSON.parse(e.detail)), { once: true });
             window.dispatchEvent(new CustomEvent('cb-connect', { detail: JSON.stringify(d) })); })""", {"id": sid, "label": label})
         self.assertTrue(r["ok"], r)
+        return r["tab"]
+
+
+class PlainTest(ExtTest):
+    """Chromium without Playwright, which answers every alert itself and keeps every page awake. The tabs are driven by bridge commands."""
+    @classmethod
+    def launch(cls):
+        cls.chrome = subprocess.Popen(
+            [chromium_exe(), "--headless=new", f"--user-data-dir={cls.work / 'profile'}", f"--disable-extensions-except={cls.ext}", f"--load-extension={cls.ext}",
+             "--no-first-run", "--no-default-browser-check", "--window-size=1200,800", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.addClassCleanup(cls.quit)
+        cls.sessions()
+
+    @classmethod
+    def quit(cls):
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(cls.chrome.pid)], capture_output=True)  # this very process and its children
+        else:
+            os.kill(cls.chrome.pid, signal.SIGTERM)
+        cls.chrome.wait(10)
+
+    def spawn(self, path, agent=A, **kw):
+        """A new tab (bound to the session `agent`), in the background. -> its id"""
+        r = self.cmd(agent=agent, op="open", url=self.site_url(path), timeout=40, **kw)
+        self.assertTrue(r["ok"] and r["data"]["loaded"], r)
         return r["tab"]
 
 

@@ -17,9 +17,11 @@ import threading
 import time
 
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll",
-            "navigate", "open", "close", "group", "eval", "css", "screenshot", "script", "wait", "probe"}
+            "navigate", "open", "close", "group", "eval", "css", "screenshot", "script", "wait", "probe",
+            "press", "keys", "drag", "dialog", "console", "network", "idle", "history", "tree"}
 LOCAL_OPS = {"wait_for", "sleep", "look", "mod", "script_save"}
-ALIASES = {"eval_js": "eval", "open_tab": "open", "close_tabs": "close", "group_tabs": "group", "script_run": "script", "js": "eval"}
+ALIASES = {"eval_js": "eval", "open_tab": "open", "close_tabs": "close", "group_tabs": "group", "script_run": "script", "js": "eval", "press_key": "press",
+           "type_text": "keys", "page_console": "console"}
 MAX_STEPS = 60
 # the content script's looksLikeSend() texts: a chain never presses these (Yarik sends himself)
 SEND_RE = re.compile(r"^\s*(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|"
@@ -113,8 +115,16 @@ def brief(op, data, n):
         return clip(re.sub(r"\s+", " ", data.get("text", "")), n)
     if op == "eval":
         return clip(json.dumps(data.get("value"), ensure_ascii=False), n)
+    if "dialog" in data:
+        return f"the page asks ({data['dialog'].get('kind')}): «{clip(data['dialog'].get('text', ''), 200)}»: op dialog"
     if op == "click":
         return f"«{clip(data.get('clicked', ''), 60)}»"
+    if op == "console":
+        return clip(" | ".join(f"{e['level']}: {e['text']}" for e in data.get("entries") or []) or "empty", max(n, 1500))
+    if op == "network" and "requests" in data:
+        return clip(" | ".join(f"#{e['id']} {e['method']} {e.get('failure') or e.get('status')} {e['url']}" for e in data["requests"]) or "none", max(n, 1500))
+    if op == "tree":
+        return clip(data.get("tree", ""), max(n, 4000))
     if op == "screenshot":
         return f"{data.get('path')} ({data.get('width')}×{data.get('height')})"
     if op == "script":
@@ -207,6 +217,10 @@ class Runner:
                 return False, f"refused: «{clip(sel, 40)}» reads like a send / submit button: Yarik presses it himself", None, []
             cmd["selector"] = sel
             cmd["nosend"] = True
+        elif op in ("press", "keys"):
+            cmd["nosend"] = True
+        elif op == "drag":
+            cmd = {{"source": "from", "target_selector": "to"}.get(k, k): v for k, v in cmd.items()}
         elif op == "eval" and "js" not in cmd and "code" in cmd:
             cmd["js"] = cmd.pop("code")
         elif op == "script":

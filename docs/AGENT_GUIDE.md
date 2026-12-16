@@ -62,7 +62,13 @@ Panels), [../PROTOCOL.md](../PROTOCOL.md) (консоль, входящие, в�
   `[data-cb-ref=r12]`, диалоги, фреймы и начало текста; после действий делай `snapshot` заново (ref'ы меняются).
 - `hover(selector, note, hold, events)`: показать Yarik элемент («вот эта кнопка») или открыть hover-меню, ничего не
   нажимая. `click(selector_or_text)` кликает по CSS-селектору / ref / видимому тексту; send / submit отказывает.
-- `fill`, `select`, `check`, `radio`, `upload` (файл из `cv/`), `scroll`, `css` (добавить CSS, `persist=true` навсегда),
+- **Обычный клик не помог** (меню, плеер, canvas): `click(real=true)`: настоящая мышь; там же правая кнопка, двойной, Ctrl, координаты.
+  `press_key`, `type_text` (настоящая клавиатура), `drag`. Enter, который отправляет сообщение или отклик, как и кнопка, за Yarik.
+- **Страница спросила** (alert / confirm / prompt): операция вернёт `dialog`, отвечает `dialog(accept, text)` или сам Yarik в Chrome. Если
+  вопрос что-то решает (удалить, оплатить), сначала спроси Yarik.
+- **Отладка сайта**: `page_console`, `network` (тело ответа: `id`), `wait_for`, `history`, `snapshot(tree=true, grep=…)`, `listen`.
+  `video_frames`: посмотреть видео. Подробности: BRIDGE.md «DevTools ops».
+- `fill`, `select`, `check`, `radio`, `upload` (файл из `cv/` или любой по полному пути), `scroll`, `css` (добавить CSS, `persist=true` навсегда),
   `eval_js`, `command(json)` для любой операции моста.
 - Твои действия на странице видны как твой цветной курсор с именем папки (автоматически).
 - **Много операций подряд — один вызов `chain(steps)`** (форма, путь по кликам, прочитать несколько мест): шаги идут по

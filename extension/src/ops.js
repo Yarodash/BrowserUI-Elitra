@@ -4,6 +4,7 @@ import { bg, kvGet, kvSet } from './rpc.js';
 import { acIntoView, acNote, acReduced, acType, acTypes, actionGlow, glowHide, glowOn } from './cursor.js';
 import { as_bool, find, findTarget, looksLikeSend, pickCombo, setEditable, setValue, snapshot, upload } from './dom.js';
 import { hoverOp, hvAway } from './hover.js';
+import { dragOp, keysOp, pressOp, realClick, uploadFiles, videoOp } from './real.js';
 import { PS, addStyle, myScripts, scriptAction, syncScripts } from './scripts.js';
 
 // probe {selectors: [css], props?: [css property], into?: css, script?: id}: for each selector the number of matches
@@ -78,6 +79,7 @@ export async function run(cmd) {
       return { checked: r.checked };
     }
     case 'click': {
+      if (cmd.real !== undefined || cmd.x !== undefined || cmd.button || cmd.double || cmd.modifiers) return realClick(cmd);
       const el = findTarget(cmd.selector, cmd.text);
       // Yarik 2026-12-10: the bridge no longer refuses send / submit buttons; Claude's own rules decide when to send (see memory)
       // 3.35: a click the model did not look at first (MCP `chain` / queued jobs send nosend) still refuses them
@@ -92,6 +94,14 @@ export async function run(cmd) {
       const el = find(cmd.selector);
       actionGlow(el, 'выбор');
       hvAway(el);
+      if (Array.isArray(cmd.values)) {  // <select multiple>
+        if (!el.multiple) throw new Error('values: only for a <select multiple>, this one takes `text`');
+        const want = cmd.values.map(String), miss = want.filter((v) => ![...el.options].some((o) => o.value === v || o.text.trim() === v));
+        if (miss.length) throw new Error('option not found: ' + miss.join(', '));
+        for (const o of el.options) o.selected = want.includes(o.value) || want.includes(o.text.trim());
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { selected: [...el.selectedOptions].map((o) => o.text.trim()) };
+      }
       if (el.tagName !== 'SELECT') {
         const res = await pickCombo(el, String(cmd.text ?? ''), as_bool(cmd.free));
         acNote('выбор · ' + (res.selected || res.value || ''));
@@ -115,13 +125,26 @@ export async function run(cmd) {
       return { checked: el.checked };
     }
     case 'hover': return hoverOp(cmd);  // point at an element without clicking, see «hover»
-    case 'upload': actionGlow(null, 'загружаю файл'); return upload(cmd.selector, cmd.path);
+    case 'press': return pressOp(cmd);
+    case 'keys': return keysOp(cmd);
+    case 'drag': return dragOp(cmd);
+    case 'video': return videoOp(cmd);
+    case 'upload': actionGlow(null, 'загружаю файл'); return cmd.paths ? uploadFiles(cmd) : upload(cmd.selector, cmd.path);
     case 'screenshot':  // the worker captures the tab and gives the picture to the bridge, which answers with the saved file
       if (!IS_TOP) throw new Error('screenshot: top page only');
       glowHide(true);  // the highlight is not part of the picture
       return bg('screenshot', { cid: cmd.id, fullPage: !!cmd.fullPage, clip: cmd.clip || null }).finally(() => glowHide(false));
     case 'ext_reload': return bg('reload');  // apply changed files of the extension without chrome://extensions
-    case 'scroll': { const sel = cmd.selector ? find(cmd.selector) : document.body; sel.scrollIntoView({ block: 'center' }); actionGlow(cmd.selector ? sel : null, 'прокрутка'); return { ok: true }; }
+    case 'scroll': {
+      if (cmd.dx !== undefined || cmd.dy !== undefined) {  // by pixels: the page, or the list that `selector` is (or is in)
+        let box = cmd.selector ? find(cmd.selector) : document.scrollingElement || document.documentElement;
+        if (cmd.selector) while (box.parentElement && !(/(auto|scroll)/.test(getComputedStyle(box).overflow) && (box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth))) box = box.parentElement;
+        actionGlow(null, 'прокрутка');
+        box.scrollBy({ left: Number(cmd.dx) || 0, top: Number(cmd.dy) || 0, behavior: 'instant' });
+        await sleep(100);
+        return { x: Math.round(box.scrollLeft), y: Math.round(box.scrollTop), bottom: box.scrollTop + box.clientHeight >= box.scrollHeight - 2 };
+      }
+      const sel = cmd.selector ? find(cmd.selector) : document.body; sel.scrollIntoView({ block: 'center' }); actionGlow(cmd.selector ? sel : null, 'прокрутка'); return { ok: true }; }
     case 'wait': await sleep(Math.min(Number(cmd.ms || 1000), 15000)); return { waited: Number(cmd.ms || 1000) };
     case 'eval': actionGlow(null, 'скрипт'); return { value: await bg('eval', { js: String(cmd.js) }) };  // in the page's own world
     case 'script': {  // run / stop a page script of this site ({script: id, action: run|stop}), see «page scripts»
