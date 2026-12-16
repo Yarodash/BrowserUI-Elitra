@@ -1,11 +1,12 @@
 import { ELITRA_ID, IS_TOP, S, clip, onStop, stopped } from './core.js';
 import { bg, kvGet, kvSet } from './rpc.js';
 import { openConsole, publishConsole } from './console.js';
+import { CORNER_CSS, corner, paintCorner } from './corner.js';
 import { glowOn } from './cursor.js';
 import { PS, doAction, isActive, modeOf, myScripts, scriptValues, setMode, setSetting, syncCss, widgetsOf } from './scripts.js';
 import { closeMenu, fetchMenuData, flash, menuOpen, openMenu, toggleShare } from './share.js';
 
-// The badge at the bottom left (top page only).
+// What the extension itself shows at the bottom right (top page only): the corner buttons and, above them, notes.
 let host = null, sHost = null, box = null, shadow = null;
 onStop(() => { for (const h of [host, sHost]) if (h) h.remove(); host = sHost = null; });
 const COLORS = { off: '#57606a', online: '#1a7f37', busy: '#9a6700', offline: '#cf222e', connecting: '#57606a' };
@@ -248,20 +249,16 @@ function dockGroup(s) {  // one page script in the dock: «name» + segmented mo
 // One dock for everything. The Elitra console (on every site) renders an element [data-cb-badge-dock] in its ⋮ menu
 // ([data-cb-scripts-dock] is the same, kept for compatibility). While it exists, everything the badge has goes into
 // it (share / «Забрать», the tab id, notes, the controls of the other page scripts) and the
-// bottom-left badge is hidden. Without a dock (the console is not loaded in this tab, or failed) the badge shows: the user is
-// never locked out. Where the console is on its way (S.console) the badge waits FALLBACK_MS for the dock, so it does not blink.
-const FLOAT_CSS = 'all:initial;position:fixed;left:8px;bottom:8px;z-index:2147483647;';
-const FALLBACK_MS = 4000;
-const BOOT_AT = Date.now();
-let sBox = null, lastDock = null, lastDockAt = 0, badgeOn = null;
+// badge is hidden. Without a dock (the console is not loaded in this tab, or failed) the badge shows the corner buttons; when the
+// console cannot run (S.plain) also its own plain controls: the user is never locked out.
+const FLOAT_CSS = 'all:initial;position:fixed;right:12px;bottom:12px;z-index:2147483647;pointer-events:none;';
+let sBox = null, lastDock = null, badgeOn = null;
 const scriptsDock = () => { const d = document.querySelector('[data-cb-badge-dock],[data-cb-scripts-dock]'); return d && d.isConnected ? d : null; };
-const badgeWanted = () => !scriptsDock() && (!S.console || S.noScripts || Date.now() - Math.max(BOOT_AT, lastDockAt) > FALLBACK_MS);
-export function syncDock() {  // re-render when the dock appears, goes or is replaced, or the fallback time is up
+export function syncDock() {  // re-render when the dock appears, goes or is replaced
   if (!host) return;
   const d = scriptsDock();
-  if (d) lastDockAt = Date.now();
   if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
-  if (d !== lastDock || (sHost && !sHost.isConnected) || badgeWanted() !== badgeOn) render();
+  if (d !== lastDock || (sHost && !sHost.isConnected)) render();
 }
 function ensureScriptsHost(dock) {
   if (!dock) { if (sHost) { for (const c of [...sHost.children]) host.appendChild(c); sHost.remove(); sHost = null; sBox = null; } return null; }
@@ -279,8 +276,9 @@ function ensureScriptsHost(dock) {
 }
 const BADGE_STYLE = '@keyframes cbpulse{0%,100%{opacity:1}50%{opacity:.45}}.cbdot{animation:cbpulse 2s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.cbdot{animation:none}}';
 export function publishState() {  // the console shows the tab id and the share state: live attributes on <html>
+  if (!S.tab) return;  // not known yet (booted)
   const de = document.documentElement;
-  const t = S.tab || '', sh = S.shared ? '1' : '0';
+  const t = S.tab, sh = S.shared ? '1' : '0';
   if (de.getAttribute('data-cb-tab') !== t) de.setAttribute('data-cb-tab', t);
   if (de.getAttribute('data-cb-shared') !== sh) de.setAttribute('data-cb-shared', sh);
   const b = S.bind ? JSON.stringify(S.bind) : null;
@@ -297,17 +295,16 @@ export function render() {
     host.setAttribute('data-cb-badge', '');  // page scripts put their panel.slot() elements here (shown in <slot>s)
     host.style.cssText = FLOAT_CSS;
     const root = host.attachShadow({ mode: 'closed' });
-    const st = document.createElement('style'); st.textContent = BADGE_STYLE; root.appendChild(st);
-    shadow = el('div', 'position:relative;');
-    box = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;');
-    shadow.appendChild(box);
+    const st = document.createElement('style'); st.textContent = BADGE_STYLE + CORNER_CSS; root.appendChild(st);
+    shadow = el('div', 'position:relative;display:flex;flex-direction:column;align-items:flex-end;gap:8px;');
+    box = el('div', 'display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;pointer-events:auto;font:11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;');
+    shadow.append(box, corner());
     root.appendChild(shadow);
   }
   if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
   lastDock = scriptsDock();
-  if (lastDock) lastDockAt = Date.now();
   ensureScriptsHost(lastDock);
-  badgeOn = badgeWanted();
+  badgeOn = !lastDock;
   const css0 = FLOAT_CSS + (badgeOn ? '' : 'display:none;');
   if (host.getAttribute('data-cb-css') !== css0) { host.style.cssText = css0; host.setAttribute('data-cb-css', css0); }
   if (!badgeOn && menuOpen()) closeMenu();
@@ -392,6 +389,8 @@ export function render() {
     sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => dockGroup(s)));
   }
   if (sHost) return;  // the badge stays empty (and hidden) while the dock exists
+  paintCorner();
+  if (!S.plain) { box.append(...noScripts); if (note) box.appendChild(note); return; }
   if (!S.shared) {
     const dim = btnCss + 'background:#57606a;opacity:.6;box-shadow:0 1px 3px rgba(0,0,0,.3);';
     const b = el('button', dim, 'Раздать вкладку');

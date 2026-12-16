@@ -1,9 +1,9 @@
 // The content script of Elitra, in every page and frame. Nothing of a page goes anywhere until Yarik shares the tab.
 //   events.js what happens in a shared page → Claude     client.js commands ← Claude, ops.js / dom.js / hover.js run them
-//   cursor.js the agent cursor                           share.js sharing, binding, «▸ Claude»    badge.js the badge and the console's dock
+//   cursor.js the agent cursor                           share.js sharing, binding, «▸ Claude»    badge.js the badge and the console's dock, corner.js its buttons
 //   scripts.js page scripts     console.js the console   frames.js / media.js iframes             pagebus.js the console's requests
 // Built by extension/build.mjs into content.js.
-import { IS_TOP, S, alive, every, on, sleep, stop } from './core.js';
+import { IS_TOP, S, alive, booted, every, on, sleep, stop } from './core.js';
 import { bg, kvChanged, kvGet, loadKv } from './rpc.js';
 import { host, render, syncDock } from './badge.js';
 import { initView } from './console.js';
@@ -14,9 +14,14 @@ import { addStyle, startScripts, syncCss } from './scripts.js';
 import { startShared } from './share.js';
 
 async function init() {  // the worker may be starting or stopping right now
-  for (let i = 1; ; i++) try { return await bg('init'); } catch (e) { if (i === 5 || !alive()) throw e; await sleep(i * 300); }
+  for (let i = 1; ; i++) try { return await bg('init'); } catch (e) { if (!alive()) throw e; await sleep(Math.min(i * 300, 3000)); }
 }
 async function boot() {
+  if (IS_TOP) {
+    render();  // the buttons first: the worker may be slow to answer
+    every(5000, () => { if (!host || !host.isConnected) render(); });  // a page may throw them away
+    every(1000, syncDock);
+  }
   const t = await init();
   S.tab = t.tab;
   if (!IS_TOP) return frameState(t);
@@ -28,8 +33,7 @@ async function boot() {
   render();  // before any script starts: it publishes data-cb-* for the console
   announce();
   startScripts();
-  every(5000, () => { if (!host || !host.isConnected) render(); });  // a page may throw the badge away
-  every(1000, syncDock);
+  booted.done();
 }
 async function start() {
   await loadKv();

@@ -15,8 +15,8 @@ export const myScripts = () => kvGet('scripts').list.map((s) => (s.id === ELITRA
 const byId = (id) => myScripts().find((s) => s.id === id);
 
 // ver: the version of each script's code the page's runner has; live: values the running script showed with panel.set (not kept);
-// notes: its last notes (op probe); waiters: who waits for a state
-export const PS = { ver: {}, state: {}, live: {}, err: {}, notes: {}, waiters: {}, auto: null, reconciling: Promise.resolve() };
+// notes: its last notes (op probe); waiters: who waits for a state; loading: starts on their way to the page
+export const PS = { ver: {}, state: {}, live: {}, err: {}, notes: {}, waiters: {}, loading: new Set(), auto: null, reconciling: Promise.resolve() };
 export const isActive = (id) => PS.state[id] === 'running' || PS.state[id] === 'starting';
 
 // ---- the static `css` of a script is on the page while it is «авто» or running: from the stored copy, before the first paint
@@ -136,14 +136,16 @@ export function scriptAction(id, action, { wait = 8000, early = false } = {}) {
       resolve(PS.state[id] === 'starting' ? { id, state: 'starting' } : { id, state: 'error', error: `скрипт не ответил за ${Math.round(wait / 1000)} с` });
     }, Math.max(wait, early ? 3000 : 0));
     (PS.waiters[id] = PS.waiters[id] || []).push(w);
+    if (action === 'run' && PS.loading.has(id)) return;  // it is starting already: only wait for it
     (async () => {
+      PS.loading.add(id);
       if (action !== 'stop' && PS.ver[id] !== s.ver) { await bg('load', { id }); PS.ver[id] = s.ver; }
       if (S.noScripts) { S.noScripts = false; render(); }
       send({ id, action, ver: s && s.ver, values: s ? scriptValues(s) : {}, scene: !!(s && s.scene), keep: !!(s && s.css) });
     })().catch((e) => {
       if (/пользовательские скрипты/.test(e.message)) S.noScripts = true;  // the badge says what to do
       onState({ id, state: 'error', error: e.message });
-    });
+    }).finally(() => PS.loading.delete(id));
   });
 }
 let live = null;  // while a script runs here the worker hears of new code at once (bg/link.js)

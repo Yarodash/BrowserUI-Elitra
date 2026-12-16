@@ -1,5 +1,5 @@
 """Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares, through the Chrome extension (extension/: badge in
-the bottom-left corner or the console's menu, «Раздать вкладку» / «Забрать»).
+the ⋮ menu at the bottom right, «Раздать вкладку» / «Забрать»).
 Yarik presses Send / Submit himself. Docs and examples: docs/BRIDGE.md.
 It is part of Browser Elitra: server.py (127.0.0.1:8790) hosts this HTTP API (127.0.0.1:8766) in a thread, so there is
 ONE server process; `start` below starts that server.py. The CLI/`watch` side is stdlib-only and works against it.
@@ -1444,7 +1444,7 @@ def _run_command(body):
                          "error": "every shared tab is bound to another Claude session ("
                                   + ", ".join(f"{t} → {owner_name(v)}" for t, v in taken.items()) + "). " + ASK_BIND}
         return 409, {"ok": False, "tabs": tab_list(aid),
-                     "error": "no shared tab: Yarik presses «Раздать вкладку» in the badge (bottom left) or in the console's ⋮ menu"}
+                     "error": "no shared tab: Yarik presses «Раздать вкладку» in the ⋮ menu at the bottom right of the page"}
     other = foreign_owner(tab, aid)
     if other:  # bound to another session: only that one works with the tab
         jsonl({"ts": now_iso(), "type": "command", "tab": tab, "cmd": {"op": op, "agent": agent}, "ok": False,

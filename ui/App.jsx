@@ -68,6 +68,8 @@ const CSS = /* css */ `/*@elitra-css*/
 
 /* header */
 
+/* a site's own margin on svg must not move our icons */
+.ec svg, .ecm svg, .ecr svg { margin: 0; opacity: 1; }
 .ec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; box-shadow: 0 0 0 3px #d299221f; }
 .ec-dot[data-state="ok"] { background: var(--ok); box-shadow: 0 0 0 3px #3fb9501f; }
 .ec-dot[data-state="warn"] { background: var(--warn); }
@@ -625,7 +627,7 @@ const CSS = /* css */ `/*@elitra-css*/
 .ec .ec-cluster .ec-bl svg { width: 16px; height: 16px; }
 .ec .ec-cluster .ec-cbtn > button.ec-bl.bound { color: hsl(var(--bh) 92% 70%); border-color: hsl(var(--bh) 70% 55% / .6); background: hsl(var(--bh) 70% 50% / .2); }
 .ec .ec-cluster .ec-cbtn > button.ec-bl.bound::after { content: ""; position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--bh) 92% 60%); box-shadow: 0 0 4px hsl(var(--bh) 92% 58% / .8); }
-.ec .ec-cluster .ec-cbtn.is-bound > button, .ec .ec-cluster .ec-cbtn.is-open > button { opacity: 1 !important; pointer-events: auto !important; }
+.ec .ec-cluster .ec-cbtn.is-open > button { opacity: 1 !important; pointer-events: auto !important; }
 .ec .ec-cluster .ec-cbtn .ec-bindpop { top: auto; bottom: calc(100% + 8px); pointer-events: auto; }
 .ec .ec-cluster .ec-cbtn .ec-bindnote { top: auto; bottom: calc(100% + 8px); }
 .ec .ec-cluster .ec-open.on { background: var(--accent-bg); border-color: #7aa2f780; color: #b4c9fb; }
@@ -639,8 +641,8 @@ const CSS = /* css */ `/*@elitra-css*/
   .ec .ec-outline { display: none; }
   .ec .ec-cluster .ec-cbtn > button, .ec .ec-cluster.ec-near .ec-cbtn > button, .ec .ec-cluster:has(button:focus-visible) .ec-cbtn > button { transition: opacity .2s !important; }
 }
-/* the tab is shared with Claude: ⋮ stays visible and glows green (over any theme: only the ring and the glyph, the face stays the theme's) */
-.ec .ec-cluster .ec-cbtn.ec-shared > button.ec-dots { opacity: 1 !important; pointer-events: auto !important; border-color: #3fb950 !important; color: #7ee787 !important;
+/* the tab is shared with Claude: ⋮ glows green (over any theme: only the ring and the glyph, the face stays the theme's) */
+.ec .ec-cluster .ec-cbtn.ec-shared > button.ec-dots { border-color: #3fb950 !important; color: #7ee787 !important;
   box-shadow: 0 0 0 1px #3fb950, 0 0 10px 2px #3fb95099 !important; }
 .ec .ec-dots[data-state="warn"]::after, .ec .ec-dots[data-state="err"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .ec .ec-dots[data-state="err"]::after { background: var(--err); }
@@ -1798,7 +1800,7 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw,
     if (panelRef.current && !hoverOpen.current) panelRef.current.focus({ preventScroll: true });  // hovering must not steal focus from the page
     return () => { DOC.removeEventListener('pointerdown', dn, true); DOC.removeEventListener('keydown', k, true); };
   }, [open]);
-  useEffect(() => {  // the badge (bottom left) picked a session: the console connects to it too
+  useEffect(() => {  // the extension's own menu picked a session: the console connects to it too
     const win = DOC.defaultView || window;
     const h = (e) => {  // detail arrives as a JSON string from the extension
       try {

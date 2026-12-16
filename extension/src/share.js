@@ -96,9 +96,9 @@ const elitra = async (method, path, data, timeout = 4000) => {
     return r.status === 200 ? JSON.parse(r.text) : null;
   } catch (e) { return null; }
 };
-export function flash(text, action) {  // action {label, tip, fn}: a button next to the note (kept longer)
+export function flash(text, action, ms = action ? 30000 : 7000) {  // action {label, tip, fn}: a button next to the note
   S.note = text; S.noteAction = action || null; render();
-  clearTimeout(S.noteTimer); S.noteTimer = setTimeout(() => { S.note = ''; S.noteAction = null; render(); }, action ? 30000 : 7000);
+  clearTimeout(S.noteTimer); S.noteTimer = setTimeout(() => { S.note = ''; S.noteAction = null; render(); }, ms);
 }
 async function launch(item, inWindow = false) {
   closeMenu();
@@ -136,7 +136,7 @@ export function fetchMenuData() {  // also on hover, ahead of the click
 export async function openMenu(e) {
   if (e && e.isTrusted === false) return;
   if (menu) return closeMenu();
-  const m = menu = el('div', 'position:absolute;left:0;bottom:calc(100% + 6px);min-width:240px;max-width:420px;max-height:70vh;overflow:auto;background:#24292f;color:#fff;border-radius:7px;padding:6px;box-shadow:0 3px 12px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;');
+  const m = menu = el('div', 'position:absolute;right:0;bottom:calc(100% + 6px);min-width:240px;max-width:420px;max-height:70vh;overflow:auto;background:#24292f;color:#fff;border-radius:7px;padding:6px;box-shadow:0 3px 12px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;');
   shadow.appendChild(m);
   const fill = () => {
     if (menu !== m) return;

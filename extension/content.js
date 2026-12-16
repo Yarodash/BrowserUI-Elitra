@@ -32,6 +32,8 @@
     noteTimer: null,
     console: false,
     // the console was opened in this browser tab (bg keeps it): only then a page loads it
+    plain: false,
+    // the console could not be loaded: the badge shows its own controls
     noScripts: false,
     // «Разрешить пользовательские скрипты» is off: page scripts (and the console) cannot run
     view: {},
@@ -39,6 +41,10 @@
     bind: null
     // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none
   };
+  var booted = {};
+  booted.ready = new Promise((r) => {
+    booted.done = r;
+  });
   var life = new AbortController();
   var timers = [];
   var enders = [];
@@ -827,9 +833,9 @@
       c.nm.style.top = c.slot * 15 - 8 + "px";
     }
   }
-  function acGo(c, target, label, mode, op) {
+  function acGo(c, target, label2, mode, op) {
     const r = acRectOf(target);
-    if (!r) return acPing(c, label);
+    if (!r) return acPing(c, label2);
     acUndock(c);
     const now = Date.now(), prev = c.state, same = prev === "frame" && acSame(c.target, target);
     const burst = op && !same && acBurst(now, c) && acSatellite(c);
@@ -838,7 +844,7 @@
     const old = prev === "frame" && c.shown && !c.shown.out && !burst ? Object.assign({}, c.shown) : null;
     c.target = target;
     c.rect = r;
-    c.label = String(label || "");
+    c.label = String(label2 || "");
     c.lastFlyAt = now;
     c.lbKey = "";
     c.clips = acClipsOf(target);
@@ -872,7 +878,7 @@
     }
     acFly(c, from, v);
   }
-  function acPing(c, label) {
+  function acPing(c, label2) {
     const vw = acVw(), vh = acVh();
     acUndock(c);
     let p = c.state === "frame" && c.shown ? acRest(c.shown, vw, vh, c.slot) : c.pos;
@@ -880,15 +886,15 @@
     if (!p) p = { x: vw - 40 - c.slot * 16, y: 40 };
     c.fl = null;
     acTrailOff(c);
-    c.label = String(label || "");
+    c.label = String(label2 || "");
     c.state = "dot";
     acHeadAt(c, { x: Math.min(vw - 12, Math.max(12, p.x)), y: Math.min(vh - 12, Math.max(12, p.y)) });
     acHeadMode(c, "dot", (c.name ? c.name + " · " : "") + c.label);
     if (!acReduced()) c.rp.animate([{ transform: "scale(.5)", opacity: 0.9 }, { transform: "scale(2.6)", opacity: 0 }], { duration: 700, easing: "ease-out" });
     acLoop();
   }
-  function acScan(c, label) {
-    acPing(c, label);
+  function acScan(c, label2) {
+    acPing(c, label2);
     for (const old of c.root.querySelectorAll(".sc")) old.remove();
     const sc = document.createElement("div"), still = acReduced();
     sc.className = still ? "sc rm" : "sc";
@@ -1209,13 +1215,13 @@
     const steps = acTypePlan(value.length);
     if (!steps.length) return;
     const c = acCursors.get(String(acCur && acCur.id || ""));
-    const label = (t) => {
+    const label2 = (t) => {
       if (c) {
         c.label = t;
         c.lbKey = "";
       }
     };
-    label("ввод…");
+    label2("ввод…");
     let at2 = 0;
     if (el2.isContentEditable) {
       el2.focus();
@@ -1250,7 +1256,7 @@
         at2 = s.k;
       }
     }
-    label("ввод");
+    label2("ввод");
   }
   function acNote(text) {
     try {
@@ -1443,7 +1449,7 @@
     } catch (e) {
     }
   }
-  function actionGlow(target, label, mode, op) {
+  function actionGlow(target, label2, mode, op) {
     try {
       if (!glowOn() || document.visibilityState === "hidden" || !acEnsureHost()) return;
       const c = acFor(acCur);
@@ -1452,14 +1458,14 @@
       c.turn = "";
       c.doneAt = 0;
       c.steps++;
-      const g = AC_GLYPH[op || { "ввод": "fill", "ввод…": "fill", "клик": "click", "выбор": "select", "читаю страницу": "snapshot", "читаю": "text", "прокрутка": "scroll", "скрипт": "eval", "загружаю файл": "upload", "переход": "navigate" }[label] || (mode === "hover" ? "hover" : "")];
+      const g = AC_GLYPH[op || { "ввод": "fill", "ввод…": "fill", "клик": "click", "выбор": "select", "читаю страницу": "snapshot", "читаю": "text", "прокрутка": "scroll", "скрипт": "eval", "загружаю файл": "upload", "переход": "navigate" }[label2] || (mode === "hover" ? "hover" : "")];
       if (g) {
         c.glyphs.push(g);
         if (c.glyphs.length > 12) c.glyphs.shift();
       }
-      if (target) acGo(c, target, label, mode, true);
-      else if (label === "читаю страницу") acScan(c, label);
-      else acPing(c, label);
+      if (target) acGo(c, target, label2, mode, true);
+      else if (label2 === "читаю страницу") acScan(c, label2);
+      else acPing(c, label2);
     } catch (e) {
     }
   }
@@ -2454,28 +2460,28 @@
   function releaseTab(prev, why) {
     if (prev && prev.id && S.tab) elitra("POST", "/api/send", { origin: prev.id, text: `отпусти вкладку ${S.tab} (${why})` }, 8e3);
   }
-  async function bindTo(id, label) {
+  async function bindTo(id, label2) {
     if (!S.shared) await toggleShare();
     await flush();
     if (id && !await elitra("POST", "/api/send", { origin: id, text: `чекни вкладку ${S.tab} (${location.href})` }, 8e3)) return false;
     const prev = S.bind;
-    await saveBind({ id, label });
-    if (prev && prev.id !== id) releaseTab(prev, "за неё теперь отвечает " + (label || "другая сессия"));
+    await saveBind({ id, label: label2 });
+    if (prev && prev.id !== id) releaseTab(prev, "за неё теперь отвечает " + (label2 || "другая сессия"));
     return true;
   }
   async function connectOrigin(o) {
     closeMenu();
-    const label = o.label || o.folder || o.name || o.id;
+    const label2 = o.label || o.folder || o.name || o.id;
     try {
       sessionStorage.setItem("elitra-origin", o.id);
-      sessionStorage.setItem("elitra-origin-label", label);
+      sessionStorage.setItem("elitra-origin-label", label2);
     } catch (e) {
     }
     document.documentElement.setAttribute("data-cb-origin", o.id);
     window.dispatchEvent(new CustomEvent("cb-origin", { detail: JSON.stringify({ id: o.id }) }));
-    flash("подключаю к " + clip(label, 24) + "…");
-    const ok = await bindTo(o.id, label).catch(() => false);
-    flash(ok ? "подключено к " + clip(label, 24) : "Elitra не ответил");
+    flash("подключаю к " + clip(label2, 24) + "…");
+    const ok = await bindTo(o.id, label2).catch(() => false);
+    flash(ok ? "подключено к " + clip(label2, 24) : "Elitra не ответил");
   }
   if (IS_TOP) {
     let lastTrusted = 0;
@@ -2509,7 +2515,7 @@
       return null;
     }
   };
-  function flash(text, action) {
+  function flash(text, action, ms = action ? 3e4 : 7e3) {
     S.note = text;
     S.noteAction = action || null;
     render();
@@ -2518,7 +2524,7 @@
       S.note = "";
       S.noteAction = null;
       render();
-    }, action ? 3e4 : 7e3);
+    }, ms);
   }
   async function launch(item, inWindow = false) {
     closeMenu();
@@ -2571,31 +2577,31 @@
   async function openMenu(e) {
     if (e && e.isTrusted === false) return;
     if (menu) return closeMenu();
-    const m = menu = el("div", "position:absolute;left:0;bottom:calc(100% + 6px);min-width:240px;max-width:420px;max-height:70vh;overflow:auto;background:#24292f;color:#fff;border-radius:7px;padding:6px;box-shadow:0 3px 12px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;");
+    const m = menu = el("div", "position:absolute;right:0;bottom:calc(100% + 6px);min-width:240px;max-width:420px;max-height:70vh;overflow:auto;background:#24292f;color:#fff;border-radius:7px;padding:6px;box-shadow:0 3px 12px rgba(0,0,0,.45);font:12px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;");
     shadow.appendChild(m);
     const fill2 = () => {
       if (menu !== m) return;
       const origins = (kvGet("menu") || {}).origins || [];
       m.replaceChildren(el("div", "opacity:.7;padding:2px 4px 4px;", origins.length ? "Подключить вкладку к открытой консоли:" : "Нет открытых консолей Claude"));
       for (const o of origins) {
-        const row = el("div", "display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer;");
-        row.title = [o.cwd, o.channel && "канал: " + o.channel, o.live ? "активна" : "не активна"].filter(Boolean).join("\n");
+        const row2 = el("div", "display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer;");
+        row2.title = [o.cwd, o.channel && "канал: " + o.channel, o.live ? "активна" : "не активна"].filter(Boolean).join("\n");
         const dot = el("span", "flex:none;width:8px;height:8px;border-radius:50%;background:" + (o.live ? "#3fb950" : "#6e7681") + ";");
         if (o.live) {
           dot.className = "cbdot";
           dot.style.boxShadow = "0 0 6px 1px #3fb950";
         }
-        row.append(dot, el("span", "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" + (o.live ? "" : "opacity:.6;"), clip(o.label || o.folder || o.name || o.id, 28) + (o.title ? " · " + clip(o.title, 44) : "")));
-        row.addEventListener("mouseenter", () => {
-          row.style.background = "rgba(255,255,255,.12)";
+        row2.append(dot, el("span", "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" + (o.live ? "" : "opacity:.6;"), clip(o.label || o.folder || o.name || o.id, 28) + (o.title ? " · " + clip(o.title, 44) : "")));
+        row2.addEventListener("mouseenter", () => {
+          row2.style.background = "rgba(255,255,255,.12)";
         });
-        row.addEventListener("mouseleave", () => {
-          row.style.background = "";
+        row2.addEventListener("mouseleave", () => {
+          row2.style.background = "";
         });
-        row.addEventListener("click", (ev) => {
+        row2.addEventListener("click", (ev) => {
           if (ev.isTrusted) connectOrigin(o);
         });
-        m.appendChild(row);
+        m.appendChild(row2);
       }
     };
     fill2();
@@ -2607,7 +2613,7 @@
   var hostMatches = (p, h) => p === "*" || (p === "file" ? IS_FILE : !IS_FILE && (h === p || h.endsWith("." + p)));
   var myScripts = () => kvGet("scripts").list.map((s) => s.id === ELITRA_ID ? { ...s, match: ["*"], auto: S.console } : s).filter((s) => (s.match || []).some((p) => hostMatches(p, location.hostname.toLowerCase())));
   var byId = (id) => myScripts().find((s) => s.id === id);
-  var PS = { ver: {}, state: {}, live: {}, err: {}, notes: {}, waiters: {}, auto: null, reconciling: Promise.resolve() };
+  var PS = { ver: {}, state: {}, live: {}, err: {}, notes: {}, waiters: {}, loading: /* @__PURE__ */ new Set(), auto: null, reconciling: Promise.resolve() };
   var isActive = (id) => PS.state[id] === "running" || PS.state[id] === "starting";
   var EARLY = /* @__PURE__ */ new Map();
   onStop(() => {
@@ -2736,7 +2742,9 @@
         resolve(PS.state[id] === "starting" ? { id, state: "starting" } : { id, state: "error", error: `скрипт не ответил за ${Math.round(wait / 1e3)} с` });
       }, Math.max(wait, early ? 3e3 : 0));
       (PS.waiters[id] = PS.waiters[id] || []).push(w);
+      if (action === "run" && PS.loading.has(id)) return;
       (async () => {
+        PS.loading.add(id);
         if (action !== "stop" && PS.ver[id] !== s.ver) {
           await bg("load", { id });
           PS.ver[id] = s.ver;
@@ -2749,7 +2757,7 @@
       })().catch((e) => {
         if (/пользовательские скрипты/.test(e.message)) S.noScripts = true;
         onState({ id, state: "error", error: e.message });
-      });
+      }).finally(() => PS.loading.delete(id));
     });
   }
   var live = null;
@@ -2842,20 +2850,42 @@
     });
     publishConsole();
   }
-  async function openConsole() {
+  async function openConsole(press2) {
+    if (!consoleLoaded()) {
+      flash("открываю…", null, 12e4);
+      await booted.ready;
+    }
     if (consoleLoaded()) {
-      if (!S.view.open) toggle();
+      if (S.note === "открываю…") flash("");
+      if (press2) pressIts(press2);
+      else if (!S.view.open) {
+        if (PS.state[ELITRA_ID] === "running") toggle();
+        else setPrefs({ open: true });
+      }
       return;
     }
     S.console = true;
     bg("keep", { console: true }).catch(() => {
     });
-    setPrefs({ open: true, min: null });
-    flash("открываю консоль…");
+    setPrefs({ open: !press2 });
     if (!myScripts().some((s) => s.id === ELITRA_ID)) await syncScripts();
     const m = await scriptAction(ELITRA_ID, "run");
-    if (m.state !== "error") flash("");
-    else if (!S.noScripts) flash("консоль не открылась: " + clip(m.error, 100));
+    S.plain = m.state === "error";
+    if (!S.plain) {
+      flash("");
+      if (press2) pressIts(press2);
+    } else if (S.noScripts) flash("");
+    else flash("консоль не открылась: " + clip(m.error, 100));
+  }
+  async function pressIts(selector) {
+    for (let i = 0; i < 100; i++) {
+      const b = document.querySelector(selector);
+      if (b) {
+        if (b.getAttribute("aria-expanded") !== "true") b.click();
+        return;
+      }
+      await sleep(50);
+    }
   }
   var toggle = () => document.dispatchEvent(new Event("elitra-console-toggle"));
   if (IS_TOP) {
@@ -2906,6 +2936,84 @@
   }, true);
   var keyFromFrame = () => consoleLoaded() ? toggle() : openConsole();
 
+  // extension/src/corner.js
+  var CORNER_CSS = `.c{display:flex;gap:6px;pointer-events:none}
+.c button{all:unset;box-sizing:border-box;position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;
+  background:#161b22e6;border:1px solid #3d4654;color:#8b949e;box-shadow:0 2px 8px rgba(0,0,0,.35);font:700 20px/1 system-ui,-apple-system,Segoe UI,sans-serif;
+  opacity:0;pointer-events:none;transition:opacity .15s,background .12s,color .12s,transform .12s}
+.c button:first-child{font-size:18px}
+.c.near button,.c:has(button:focus-visible) button{opacity:1;pointer-events:auto}
+.c button:hover{background:#232b38;color:#f0f3f6;transform:scale(1.1)}
+.c button:active{transform:scale(.96)}
+.c button:focus-visible{outline:2px solid #7aa2f7;outline-offset:2px}
+.c .bound{color:hsl(var(--bh) 92% 70%);border-color:hsl(var(--bh) 70% 55% / .6);background:hsl(var(--bh) 70% 30% / .9)}
+.c .shared{border-color:#3fb950;color:#7ee787;box-shadow:0 0 0 1px #3fb950,0 0 10px 2px #3fb95099}
+@media (prefers-reduced-motion:reduce){.c button{transition:none}}`;
+  var row = null;
+  var link = null;
+  var dots = null;
+  function button(text, fn) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (e.isTrusted) fn();
+    });
+    row.appendChild(b);
+    return b;
+  }
+  var label = (b, text) => {
+    b.title = text;
+    b.setAttribute("aria-label", text.split("\n")[0]);
+  };
+  function corner() {
+    row = document.createElement("div");
+    row.className = "c";
+    label(button("✳", () => openConsole()), "Открыть консоль Claude (правый Ctrl)");
+    link = button("", () => openConsole(".ec-bindbtn .ec-bl"));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+    for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: "0 0 12 12", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    path.setAttribute("d", "M4.6 7.4l2.8-2.8 M5.2 3.6l.9-.9a2.1 2.1 0 0 1 3 3l-.9.9 M6.8 8.4l-.9.9a2.1 2.1 0 0 1-3-3l.9-.9");
+    svg.appendChild(path);
+    link.appendChild(svg);
+    dots = button("⋮", () => openConsole(".ec-dots"));
+    if (matchMedia("(hover: none)").matches) row.classList.add("near");
+    else watch();
+    return row;
+  }
+  function paintCorner() {
+    const b = S.bind, o = b && ((kvGet("menu") || {}).origins || []).find((x) => x.id === b.id);
+    link.className = b ? "bound" : "";
+    if (b) link.style.setProperty("--bh", o && Number.isInteger(o.hue) ? o.hue : acHue(b.id));
+    label(link, b ? "Привязка вкладки: " + (b.label || "главная") : "Привязать вкладку к сессии");
+    dots.className = S.shared ? "shared" : "";
+    label(dots, "Claude и скрипты сайта" + (S.shared ? "\nВкладка раздана Claude" : ""));
+  }
+  function watch() {
+    let raf = 0, timer = 0, x = -9999, y = -9999;
+    const check = () => {
+      raf = 0;
+      const r = row.getBoundingClientRect();
+      if (!r.width) return;
+      if (Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) <= 150) {
+        clearTimeout(timer);
+        timer = 0;
+        row.classList.add("near");
+      } else if (!timer && row.classList.contains("near")) timer = setTimeout(() => {
+        timer = 0;
+        row.classList.remove("near");
+      }, 250);
+    };
+    const at2 = (px, py) => {
+      x = px;
+      y = py;
+      raf = raf || requestAnimationFrame(check);
+    };
+    on(window, "pointermove", (e) => at2(e.clientX, e.clientY), { capture: true, passive: true });
+    on(document.documentElement, "mouseleave", () => at2(-9999, -9999));
+  }
+
   // extension/src/badge.js
   var host = null;
   var sHost = null;
@@ -2953,12 +3061,12 @@
   function widgetEl(s, w, vals, running2, css) {
     let e = null;
     const click = clickOn;
-    const label = w.label === void 0 ? "" : fill(w.label, vals);
+    const label2 = w.label === void 0 ? "" : fill(w.label, vals);
     switch (w.type) {
       case "mode": {
         const mode = modeOf(s);
         e = el("span", "display:inline-flex;align-items:center;border:1px solid " + LINE() + ";border-radius:5px;overflow:hidden;");
-        e.appendChild(el("span", "padding:1px 7px;white-space:nowrap;" + (themed ? "" : "background:rgba(0,0,0,.25);"), clip(label || s.name, 22)));
+        e.appendChild(el("span", "padding:1px 7px;white-space:nowrap;" + (themed ? "" : "background:rgba(0,0,0,.25);"), clip(label2 || s.name, 22)));
         for (const [m, text, tip, on2] of [
           ["off", "выкл", "Остановить и не запускать при загрузке", "#57606a"],
           ["on", "вкл", "Запустить только на этой странице", "#0969da"],
@@ -2974,22 +3082,22 @@
         break;
       }
       case "run":
-        e = el("button", css, (running2 ? "■ " : "▶ ") + clip(label || s.name, 22));
+        e = el("button", css, (running2 ? "■ " : "▶ ") + clip(label2 || s.name, 22));
         e.title = running2 ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`;
         click(e, () => doAction(s, "toggle"));
         break;
       case "auto":
-        e = el("button", css + (s.auto ? "background:#1a7f37;color:#fff;" : ""), (label || "авто") + (s.auto ? " ✓" : ""));
+        e = el("button", css + (s.auto ? "background:#1a7f37;color:#fff;" : ""), (label2 || "авто") + (s.auto ? " ✓" : ""));
         e.title = (s.auto ? "Запускается сам при каждой загрузке: " : "Запускать сам при каждой загрузке: ") + (s.match || []).join(", ") + ". Клик: " + (s.auto ? "выключить" : "включить");
         click(e, () => doAction(s, "auto"));
         break;
       case "button":
-        e = el("button", css, label || w.do);
+        e = el("button", css, label2 || w.do);
         click(e, () => doAction(s, w.do));
         break;
       case "toggle": {
         const on2 = !!vals[w.value];
-        e = el("button", css + (on2 ? "background:#1a7f37;color:#fff;" : ""), (label || w.value) + (on2 ? " ✓" : ""));
+        e = el("button", css + (on2 ? "background:#1a7f37;color:#fff;" : ""), (label2 || w.value) + (on2 ? " ✓" : ""));
         click(e, () => setSetting(s, w.value, !on2));
         break;
       }
@@ -3026,7 +3134,7 @@
           show();
           setSetting(s, w.value, Number(r.value), true);
         });
-        if (label) e.appendChild(el("span", "", label));
+        if (label2) e.appendChild(el("span", "", label2));
         e.append(r, out);
         break;
       }
@@ -3045,7 +3153,7 @@
         sel.addEventListener("change", (ev) => {
           if (ev.isTrusted) setSetting(s, w.value, JSON.parse(sel.value));
         });
-        if (label) e.appendChild(el("span", "", label));
+        if (label2) e.appendChild(el("span", "", label2));
         e.appendChild(sel);
         break;
       }
@@ -3056,7 +3164,7 @@
         const st = String(vals[w.value] ?? "");
         e = el("span", "display:inline-flex;align-items:center;gap:4px;white-space:nowrap;");
         e.append(el("span", `width:8px;height:8px;border-radius:50%;background:${STATUS_COLORS[st.toLowerCase()] || "#8c959f"};box-shadow:0 0 0 1px ${themed ? "currentColor" : "rgba(255,255,255,.6)"};`));
-        if (label || st) e.append(el("span", "", label || st));
+        if (label2 || st) e.append(el("span", "", label2 || st));
         if (!w.tooltip) e.title = st;
         break;
       }
@@ -3143,11 +3251,11 @@
     clickOn(b, fn);
     return b;
   }
-  function dSwitch(label, on2, tip, fn) {
+  function dSwitch(label2, on2, tip, fn) {
     const b = dEl("button", "cbd-sw");
     b.type = "button";
     b.setAttribute("aria-pressed", on2 ? "true" : "false");
-    b.append(dEl("span", "cbd-tr"), dEl("span", "", label), dEl("span", "cbd-st", on2 ? "вкл" : "выкл"));
+    b.append(dEl("span", "cbd-tr"), dEl("span", "", label2), dEl("span", "cbd-st", on2 ? "вкл" : "выкл"));
     if (tip) b.title = tip;
     clickOn(b, fn);
     return b;
@@ -3157,25 +3265,25 @@
     const vals = Object.assign(scriptValues(s), PS.live[s.id] || {}, { name: s.name });
     const g = dEl("div", "cbd-script");
     g.title = s.name;
-    let row = null;
+    let row2 = null;
     const put = (e) => {
-      if (!row) {
-        row = dEl("div", "cbd-row");
-        g.appendChild(row);
+      if (!row2) {
+        row2 = dEl("div", "cbd-row");
+        g.appendChild(row2);
       }
-      row.appendChild(e);
+      row2.appendChild(e);
     };
     const mark = stateMark(s);
     if (mark) put(mark);
     for (const w of widgetsOf(s)) {
       if (!shownNow(w, running2)) continue;
-      const label = w.label === void 0 ? "" : fill(w.label, vals);
+      const label2 = w.label === void 0 ? "" : fill(w.label, vals);
       let e = null;
       if (w.type === "mode") {
-        g.appendChild(dEl("div", "cbd-name", label || s.name));
+        g.appendChild(dEl("div", "cbd-name", label2 || s.name));
         const seg = dEl("div", "cbd-seg");
         seg.setAttribute("role", "group");
-        seg.setAttribute("aria-label", label || s.name);
+        seg.setAttribute("aria-label", label2 || s.name);
         const mode = modeOf(s);
         for (const [m, text, tip] of [
           ["off", "выкл", "Остановить и не запускать при загрузке"],
@@ -3192,19 +3300,19 @@
           seg.appendChild(b);
         }
         g.appendChild(seg);
-        row = null;
+        row2 = null;
         continue;
       }
       if (w.type === "separator") continue;
       if (w.type === "run") {
-        e = dBtn(running2 ? "on" : "", (running2 ? "■ " : "▶ ") + (label || s.name), running2 ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`, () => doAction(s, "toggle"));
+        e = dBtn(running2 ? "on" : "", (running2 ? "■ " : "▶ ") + (label2 || s.name), running2 ? `Остановить «${s.name}»` : `Запустить «${s.name}» на этой странице`, () => doAction(s, "toggle"));
       } else if (w.type === "auto") {
-        e = dSwitch(label || "авто", !!s.auto, (s.auto ? "Запускается сам при каждой загрузке: " : "Запускать сам при каждой загрузке: ") + (s.match || []).join(", ") + ". Клик: " + (s.auto ? "выключить" : "включить"), () => doAction(s, "auto"));
+        e = dSwitch(label2 || "авто", !!s.auto, (s.auto ? "Запускается сам при каждой загрузке: " : "Запускать сам при каждой загрузке: ") + (s.match || []).join(", ") + ". Клик: " + (s.auto ? "выключить" : "включить"), () => doAction(s, "auto"));
       } else if (w.type === "button") {
-        e = dBtn("", label || w.do, "", () => doAction(s, w.do));
+        e = dBtn("", label2 || w.do, "", () => doAction(s, w.do));
       } else if (w.type === "toggle") {
         const on2 = !!vals[w.value];
-        e = dSwitch(label || w.value, on2, "", () => setSetting(s, w.value, !on2));
+        e = dSwitch(label2 || w.value, on2, "", () => setSetting(s, w.value, !on2));
       } else {
         themed = true;
         e = widgetEl(s, w, vals, running2, "");
@@ -3216,24 +3324,19 @@
     }
     return g;
   }
-  var FLOAT_CSS = "all:initial;position:fixed;left:8px;bottom:8px;z-index:2147483647;";
-  var FALLBACK_MS = 4e3;
-  var BOOT_AT = Date.now();
+  var FLOAT_CSS = "all:initial;position:fixed;right:12px;bottom:12px;z-index:2147483647;pointer-events:none;";
   var sBox = null;
   var lastDock = null;
-  var lastDockAt = 0;
   var badgeOn = null;
   var scriptsDock = () => {
     const d = document.querySelector("[data-cb-badge-dock],[data-cb-scripts-dock]");
     return d && d.isConnected ? d : null;
   };
-  var badgeWanted = () => !scriptsDock() && (!S.console || S.noScripts || Date.now() - Math.max(BOOT_AT, lastDockAt) > FALLBACK_MS);
   function syncDock() {
     if (!host) return;
     const d = scriptsDock();
-    if (d) lastDockAt = Date.now();
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
-    if (d !== lastDock || sHost && !sHost.isConnected || badgeWanted() !== badgeOn) render();
+    if (d !== lastDock || sHost && !sHost.isConnected) render();
   }
   function ensureScriptsHost(dock) {
     if (!dock) {
@@ -3261,8 +3364,9 @@
   }
   var BADGE_STYLE = "@keyframes cbpulse{0%,100%{opacity:1}50%{opacity:.45}}.cbdot{animation:cbpulse 2s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.cbdot{animation:none}}";
   function publishState() {
+    if (!S.tab) return;
     const de = document.documentElement;
-    const t = S.tab || "", sh = S.shared ? "1" : "0";
+    const t = S.tab, sh = S.shared ? "1" : "0";
     if (de.getAttribute("data-cb-tab") !== t) de.setAttribute("data-cb-tab", t);
     if (de.getAttribute("data-cb-shared") !== sh) de.setAttribute("data-cb-shared", sh);
     const b = S.bind ? JSON.stringify(S.bind) : null;
@@ -3285,18 +3389,17 @@
       host.style.cssText = FLOAT_CSS;
       const root = host.attachShadow({ mode: "closed" });
       const st = document.createElement("style");
-      st.textContent = BADGE_STYLE;
+      st.textContent = BADGE_STYLE + CORNER_CSS;
       root.appendChild(st);
-      shadow = el("div", "position:relative;");
-      box = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:4px;font:11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;");
-      shadow.appendChild(box);
+      shadow = el("div", "position:relative;display:flex;flex-direction:column;align-items:flex-end;gap:8px;");
+      box = el("div", "display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;pointer-events:auto;font:11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;");
+      shadow.append(box, corner());
       root.appendChild(shadow);
     }
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
     lastDock = scriptsDock();
-    if (lastDock) lastDockAt = Date.now();
     ensureScriptsHost(lastDock);
-    badgeOn = badgeWanted();
+    badgeOn = !lastDock;
     const css0 = FLOAT_CSS + (badgeOn ? "" : "display:none;");
     if (host.getAttribute("data-cb-css") !== css0) {
       host.style.cssText = css0;
@@ -3369,23 +3472,23 @@
     };
     if (sBox) {
       sBox.replaceChildren();
-      const row = dEl("div", "cbd-row");
+      const row2 = dEl("div", "cbd-row");
       if (!S.shared) {
-        row.appendChild(dBtn("primary", "Раздать вкладку", "Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.", toggleShare));
+        row2.appendChild(dBtn("primary", "Раздать вкладку", "Claude увидит эту вкладку (переходы, клики, ввод; пароли скрыты) и сможет заполнять поля. Отправляешь всегда ты.", toggleShare));
       } else {
         const dot2 = dEl("span", "cbd-dot");
         dot2.style.background = COLORS[S.status] || "#57606a";
         dot2.title = state;
-        row.appendChild(dot2);
+        row2.appendChild(dot2);
         if (S.tab) {
           const id = dEl("span", "cbd-chip", S.tab);
           id.title = state + "\nID этой вкладки для Claude. Клик: скопировать";
           id.addEventListener("click", copyId);
-          row.appendChild(id);
+          row2.appendChild(id);
         }
-        row.appendChild(dBtn("", "Забрать", "Забрать доступ: Claude больше не видит эту вкладку", toggleShare));
+        row2.appendChild(dBtn("", "Забрать", "Забрать доступ: Claude больше не видит эту вкладку", toggleShare));
         const on2 = glowOn();
-        row.appendChild(dSwitch(
+        row2.appendChild(dSwitch(
           "подсветка",
           on2,
           "Курсор Claude на странице (рамка у элемента, полёт к следующему, частица, пока он думает; у каждой сессии свой цвет): " + (on2 ? "включена" : "выключена") + ". Клик: " + (on2 ? "выключить" : "включить"),
@@ -3395,12 +3498,18 @@
           }
         ));
       }
-      if (S.note) row.appendChild(dEl("span", "cbd-note", S.note));
-      if (noteAct) row.appendChild(dBtn("", noteAct.label, noteAct.tip, noteAct.fn));
-      sBox.appendChild(row);
+      if (S.note) row2.appendChild(dEl("span", "cbd-note", S.note));
+      if (noteAct) row2.appendChild(dBtn("", noteAct.label, noteAct.tip, noteAct.fn));
+      sBox.appendChild(row2);
       sBox.append(...myScripts().filter((s) => s.id !== ELITRA_ID).map((s) => dockGroup(s)));
     }
     if (sHost) return;
+    paintCorner();
+    if (!S.plain) {
+      box.append(...noScripts);
+      if (note) box.appendChild(note);
+      return;
+    }
     if (!S.shared) {
       const dim = btnCss + "background:#57606a;opacity:.6;box-shadow:0 1px 3px rgba(0,0,0,.3);";
       const b2 = el("button", dim, "Раздать вкладку");
@@ -3700,11 +3809,18 @@
     for (let i = 1; ; i++) try {
       return await bg("init");
     } catch (e) {
-      if (i === 5 || !alive()) throw e;
-      await sleep(i * 300);
+      if (!alive()) throw e;
+      await sleep(Math.min(i * 300, 3e3));
     }
   }
   async function boot() {
+    if (IS_TOP) {
+      render();
+      every(5e3, () => {
+        if (!host || !host.isConnected) render();
+      });
+      every(1e3, syncDock);
+    }
     const t = await init();
     S.tab = t.tab;
     if (!IS_TOP) return frameState(t);
@@ -3717,10 +3833,7 @@
     render();
     announce();
     startScripts();
-    every(5e3, () => {
-      if (!host || !host.isConnected) render();
-    });
-    every(1e3, syncDock);
+    booted.done();
   }
   async function start() {
     await loadKv();

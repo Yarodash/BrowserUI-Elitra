@@ -52,8 +52,10 @@ Claude ──MCP / CLI──► POST /cmd ► bridge 127.0.0.1:8766 (elitra_brid
 
 ## Use
 
-Bottom-left on every page: a small badge: **«Раздать вкладку»**, **«Консоль»** and **▾** (more). Nothing is sent from a
-tab until it is shared. A shared tab shows the status, its id (`t…`, the id Claude uses with `--tab`; a
+Bottom-right on every page, shown while the mouse is near (150 px): **✳** opens the console, **🔗** binds the tab to a session, **⋮** is the
+menu («Раздать вкладку», the site's scripts, …). The first press in a tab loads the console; until then the extension draws the
+buttons itself (`extension/src/corner.js`), at once, without waiting for its worker. When the console cannot run, plain controls show
+above them. Nothing is sent from a tab until it is shared. A shared tab shows the status, its id (`t…`, the id Claude uses with `--tab`; a
 click copies it) (подключена / выполняю / мост выключен / подключаюсь…) and
 **«Забрать»**. Access stays with the tab through reloads, links, SPA navigation, other domains and
 back/forward, until the tab is closed or access is taken back. Frames inside a shared tab (Greenhouse, Lever,

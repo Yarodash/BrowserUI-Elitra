@@ -159,7 +159,11 @@ class ExtTest(unittest.TestCase):
         else:
             code = ("const e = document.createElement('div'); e.id = 'elitra-root'; e.textContent = 'CONSOLE'; document.body.appendChild(e);"
                     "const t = () => { e.hidden = !e.hidden; }; document.addEventListener('elitra-console-toggle', t);"
-                    "return () => { e.remove(); document.removeEventListener('elitra-console-toggle', t); };")
+                    # its ⋮ and the dock in its menu, as the real one has them
+                    "const b = document.createElement('button'), d = document.createElement('div'); b.className = 'ec-dots'; b.textContent = '⋮'; b.style.cssText = 'position:fixed;right:12px;bottom:12px';"
+                    "d.setAttribute('data-cb-badge-dock', ''); d.hidden = true; d.style.cssText = 'position:fixed;right:12px;bottom:50px;background:#222;color:#fff';"
+                    "b.onclick = () => { d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); }; document.body.append(b, d);"
+                    "return () => { e.remove(); b.remove(); d.remove(); document.removeEventListener('elitra-console-toggle', t); };")
         r = cls.cmd(op="script_save", id="elitra-console", name="Elitra: консоль Claude", match="*", code=code, auto=True)
         assert r["ok"], r
 
@@ -321,7 +325,8 @@ class ExtTest(unittest.TestCase):
         return self.attr(page, "tab")
 
     def badge(self, page, text):
-        """Click a button of the badge by its text (its shadow root is closed, so it is found through CDP)."""
+        """Click a button of the badge by its text (its shadow root is closed, so it is found through CDP). One that is not shown is
+        in the ⋮ menu: that is opened first."""
         cdp = self.ctx.new_cdp_session(page)
 
         def find():
@@ -337,8 +342,22 @@ class ExtTest(unittest.TestCase):
                         continue
                 stack += kids
             return None
+        want, v = text, page.viewport_size
         try:
-            at = wait_for(find, 8)
+            at = wait_for(find, 1)
+            if not at and text != "⋮":
+                text = "⋮"
+                dots = wait_for(find, 8)
+                if dots:
+                    page.mouse.move(v["width"] - 60, v["height"] - 30)  # the corner buttons show only near the mouse
+                    time.sleep(0.4)
+                    page.mouse.click(*dots)
+                text = want
+                at = wait_for(find, 8)
+            if at:
+                page.mouse.move(at[0] + 1, at[1] + 1)
+                time.sleep(0.3)
+                at = find()
         finally:
             cdp.detach()
         self.assertTrue(at, f"no «{text}» in the badge: {self.badge_text(page)}")

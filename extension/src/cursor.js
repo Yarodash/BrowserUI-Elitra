@@ -1109,4 +1109,4 @@ setTimeout(() => {  // the previous page of this tab had cursors: they come back
 }, 60);
 
 export { acVh, acVw };
-export { acCursors, acFeedLog, acHost, acRoot };  // the cursor lab looks at them (tests/cursor_lab)
+export { acCursors, acFeedLog, acHost, acHue, acRoot };  // the cursor lab looks at them (tests/cursor_lab)

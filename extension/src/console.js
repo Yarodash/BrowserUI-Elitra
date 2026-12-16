@@ -1,16 +1,16 @@
 // The Elitra console (page script elitra-console) in this tab: when it is loaded, and the settings it keeps with us.
 //
 // It is a big script, so a page gets it only in a tab where Yarik has opened it at least once (S.console, kept by the worker with the
-// tab). Until then: the badge's «Консоль», right Ctrl alone or ` open it; nothing of it is in the page.
+// tab). Until then: the corner buttons (corner.js), right Ctrl alone or ` open it; nothing of it is in the page.
 //
 // Its settings are published on <html> as data-cb-console (JSON) and changed with the window event cb-console-set (detail: a JSON
 // patch, null deletes a key). Every key is the tab's own (S.view: the window's place, open / closed, what it shows) except SHARED:
 // one value for all tabs (kv `console`). kv `console` also keeps the last value of every key: a new tab starts from it, a tab opened
 // from another one takes that one's view.
-import { ELITRA_ID, IS_TOP, S, clip, on } from './core.js';
+import { ELITRA_ID, IS_TOP, S, booted, clip, on, sleep } from './core.js';
 import { bg, kvGet, kvSet, onKv } from './rpc.js';
 import { ours } from './events.js';
-import { isActive, myScripts, scriptAction, syncScripts } from './scripts.js';
+import { PS, isActive, myScripts, scriptAction, syncScripts } from './scripts.js';
 import { closeMenu, flash, menuOpen, quickLaunch } from './share.js';
 
 const SHARED = ['tchat', 'order'];  // they describe the sessions' terminals, not the place of the window
@@ -37,15 +37,28 @@ function setPrefs(p) {
   if (own) bg('keep', { view: S.view }).catch(() => {});
   publishConsole();
 }
-export async function openConsole() {  // loads it with the first use in this tab
-  if (consoleLoaded()) { if (!S.view.open) toggle(); return; }
+// Opens it; loads it with the first use in this tab. press: instead of the window, that button of its corner (🔗, ⋮)
+export async function openConsole(press) {
+  if (!consoleLoaded()) { flash('открываю…', null, 120000); await booted.ready; }
+  if (consoleLoaded()) {
+    if (S.note === 'открываю…') flash('');
+    if (press) pressIts(press); else if (!S.view.open) { if (PS.state[ELITRA_ID] === 'running') toggle(); else setPrefs({ open: true }); }  // still starting: it reads that
+    return;
+  }
   S.console = true;
   bg('keep', { console: true }).catch(() => {});
-  setPrefs({ open: true, min: null });
-  flash('открываю консоль…');
+  setPrefs({ open: !press });
   if (!myScripts().some((s) => s.id === ELITRA_ID)) await syncScripts();  // the very first start: the copy is still on its way
   const m = await scriptAction(ELITRA_ID, 'run');
-  if (m.state !== 'error') flash(''); else if (!S.noScripts) flash('консоль не открылась: ' + clip(m.error, 100));
+  S.plain = m.state === 'error';  // it cannot run: the plain controls of the badge
+  if (!S.plain) { flash(''); if (press) pressIts(press); } else if (S.noScripts) flash(''); else flash('консоль не открылась: ' + clip(m.error, 100));
+}
+async function pressIts(selector) {
+  for (let i = 0; i < 100; i++) {
+    const b = document.querySelector(selector);
+    if (b) { if (b.getAttribute('aria-expanded') !== 'true') b.click(); return; }  // ⋮ also opens under a resting mouse
+    await sleep(50);
+  }
 }
 const toggle = () => document.dispatchEvent(new Event('elitra-console-toggle'));
 

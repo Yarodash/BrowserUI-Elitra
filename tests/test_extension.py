@@ -259,8 +259,7 @@ class LazyConsole(ExtTest):
         time.sleep(1.2)
         self.assertIsNone(self.loaded(page), "never opened here: not loaded")
         self.assertIsNone(page.evaluate("() => window.__cbRunner ? 1 : null"), "nothing of ours in the page")
-        self.assertIn("Консоль", self.badge_text(page))
-        self.badge(page, "Консоль")
+        self.badge(page, "✳")
         self.assertTrue(wait_for(lambda: self.loaded(page) == "shown"))
         self.assertIn('"open":true', self.attr(page, "console"))
         page.reload()
@@ -291,6 +290,96 @@ class LazyConsole(ExtTest):
         next(f for f in page.frames if "/frame" in f.url).click("#inframe")
         page.keyboard.press("ControlRight")
         self.assertTrue(wait_for(lambda: self.loaded(page) == "shown"), "right Ctrl inside an iframe")
+
+
+class Corner(ExtTest):
+    """✳ 🔗 ⋮ of the extension (the console is not loaded) and of the real console: there on every page, seen only near the mouse."""
+    CONSOLE = True
+
+    def seen(self, page):
+        """{glyph: opacity} of the corner buttons that are drawn."""
+        cdp = self.ctx.new_cdp_session(page)
+        cdp.send("DOM.enable")
+        cdp.send("CSS.enable")
+        out = {}
+        for n in cdp.send("DOM.getFlattenedDocument", {"depth": -1, "pierce": True})["nodes"]:
+            at = dict(zip((n.get("attributes") or [])[::2], (n.get("attributes") or [])[1::2]))
+            tip = at.get("aria-label", "")
+            key = "✳" if tip.startswith(("Открыть консоль Claude", "Claude: открыть")) else "🔗" if tip.startswith(("Привязать вкладку", "Привязка вкладки")) else "⋮" if tip.startswith("Claude и скрипты") else ""
+            if n["nodeName"] != "BUTTON" or not key:
+                continue
+            try:
+                cdp.send("DOM.getBoxModel", {"nodeId": n["nodeId"]})
+            except Exception:  # noqa: BLE001 - display: none
+                continue
+            st = {p["name"]: p["value"] for p in cdp.send("CSS.getComputedStyleForNode", {"nodeId": n["nodeId"]})["computedStyle"]}
+            self.assertNotIn(key, out, "drawn twice")
+            out[key] = float(st["opacity"])
+        cdp.detach()
+        return out
+
+    def near_and_far(self, page):
+        v = page.viewport_size
+        page.mouse.move(v["width"] - 60, v["height"] - 60)
+        self.assertTrue(wait_for(lambda: self.seen(page) == {"✳": 1, "🔗": 1, "⋮": 1}, 5), self.seen(page))
+        page.mouse.move(200, 200)
+        self.assertTrue(wait_for(lambda: self.seen(page) == {"✳": 0, "🔗": 0, "⋮": 0}, 5), self.seen(page))
+
+    def test_three_buttons(self):
+        self.sessions()
+        page = self.open(self.site_url("/strict/corner"))
+        self.assertEqual(self.seen(page), {"✳": 0, "🔗": 0, "⋮": 0})
+        self.near_and_far(page)
+        self.assertIsNone(page.evaluate("() => document.querySelector('#elitra-root')"), "not loaded by the mouse alone")
+        page.mouse.move(1200, 780)
+        time.sleep(0.4)
+        page.mouse.click(1280 - 12 - 17, 800 - 12 - 17)  # ⋮
+        page.wait_for_selector("#ec-dotsmenu:not([hidden])")
+        self.assertFalse(page.evaluate("() => getComputedStyle(document.querySelector('#elitra-root .elitra-win')).display !== 'none'"), "⋮ does not open the window")
+        page.keyboard.press("Escape")
+        self.bind(page, A)
+        self.assertEqual(self.attr(page, "shared"), "1")
+        self.near_and_far(page)  # the console's own, also in a shared and bound tab
+
+        page = self.open(self.site_url("/p/corner2"))
+        page.mouse.move(1200, 780)
+        time.sleep(0.4)
+        page.mouse.click(1280 - 12 - 34 - 6 - 17, 800 - 12 - 17)  # 🔗
+        page.wait_for_selector(".ec-bindpop")
+        self.assertTrue(wait_for(lambda: "proj-a" in page.inner_text(".ec-bindpop")), page.inner_text(".ec-bindpop"))
+
+    def test_worker_is_slow(self):
+        """A busy computer: Chrome runs the worker at idle priority and it may not answer for seconds. The buttons do not wait for it."""
+        page = self.ctx.new_page()
+        self.addCleanup(page.close)
+        self.worker("() => { setTimeout(() => { const e = Date.now() + 6000; while (Date.now() < e); }, 200); }")
+        time.sleep(0.3)
+        t = time.time()
+        page.goto(self.site_url("/p/slowworker"))
+        page.wait_for_function("() => document.querySelector('[data-cb-badge]')", timeout=3000, polling=10)
+        self.assertLess(time.time() - t, 3)
+        self.assertIsNone(self.attr(page, "tab"), "the worker has not answered yet")
+        page.mouse.move(1200, 780)
+        time.sleep(0.4)
+        page.mouse.click(1280 - 12 - 2 * 40 - 17, 800 - 12 - 17)  # ✳
+        self.assertTrue(wait_for(lambda: "открываю" in self.badge_text(page), 2), self.badge_text(page))
+        page.wait_for_function("() => { const w = document.querySelector('#elitra-root .elitra-win'); return w && getComputedStyle(w).display !== 'none'; }", timeout=20000)
+
+    def test_every_load(self):
+        """Many loads in a row, strict CSP and plain, reload and navigation: the buttons are there each time."""
+        page = self.ctx.new_page()
+        self.addCleanup(page.close)
+        took = []
+        for i in range(60):
+            t = time.time()
+            if i % 3 == 2:
+                page.reload()
+            else:
+                page.goto(self.site_url(("/strict/" if i % 2 else "/p/") + f"load{i}"))
+            page.wait_for_function("() => document.querySelector('[data-cb-badge]')", timeout=15000, polling=10)
+            took.append(time.time() - t)
+        took.sort()
+        print(f"60 loads: the buttons are there, page load included: median {took[30] * 1000:.0f} ms, slowest {took[-1] * 1000:.0f} ms")
 
 
 class PageScripts(ExtTest):
@@ -328,7 +417,7 @@ class ToggleOff(ExtTest):
 
     def test_says_what_to_do(self):
         page = self.open(self.site_url("/p/off"))
-        self.badge(page, "Консоль")
+        self.badge(page, "✳")
         self.assertTrue(wait_for(lambda: "Разреши пользовательские скрипты" in self.badge_text(page)), self.badge_text(page))
         tab = self.share(page)  # sharing works without it
         self.assertTrue(self.cmd(op="text", selector="h1", tab=tab)["ok"])

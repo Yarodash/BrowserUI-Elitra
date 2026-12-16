@@ -13,10 +13,16 @@ export const S = {
   frame: IS_TOP ? 'top' : 'f' + rand(), page: rand(), done: [], wasDown: false,
   status: 'off', extra: '', note: '', noteTimer: null,
   console: false,  // the console was opened in this browser tab (bg keeps it): only then a page loads it
+  plain: false,  // the console could not be loaded: the badge shows its own controls
   noScripts: false,  // «Разрешить пользовательские скрипты» is off: page scripts (and the console) cannot run
   view: {},  // this tab's own console view (every console key but sharedKeys(): place, open, view)
   bind: null,  // the Claude session this tab is bound to: {id, label} (id '' = the main one), null = none
 };
+
+// The worker told what this tab is. Chrome runs it at idle priority: on a busy computer that can take seconds, so nothing the
+// user sees waits for it.
+export const booted = {};
+booted.ready = new Promise((r) => { booted.done = r; });
 
 const life = new AbortController(), timers = [], enders = [];
 export const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
