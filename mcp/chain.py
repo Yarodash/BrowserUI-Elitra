@@ -17,9 +17,9 @@ import threading
 import time
 
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll",
-            "navigate", "open", "eval", "css", "screenshot", "script", "wait", "probe"}
+            "navigate", "open", "close", "group", "eval", "css", "screenshot", "script", "wait", "probe"}
 LOCAL_OPS = {"wait_for", "sleep", "look", "mod", "script_save"}
-ALIASES = {"eval_js": "eval", "open_tab": "open", "script_run": "script", "js": "eval"}
+ALIASES = {"eval_js": "eval", "open_tab": "open", "close_tabs": "close", "group_tabs": "group", "script_run": "script", "js": "eval"}
 MAX_STEPS = 60
 # the content script's looksLikeSend() texts: a chain never presses these (Yarik sends himself)
 SEND_RE = re.compile(r"^\s*(send|submit|wyślij|надіслати|відправити|отправить|відгукнутися|откликнуться|aplikuj|"

@@ -1979,6 +1979,12 @@ def draw_shot(tab):
         return {"ok": False, "error": str(e)[:200]}
 
 
+def session_info(sid):
+    """Name and colour of a session as its console tab shows them: the bridge names the session's tab group in Chrome with them."""
+    o = next((o for o in origins_info() if o["id"] == sid), None)
+    return {"label": o["label"] or o["folder"], "hue": o["hue"]} if o else {}
+
+
 def start_bridge():
     """Browser bridge (tab sharing, page scripts, MCP commands) in a thread of THIS process: 127.0.0.1:8766
     (ELITRA_BRIDGE_PORT; ELITRA_NO_BRIDGE=1 skips it). Same code as `python bridge/elitra_bridge.py serve`."""
@@ -1987,6 +1993,7 @@ def start_bridge():
     sys.path.insert(0, str(ROOT / "bridge"))
     import elitra_bridge as bb
     bb.HOSTED = True
+    bb.session_info = session_info
     try:
         srv = bb.make_server()
     except OSError as e:

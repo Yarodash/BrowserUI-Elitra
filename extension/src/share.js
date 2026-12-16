@@ -37,7 +37,7 @@ export async function toggleShare(e) {
 // keeps it; it is published on <html> as data-cb-bind for the console, whose 🔗 button (cb-connect / cb-unbind) and the badge menu set it.
 // Bound = the tab is shared, that session got «чекни вкладку tXXXX» (it then watches the tab) and only it may work here: the bridge
 // learns the binding from every poll and at once from the `bind` event. A session that loses the tab gets «отпусти вкладку tXXXX»
-// (mcp/tab_events.py). A tab opened from this one, by a click or by op open, is bound to the same session (bg/tabs.js inherit).
+// (mcp/tab_events.py). A tab opened from this one, by a click, is bound to the same session (bg/tabs.js inherit); one Claude opens (op open) to the session that did.
 async function saveBind(b) {
   S.bind = b;
   await bg('bind', { bind: b });

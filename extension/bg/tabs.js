@@ -1,5 +1,5 @@
 // What the extension knows about each browser tab: {id: 't…' (Claude's name for it), shared, bind: {id, label} | null, view (the console's
-// place and look), console (it was opened here), from (the tab it was opened from), reason}. Kept in chrome.storage.local so a
+// place and look), console (it was opened here), from (the tab it was opened from), reason, group (the tab group we put it in, browser.js)}. Kept in chrome.storage.local so a
 // reload of the extension does not end the sharing; a browser start clears it (tab numbers are new then).
 const tabs = new Map();
 const rand = () => Math.random().toString(36).slice(2, 8);
@@ -34,13 +34,14 @@ export function ensure(tabId) {
   return t;
 }
 export function update(tabId, patch) { const t = Object.assign(ensure(tabId), patch); save(); return t; }
+export const all = () => [...tabs];
 export const byName = (name) => { for (const [k, v] of tabs) if (v.id === name) return k; return null; };
 
 // A tab opened from another one takes its sharing, its session and the console's view; not the console itself.
 export function inherit(fromId, tabId, reason) {
   const p = tabs.get(fromId);
   if (!p) return;
-  update(tabId, { view: p.view ? structuredClone(p.view) : null, ...(p.shared ? { shared: true, bind: p.bind ? { ...p.bind } : null, reason, from: p.id } : {}) });
+  update(tabId, { view: p.view ? structuredClone(p.view) : null, ...(p.shared ? { shared: true, bind: p.bind ? { ...p.bind } : null, reason, from: p.id, ...(p.group ? { group: p.group } : {}) } : {}) });
 }
 // Chrome itself says which tab a new one was opened from: links (also rel=noopener, middle / Ctrl click, the context menu) and
 // window.open, from any frame. Ctrl+T, a typed address and a bookmark do not fire it (tabs.onCreated's openerTabId would).

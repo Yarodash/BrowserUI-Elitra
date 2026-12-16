@@ -1,5 +1,5 @@
-"""Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares, through the Chrome extension (extension/: badge in
-the ⋮ menu at the bottom right, «Раздать вкладку» / «Забрать»).
+"""Browser bridge: Claude sees and drives only the Chrome tabs Yarik shares (the extension's ⋮ menu at the bottom right of a page,
+«Раздать вкладку» / «Забрать») and the tabs it opens itself.
 Yarik presses Send / Submit himself. Docs and examples: docs/BRIDGE.md.
 It is part of Browser Elitra: server.py (127.0.0.1:8790) hosts this HTTP API (127.0.0.1:8766) in a thread, so there is
 ONE server process; `start` below starts that server.py. The CLI/`watch` side is stdlib-only and works against it.
@@ -14,7 +14,7 @@ ONE server process; `start` below starts that server.py. The CLI/`watch` side is
   Options anywhere: --tab <id> (default: the shared tab Yarik used last), --frame top|<frame id>|<url part>,
   --timeout <s> (default 20), --value-file <path> (value read from a UTF-8 file).
 
-Ops (run in the page): snapshot, text {selector}, navigate {url}, open {url}, fill/type {selector, value},
+Ops (run in the page): snapshot, text {selector}, navigate {url}, fill/type {selector, value},
 fill/type also {instant} (else the page shows it typed letter by letter, ≤ 1.5 s),
 radio {name, text}, click {selector | text}, hover {selector | text, note, events, hold} (points without clicking),
 select {selector, value | text}, check {selector, checked},
@@ -22,7 +22,10 @@ upload {selector, path under cv/}, scroll {selector}, wait {ms}, eval {js}.
 screenshot {fullPage?, clip?}: the extension's service worker captures the tab (also a background one) and uploads the PNG itself
 (POST /shot); the bridge saves it under uploads/shots/ and answers {path, width, height}. ext_reload reloads the extension.
 
-The extension's worker holds ONE long poll for all shared tabs and frames: POST /next {link, seq, wait, clients: [{tab, frame, page,
+Ops of the browser itself (the extension's worker runs them; no tab has to be shared): open {url, active?, group?}, close {tabs},
+group {tabs?, group?}; the new tab is bound to the session that asked and joins the tab group named after it (browser_command).
+
+The extension's worker holds ONE long poll for all shared tabs and frames and for itself (tab ''): POST /next {link, seq, wait, clients: [{tab, frame, page,
 url, title, bind, bindl}], srev} -> {cmds: [{tab, frame, cmd, ttl}], srev}; it also returns when the page scripts change (srev). A newer poll of the same link (its list of clients changed)
 makes the older one return empty. Results come by POST /result, events by POST /event.
 Without --frame, element ops try the top page first, then each frame of the tab (Greenhouse / Lever embeds).
@@ -89,6 +92,7 @@ KEY_TYPES = {"page", "active", "share", "unshare", "gone", "submit", "file", "di
 EVENT_TYPES = KEY_TYPES | {"click", "input", "change", "mutation"}
 SEARCH_OPS = {"fill", "type", "click", "hover", "select", "check", "radio", "upload", "text", "scroll"}
 EXT_OPS = {"screenshot", "ext_reload"}   # ops of the extension itself, not of the page
+BROWSER_OPS = {"open", "close", "group"}  # tabs and tab groups: see browser_command
 EXT_TIMEOUT = 45                         # a full-page capture of a big page takes a while
 SHOTS = ROOT / "uploads" / "shots"       # screenshots: <tab>-<YYYYmmdd-HHMMSS>.png
 MAX_BODY = 5_000_000
@@ -1241,6 +1245,8 @@ def poll(body, sock):
                 t["url"], t["title"] = str(x.get("url", "")), str(x.get("title", ""))
                 if "bind" in x:  # also restores it after a bridge restart
                     set_owner(t, x["bind"], x.get("bindl", ""), now)
+        clients.setdefault(("", link), new_client())["link"] = link  # the extension itself
+        keys.append(("", link))
         for k in [k for k, c in clients.items() if c["link"] == link and k not in keys]:
             if k[1] == "top":
                 clients[k]["link"] = ""  # its page is being replaced: what is queued waits for the new one
@@ -1399,6 +1405,75 @@ def save_shot(body):
     return 200, {"ok": True, **info}
 
 
+def session_info(sid):
+    """{label, hue} of a Claude session as its console tab shows them; server.py puts its own here (alone the bridge knows neither)."""
+    return {}
+
+
+def browser_link(names, aid, wait):
+    """The extension for a browser op: the one that has a tab of `names` or of the session, else the one heard from last;
+    None: no Chrome with the extension polled within `wait` s (after a start of the server it comes back within 30 s)."""
+    end = time.time() + wait
+    with cv:
+        while True:
+            now = time.time()
+            live = {k for k, v in links.items() if now - v["at"] < HOLD_S + 5}
+            if live:
+                near = {c["link"] for (t, f), c in clients.items() if f == "top" and c["link"] in live
+                        and (t in names or (aid and tabs.get(t, {}).get("owner") == aid))}
+                return max(near or live, key=lambda k: links[k]["at"])
+            if now >= end:
+                return None
+            cv.wait(end - now)
+
+
+NO_CHROME = "Chrome with the Elitra extension does not answer (closed, or just starting): NOT executed. Ask Yarik to open Chrome"
+
+
+def browser_command(body, agent, aid):
+    """open {url, active?, group?}: a new tab, bound to the session, in the tab group named after it; answers when its page is there.
+    close {tabs}, group {tabs? (default: all its tabs in no group), group? (a further group «session: <group>»)}: only the session's tabs
+    (the extension checks: it also knows tabs whose page never loaded)."""
+    op, t0 = body["op"], time.time()
+    timeout = float(body.get("timeout") or 30)
+    names = body.get("tabs") or []
+    names = [n for n in (re.split(r"[\s,]+", names) if isinstance(names, str) else map(str, names)) if n]
+    cmd = {"op": op, "tabs": names, "group": clip(str(body.get("group") or "").strip(), 60)}
+    if SESSION_ID_RE.match(aid):
+        info = session_info(aid)
+        cmd["session"] = {"id": aid, "label": info.get("label") or str(agent.get("name") or "") or aid[:8], "hue": info.get("hue", agent.get("hue"))}
+    if op == "close" and not names:
+        return 200, {"ok": False, "error": "close needs `tabs`: the ids to close"}
+    if op == "open":
+        url = str(body.get("url") or "").strip()
+        if url[:1] in ("/", "?", "#"):  # relative to the tab the command names, else to the session's one
+            base = pick_tab(body.get("tab"), aid)
+            url = urllib.parse.urljoin(tabs[base]["url"], url) if base in tabs else url
+        if not re.match(r"(https?://|file:///)", url, re.I):
+            return 200, {"ok": False, "error": f"open needs a full http(s):// or file:/// address, not {clip(url, 100)!r}"}
+        cmd.update(url=url, active=as_bool(body.get("active", False)))
+    link = browser_link(names, aid, timeout)
+    res = send_to(("", link), cmd, max(5, t0 + timeout - time.time())) if link else {"ok": False, "executed": False, "error": NO_CHROME}
+    res.pop("frame", None)
+    if link and res.get("executed") is False:
+        res["error"] = NO_CHROME
+    data = res.get("data")
+    if res.get("ok") and op == "open":
+        tab = res["tab"] = data["tab"]
+        with cv:
+            data["loaded"] = bool(cv.wait_for(lambda: tab in tabs and clients.get((tab, "top"), {}).get("link"), min(15, max(1, t0 + timeout - time.time()))))
+            if data["loaded"]:
+                data.update(url=tabs[tab]["url"], title=tabs[tab]["title"])
+        if not data["loaded"]:
+            data["note"] = "the tab is open, its page has not loaded: look at `tabs` later, or close it"
+    elif res.get("ok") and op == "close":
+        with cv:
+            cv.wait_for(lambda: not any(t in tabs for t in data["closed"]), 3)  # `tabs` does not list them any more
+    jsonl({"ts": now_iso(), "type": "command", "tab": res.get("tab", ""), "cmd": cmd, "ok": res.get("ok"), "error": res.get("error"),
+           "ms": round((time.time() - t0) * 1000)})
+    return 200, res
+
+
 def run_command(body):
     code, res = _run_command(body)
     if body.get("op") in ("script_save", "script_auto", "script_remove"):
@@ -1434,6 +1509,8 @@ def _run_command(body):
         return 200, set_script_auto(str(body.get("id", "")), body.get("auto", True))
     if op == "script_remove":
         return 200, remove_script(str(body.get("id", "")))
+    if op in BROWSER_OPS:
+        return browser_command(body, agent if isinstance(agent, dict) else {}, aid)
     requested = body.pop("tab", None)
     tab = pick_tab(requested, aid)
     if not tab:
@@ -1790,7 +1867,7 @@ def watch(level="all", since=None, tab=None):
         since = max(since, r["last"])
 
 
-ARGS = {"navigate": ["url"], "open": ["url"], "text": ["selector"], "fill": ["selector", "value"],
+ARGS = {"navigate": ["url"], "open": ["url"], "close": ["tabs"], "text": ["selector"], "fill": ["selector", "value"],
         "type": ["selector", "value"], "click": ["selector"], "hover": ["selector", "note"], "select": ["selector", "text"],
         "check": ["selector"], "upload": ["selector", "path"], "scroll": ["selector"], "wait": ["ms"],
         "eval": ["js"], "radio": ["name", "text"], "autofill-plan": ["url"], "bind": ["folder", "label"],

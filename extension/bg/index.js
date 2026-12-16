@@ -1,12 +1,13 @@
 // The extension's service worker: the one place that keeps state and talks to the local servers (127.0.0.1). It is stopped when idle, so
 // every listener is registered at the top level here or in the modules, and what must survive is in chrome.storage.
 //   tabs.js     what each browser tab is: shared, bound to which session, opened from where
-//   link.js     the long poll that brings Claude's commands to the shared pages
+//   link.js     the long poll that brings Claude's commands      browser.js  new tabs, closing them, tab groups
 //   scripts.js  page scripts and op eval      capture.js  screenshots
 //   term.js     the console's terminal        pdf.js      local PDFs in the pdf.js viewer
 import { PORTS, b64, bridge, http } from './net.js';
 import * as tabs from './tabs.js';
 import * as link from './link.js';
+import { settled } from './browser.js';
 import * as scripts from './scripts.js';
 import { capture } from './capture.js';
 import { connect as connectTerm } from './term.js';
@@ -42,14 +43,13 @@ chrome.tabs.onUpdated.addListener((id, info) => { if ('title' in info || 'url' i
 const tell = (tabId, msg) => chrome.tabs.sendMessage(tabId, msg).catch(() => {});  // every frame of the tab; none there: ignore
 const stateOf = (t) => ({ tab: t.id, shared: t.shared, bind: t.bind });
 
-let opening = Promise.resolve();  // a tab being opened for Claude: its page's init waits until we know whose it is
 const reload = () => { setTimeout(() => chrome.runtime.reload(), 300); return { reloading: true, version: VERSION }; };
 
 // ---- what the content script asks for: handler(msg, tabId, sender)
 const HANDLERS = {
   hello: () => ({ version: VERSION }),
   async init(m, tabId, sender) {  // a page (or a frame of one) loaded
-    await opening;
+    await settled();  // a tab just opened for Claude: now we know whose it is
     if (sender.frameId !== 0) return stateOf(tabs.ensure(tabId));
     const t = tabs.ensure(tabId), { reason, from } = t;
     tabs.update(tabId, { reason: undefined, from: undefined, present: false });
@@ -73,14 +73,6 @@ const HANDLERS = {
     tabs.update(tabId, patch);
     if ('present' in m) push();
     return true;
-  },
-  async open(m, tabId) {  // op open: the new tab belongs to the session that opened it
-    let done; opening = new Promise((r) => { done = r; });
-    try {
-      const t = await chrome.tabs.create({ url: m.url, active: true, openerTabId: tabId });
-      tabs.inherit(tabId, t.id, 'share');
-      return { opened: m.url, tab: tabs.ensure(t.id).id };
-    } finally { done(); }
   },
   async bridge(m) {
     const r = await bridge(m.method, m.path, m.data, m.timeout);
@@ -116,7 +108,7 @@ chrome.runtime.onMessage.addListener((m, sender, answer) => {
 });
 chrome.runtime.onConnect.addListener((port) => {
   if (!port.sender.tab) return port.disconnect();
-  if (port.name === 'client') link.connect(port); else if (port.name === 'live') link.connectLive(port); else if (port.name === 'term') connectTerm(port);
+  if (port.name === 'client') link.connect(port); else if (port.name === 'term') connectTerm(port);
 });
 
 // Installed, updated or reloaded: open pages get the new content script without F5 (their old copy steps aside)

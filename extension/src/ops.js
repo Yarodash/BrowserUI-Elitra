@@ -51,8 +51,6 @@ export async function run(cmd) {
       return { url: location.href, title: document.title, text: tel.innerText.slice(0, Number(cmd.max) || 20000) };
     }
     case 'navigate': return { navigating: cmd.url };  // done after the result is sent, see execute()
-    case 'open':
-      return bg('open', { url: new URL(cmd.url, location.href).href });  // shared and bound like this one
     case 'fill': case 'type': {
       const el = find(cmd.selector);
       const typing = acTypes(cmd, el);  // the cursor types it letter by letter (not with instant: true, see acType)

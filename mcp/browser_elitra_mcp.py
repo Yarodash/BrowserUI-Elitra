@@ -33,6 +33,7 @@ GUIDE (Read before mods, UI edits, anything non-trivial): D:/BrowserUI-Elitra/do
 RULES: Yarik presses Send/Submit himself (click refuses them); no captchas; passwords come as ***. Never kill processes by name, never restart the server, never touch ports 8790/8766. Report briefly, in Russian, say what was verified.
 LOOK: `tabs` (ids tXXXX) → `look` (DOM facts + small image) or `screenshot` (PNG path: Read it, crop with PIL) / `text` / `snapshot` (refs [data-cb-ref=r12]) → fill / select / click. `hover` points without clicking.
 MANY OPS: `chain(steps)` = an op sequence in ONE call (wait=false: queued, `jobs` collects).
+OWN TABS: `open_tab(url)` works with nothing shared (your tab group, in the background), `group_tabs`, `close_tabs`: close what you opened when done, Yarik's tabs only when asked.
 BOUND TAB (🔗): only its session may use it; refused → ask Yarik to re-bind, don't retry.
 «чекни вкладку tXXXX»: `tabs`, `text`/`snapshot`, `watch_tab(tab)`; «отпусти вкладку»: stop. `events(since)` = what Yarik did; `selection` = look at that text.
 SITE MODS = page scripts, cheap path first: docs/CHEAP_SCRIPTS.md + `mod(file)` (save+run+facts+cropped shot in one call; header // @name @match @auto, panel kit: no undo fn / observers). Else `script_save` (file=D:/BrowserUI-Elitra/data/page-scripts/x.js), `script_run`, `script_remove`. No flash effects.
@@ -47,7 +48,7 @@ mcp = FastMCP("browser-elitra", instructions=INSTRUCTIONS)
 PAGE_OPS = {"snapshot", "text", "fill", "type", "click", "hover", "select", "check", "radio", "upload", "scroll", "navigate",
             "open", "eval", "css", "screenshot", "script", "wait", "probe"}
 # the bridge also routes by it: a tab bound to another session refuses them, without `tab` they go to this session's tab
-AGENT_OPS = PAGE_OPS | {"tabs"}  # tabs: `default` and `bound.yours` are this session's
+AGENT_OPS = PAGE_OPS | {"tabs", "close", "group"}  # tabs: `default` and `bound.yours` are this session's; close, group: its own tabs
 
 
 def _call(cmd):
@@ -192,9 +193,25 @@ async def navigate(url: str, tab: str = "", timeout: float = 20) -> str:
 
 
 @mcp.tool()
-async def open_tab(url: str, tab: str = "", timeout: float = 20) -> str:
-    """Open `url` in a new tab; it shares itself if it opens on the same host."""
-    return await run({"op": "open", "url": url, "tab": tab, "timeout": timeout})
+async def open_tab(url: str, active: bool = False, group: str = "", timeout: float = 30) -> str:
+    """Open `url` (full address) in a new Chrome tab, also when nothing is shared. It is bound to you and joins the tab group
+    named after your session. Answers {tab, url, title, group} once the page is there. active: bring it to the front (default:
+    it opens in the background and does not disturb Yarik). group: a further group of yours, titled «session: <group>»."""
+    return await run({"op": "open", "url": url, "active": active, "group": group, "timeout": timeout})
+
+
+@mcp.tool()
+async def close_tabs(tabs: list[str], timeout: float = 20) -> str:
+    """Close tabs bound to you (ids tXXXX). Close the ones you opened when you no longer need them; a tab Yarik bound to you only
+    when asked to. `left`: the page asks whether to leave it, Yarik answers in Chrome."""
+    return await run({"op": "close", "tabs": tabs, "timeout": timeout})
+
+
+@mcp.tool()
+async def group_tabs(tabs: list[str] | None = None, group: str = "", timeout: float = 20) -> str:
+    """Put tabs bound to you into the Chrome tab group named after your session (tabs from open_tab are in it already). tabs: ids,
+    default all of yours that are in no group. group: a further group, titled «session: <group>»."""
+    return await run({"op": "group", "tabs": tabs, "group": group, "timeout": timeout})
 
 
 @mcp.tool()

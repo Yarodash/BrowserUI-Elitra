@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "BrowserUI Elitra",
-  "version": "2.0.0",
-  "description": "Elitra в браузере: раздача вкладок Claude, консоль, скрипты сайтов, скриншоты, список вкладок, просмотр локальных PDF, быстрый терминал.",
+  "version": "2.1.0",
+  "description": "Elitra в браузере: вкладки и группы вкладок Claude, консоль, скрипты сайтов, скриншоты, список вкладок, просмотр локальных PDF, быстрый терминал.",
   "minimum_chrome_version": "135",
-  "permissions": ["tabs", "storage", "unlimitedStorage", "scripting", "userScripts", "webNavigation", "debugger", "clipboardWrite"],
+  "permissions": ["tabs", "storage", "unlimitedStorage", "scripting", "userScripts", "webNavigation", "alarms", "tabGroups", "debugger", "clipboardWrite"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "bg/index.js",

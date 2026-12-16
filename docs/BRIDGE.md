@@ -155,7 +155,7 @@ registered handlers or slots counts as running even without a stop function. Exa
 ## MCP server
 
 `mcp/browser_elitra_mcp.py` exposes the bridge as MCP tools (`tabs`, `events`, `snapshot`, `text`, `fill`, `click`, `hover`,
-`select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `eval_js`, `css`, `screenshot`, `command`, `status`,
+`select`, `check`, `radio`, `upload`, `scroll`, `navigate`, `open_tab`, `close_tabs`, `group_tabs`, `eval_js`, `css`, `screenshot`, `command`, `status`,
 `launchers`, `bind_folder`, `unbind_folder`, `scripts`, `script_get`, `script_save`, `script_auto`, `script_remove`,
 `script_run`); every tool starts the Browser Elitra server if it is down. It runs from the project's
 own venv (`.venv`, package `mcp==1.30.0`, see requirements.txt). Registered for all projects:
@@ -233,6 +233,23 @@ stamps every page op and `tabs` with `agent` = `{id, name, hue?}` of its session
   the one Yarik used last.
 `tabs` lists `bound: {session, label, yours}` per bound tab and `default` = where this session's commands without `tab` go.
 
+## Claude's own tabs
+
+A session opens tabs itself, nothing has to be shared for it: MCP `open_tab(url, active, group)`, `close_tabs(tabs)`, `group_tabs(tabs, group)`
+(bridge ops `open`, `close`, `group`). The extension's worker does them (`extension/bg/browser.js`), no page takes part.
+
+- **Open**: the tab is shared, bound to the session and joins the **Chrome tab group named after it**: its name in the console's tab (a
+  renamed tab's name, else the folder), in the Chrome colour nearest to the session's. It opens in the background, in the window where the
+  session's tabs are, else in the one used last; `active` brings it to the front. The answer `{tab, url, title, group, loaded}` comes once the page is there, so the next
+  command can use it; `loaded: false`: it did not load within 15 s (the tab is there and can be closed). Only `http(s)://` and `file:///`.
+- **Close**: only tabs bound to the session, all or none of the list. A page that asks whether to leave it stays open until Yarik answers (`left`).
+- **Group**: the tabs given, else all of the session's that are in no group. `group` = a further group, titled «session: group». A tab
+  Yarik bound moves only by this op, never by itself. A group Yarik renamed keeps that name; links opened from its tabs join it.
+- Groups belong to the session id, so two sessions of one folder have a group each (same name, usually another colour).
+- The CLI has no session: its `open` gives a shared tab bound to nobody, in no group.
+- For this the worker keeps its long poll while the server runs, also with nothing shared (one request to 127.0.0.1 per 20 s). Without a server it
+  looks every 30 s (`chrome.alarms`).
+
 ## CLI for Claude
 
 All commands: `python -I bridge/elitra_bridge.py <command> [args] [--tab ID] [--frame top|ID|url-part] [--timeout S]`.
@@ -255,7 +272,7 @@ limit it; a Claude session's MCP ops do, see «Two-way» above). Results are JSO
 | `hover <selector or text> [note] [--events false] [--hold S]` | point at an element without clicking: the cursor frames it with the note, JS hover menus / tooltips open; see «Hover» |
 | `scroll [selector]`, `wait <ms>`, `eval <js>` | misc |
 | `navigate <url>` | answers first, then leaves; the next command reaches the new page |
-| `open <url>` | new tab, shared and bound like the one the command went to |
+| `open <url> [--active 1]`, `close <ids>` | a new tab, closing tabs; see «Claude's own tabs» |
 | `autofill-plan <url>` | the plan for that URL from `data/autofill.json` (Claude runs its steps as commands) |
 | `cmd '<json>'` | any op as JSON, e.g. `cmd '{"op":"radio","name":"lvl","text":"B2"}'` |
 | `cmd '{"op":"css","css":"...","persist":true}'` | add CSS to the page; `persist` keeps it for this site on every load, `"css":""` with persist clears it |

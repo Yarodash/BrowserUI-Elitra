@@ -148,12 +148,6 @@ export function scriptAction(id, action, { wait = 8000, early = false } = {}) {
     }).finally(() => PS.loading.delete(id));
   });
 }
-let live = null;  // while a script runs here the worker hears of new code at once (bg/link.js)
-function keepLive() {
-  if (live || !alive() || !Object.keys(PS.state).some(isActive)) return;
-  live = chrome.runtime.connect({ name: 'live' });
-  live.onDisconnect.addListener(() => { live = null; setTimeout(keepLive, 500); });
-}
 function onState(m) {
   if (!m.id) return;
   if (m.ver) PS.ver[m.id] = m.ver;  // report
@@ -165,7 +159,6 @@ function onState(m) {
     return render();
   }
   PS.state[m.id] = m.state;
-  keepLive();
   if (m.state === 'error') PS.err[m.id] = String(m.error || ''); else if (m.state !== 'starting') delete PS.err[m.id];
   if (!isActive(m.id)) delete PS.live[m.id];
   if (PS.waiters[m.id]) PS.waiters[m.id] = PS.waiters[m.id].filter((w) => !w(m));

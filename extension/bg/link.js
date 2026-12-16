@@ -1,16 +1,17 @@
-// The link to the bridge: ONE long poll for every shared tab and frame, also while any page runs a page script (it then learns of new code). A shared page holds a runtime port («client»); the poll names
-// all of them, the bridge answers with the commands for any of them, the port carries a command in and its result out.
+// The link to the bridge: ONE long poll, there as long as the server runs, so Claude can open a tab while none is shared and new page
+// scripts arrive at once. A shared page holds a runtime port («client»); the poll names all of them, the bridge answers with the commands
+// for any of them (the port carries a command in and its result out) and for the browser itself (tab '': browser.js).
 // A change of the list sends a new poll at once; the bridge then lets the older one go (empty), so no answer is ever thrown away.
 import { bridge, bridgeJson } from './net.js';
+import * as browser from './browser.js';
 import * as tabs from './tabs.js';
 import { knownRev, syncTo } from './scripts.js';
 
 const LINK = crypto.randomUUID();
 const WAIT = 20;  // s; under the worker's 30 s limits (idle, a fetch without an answer)
 const clients = new Map();  // 't…/frame' -> {port, tabId, tab, frame, page, url, title, leaving}
-const live = new Set();  // ports of pages that run a page script
 const parked = [];  // commands that came while their page was being replaced: {key, cmd, until}
-let seq = 0, up = null, fails = 0, poking = false;
+let seq = 0, up = null, fails = 0, poking = false, resting = false;
 
 const say = (c, m) => { try { c.port.postMessage(m); } catch (e) { /* the page went away */ } };
 function setUp(v) {
@@ -27,7 +28,8 @@ function poke() {  // the list changed: poll anew (changes of one moment togethe
   setTimeout(() => { poking = false; seq++; poll(seq); }, 0);
 }
 async function poll(my) {
-  while (my === seq && (here().length || live.size)) {
+  resting = false;
+  while (my === seq) {
     chrome.runtime.getPlatformInfo();  // an API call: the worker's idle timer starts over
     const list = here().map((c) => {
       const b = c.frame === 'top' ? (tabs.get(c.tabId) || {}).bind : null;
@@ -35,12 +37,25 @@ async function poll(my) {
     });
     let d = null;
     try { d = await bridgeJson('POST', '/next', { link: LINK, seq: my, wait: up ? WAIT : 0, clients: list, srev: await knownRev() }, (WAIT + 8) * 1000); } catch (e) { /* down */ }
-    if (d) for (const x of d.cmds || []) deliver(x);
+    if (d) for (const x of d.cmds || []) if (x.tab) deliver(x); else forBrowser(x.cmd);
     if (my !== seq) return;
     if (d && !await syncTo(d.srev)) d = null;
-    if (!d) { setUp(false); await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * ++fails))); continue; }
+    if (!d) {
+      setUp(false);
+      if (++fails > 5 && !here().length) { resting = true; return; }  // no server and nobody waits for it: the alarm looks again
+      await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * fails)));
+      continue;
+    }
     fails = 0; setUp(true);
   }
+}
+chrome.alarms.create('link', { periodInMinutes: 0.5 });  // it also starts a worker Chrome has stopped
+chrome.alarms.onAlarm.addListener(() => { if (resting) poke(); });
+tabs.ready.then(poke);
+async function forBrowser(cmd) {
+  let r;
+  try { r = { ok: true, data: await browser.run(cmd) }; } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  result({ id: cmd.id, ...r });
 }
 function deliver({ tab, frame, cmd, ttl }) {
   const c = clients.get(tab + '/' + frame);
@@ -80,11 +95,6 @@ export async function connect(port) {
   port.onMessage.removeListener(first);
   port.onMessage.addListener(on);
   early.forEach(on);
-}
-export function connectLive(port) {
-  live.add(port);
-  port.onDisconnect.addListener(() => live.delete(port));
-  if (live.size === 1 && !here().length) poke();
 }
 export const refresh = poke;  // a tab's binding changed
 export function drop(tabId) {  // the tab is no longer shared

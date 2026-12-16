@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 
-from ext_harness import A, B, ExtTest, wait_for
+from ext_harness import A, B, ExtTest, free_port, wait_for
 
 
 def new_tab(test, act):
@@ -103,20 +103,171 @@ class Sharing(ExtTest):
         page.close()
         self.assertTrue(wait_for(lambda: tab not in self.tabs(), 4))
 
-    def test_open_op_gives_a_bound_tab(self):
-        page = self.open(self.site_url("/p/main"))
-        tab = self.share(page)
+
+class Browser(ExtTest):
+    """Claude's own tabs: op open / close / group (extension/bg/browser.js). Nothing is shared by hand here unless a test says so."""
+    PAGES = {"/asks": "<!doctype html><title>asks</title><button id=b>b</button><script>onbeforeunload = (e) => { e.preventDefault(); return 'x'; };</script>"}
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sessions()
+
+    def tearDown(self):
+        self.worker("async () => { for (const t of await chrome.tabs.query({})) if (/^(http|chrome-error)/.test(t.url || t.pendingUrl)) await chrome.tabs.remove(t.id); }")
+        self.assertTrue(wait_for(lambda: not self.tabs(), 5), self.tabs())
+
+    def spawn(self, sid=A, path="/p/spawned", **kw):
+        r = self.cmd(agent=sid, op="open", url=self.site_url(path), **kw)
+        self.assertTrue(r["ok"], r)
+        return r
+
+    def page_of(self, tab):
+        def find():
+            self.admin.wait_for_timeout(50)  # Playwright hears of a new page only while it runs
+            for p in self.ctx.pages:
+                try:
+                    if p.url.startswith("http") and self.attr(p, "tab") == tab:
+                        return p
+                except Exception:  # noqa: BLE001 - it is loading or closing
+                    pass
+        return wait_for(find, 5)
+
+    def chrome(self):
+        """What Chrome shows: [{title, color, n: how many tabs}] of its groups, and the number of the active http tab."""
+        return self.worker("""async () => { const out = [];
+            for (const g of await chrome.tabGroups.query({})) out.push({ title: g.title, color: g.color, n: (await chrome.tabs.query({ groupId: g.id })).length });
+            return out.sort((a, b) => (a.title < b.title ? -1 : 1)); }""")
+
+    def titles(self):
+        return [(g["title"], g["n"]) for g in self.chrome()]
+
+    def test_open_with_nothing_shared(self):
+        self.assertEqual(self.tabs(), {})
+        r = self.spawn()
+        self.assertEqual((r["data"]["title"], r["data"]["loaded"], r["data"]["group"]), ("spawned", True, "proj-a"))
+        self.assertEqual(self.tabs()[r["tab"]]["bound"]["session"], A)
+        self.assertEqual(self.cmd(agent=A, op="text", selector="h1")["data"]["text"], "spawned")  # the next command goes there
+        self.assertFalse(self.worker("async (u) => (await chrome.tabs.query({ url: u + '*' }))[0].active", self.site_url("/p/spawned")), "it took the place of Yarik's tab")
+        self.assertFalse(self.cmd(agent=B, op="text", selector="h1", tab=r["tab"])["ok"])
+        self.spawn(path="/p/second")
+        self.spawn(B)
+        self.assertEqual(self.titles(), [("proj-a", 2), ("proj-b", 1)])
+        colors = {g["color"] for g in self.chrome()}
+        self.assertTrue(len(colors) == 2 and "grey" not in colors, colors)
+
+    def test_open_forms(self):
+        r = self.spawn(active=True, group="разбор")
+        self.assertTrue(self.worker("async (u) => (await chrome.tabs.query({ url: u + '*' }))[0].active", self.site_url("/p/spawned")))
+        self.assertEqual(self.titles(), [("proj-a: разбор", 1)])
+        self.assertEqual(self.cmd(agent=A, op="open", url="/p/relative")["data"]["title"], "relative")
+        for url in ("chrome://settings", "javascript:alert(1)", "example.com", ""):
+            self.assertIn("full", self.cmd(agent=A, op="open", url=url)["error"])
+        cli = self.cmd(op="open", url=self.site_url("/p/cli"))  # no session: shared, bound to nobody, in no group
+        self.assertNotIn("bound", self.tabs()[cli["tab"]])
+        self.assertEqual(self.titles(), [("proj-a", 1), ("proj-a: разбор", 1)])
+        self.assertTrue(r["tab"] in self.tabs())
+
+    def test_many_at_once_make_one_group(self):
+        out = []
+        ths = [threading.Thread(target=lambda i=i: out.append(self.cmd(agent=A, op="open", url=self.site_url(f"/p/n{i}")))) for i in range(6)]
+        [t.start() for t in ths], [t.join() for t in ths]
+        self.assertTrue(all(r["ok"] and r["data"]["loaded"] for r in out), out)
+        self.assertEqual(sorted(r["data"]["title"] for r in out), [f"n{i}" for i in range(6)])
+        self.assertEqual(self.titles(), [("proj-a", 6)])
+
+    def test_close(self):
+        mine, other = self.spawn()["tab"], self.spawn(B)["tab"]
+        free = self.share(self.open(self.site_url("/p/yarik")))
+        for tab in (other, free, "tnone"):
+            r = self.cmd(agent=A, op="close", tabs=[mine, tab])
+            self.assertFalse(r["ok"], r)
+            self.assertIn("nothing was done", r["error"])
+        self.assertFalse(self.cmd(agent=A, op="close", tab=mine)["ok"])
+        self.assertEqual(set(self.tabs()), {mine, other, free})
+        r = self.cmd(agent=A, op="close", tabs=[mine])
+        self.assertEqual(r["data"], {"closed": [mine]})
+        self.assertEqual(set(self.tabs()), {other, free})
+        self.assertEqual(self.titles(), [("proj-b", 1)])
+
+    def test_close_a_page_that_never_loaded(self):
+        dead = f"http://127.0.0.1:{free_port()}/"
+        r = self.cmd(agent=A, op="open", url=dead, timeout=8)
+        self.assertEqual((r["ok"], r["data"]["loaded"]), (True, False), r)
+        self.assertEqual(self.cmd(agent=A, op="close", tabs=r["tab"])["data"]["closed"], [r["tab"]])
+
+    def test_close_a_page_that_asks(self):
+        tab = self.spawn(path="/asks", active=True)["tab"]
+        page = self.page_of(tab)
+        asked, out = [], {}
+        page.on("dialog", lambda d: (asked.append(d.type), d.dismiss() if len(asked) == 1 else d.accept()))  # «Остаться», then «Покинуть»
+        page.click("#b")  # Chrome asks only on a page that was used
+        th = threading.Thread(target=lambda: out.update(self.cmd(agent=A, op="close", tabs=[tab])))
+        th.start()
+        while th.is_alive():
+            self.admin.wait_for_timeout(50)
+        self.assertEqual((asked, out["data"]["closed"], out["data"]["left"]), (["beforeunload"], [], [tab]))
+        self.assertIn(tab, self.tabs())
+
+    def test_group(self):
+        page, loose = self.open(self.site_url("/p/one")), self.open(self.site_url("/p/two"))
+        tab, free = self.share(page), self.share(loose)
+        self.assertFalse(self.cmd(agent=A, op="group")["ok"])  # none of these is its tab
         self.bind(page, A, "proj-a")
-        out = {}
-        with self.ctx.expect_page() as p:
-            th = threading.Thread(target=lambda: out.update(self.cmd(agent=A, op="open", url="/p/byclaude", tab=tab)))
-            th.start()
-        self.addCleanup(p.value.close)
-        self.ready(p.value)
-        th.join()
-        self.assertTrue(out["ok"], out)
-        self.assertEqual(out["data"]["tab"], self.tab_id(p.value))
-        self.assertTrue(wait_for(lambda: (self.tabs().get(out["data"]["tab"]) or {}).get("bound", {}).get("session") == A))
+        self.assertTrue(wait_for(lambda: "bound" in self.tabs()[tab]))
+        self.assertEqual(self.titles(), [])  # a tab Yarik bound moves nowhere by itself
+        r = self.cmd(agent=A, op="group")
+        self.assertEqual((r["data"]["group"], r["data"]["tabs"]), ("proj-a", [tab]), r)
+        self.assertFalse(self.cmd(agent=A, op="group", tabs=[free])["ok"])
+        self.assertFalse(self.cmd(op="group", tabs=[tab])["ok"])  # no session, no name
+        r = self.cmd(agent=A, op="group", tabs=[tab], group="тесты")
+        self.assertEqual(r["data"]["group"], "proj-a: тесты")
+        self.assertEqual(self.titles(), [("proj-a: тесты", 1)])
+
+    def test_yariks_name_of_a_group_stays(self):
+        self.spawn()
+        self.worker("async () => { const [g] = await chrome.tabGroups.query({}); await chrome.tabGroups.update(g.id, { title: 'моё' }); }")
+        self.assertEqual(self.spawn()["data"]["group"], "моё")
+        self.assertEqual(self.titles(), [("моё", 2)])
+        self.worker("async () => { const t = await chrome.tabs.query({}); await chrome.tabs.ungroup(t.filter((x) => x.groupId !== -1).map((x) => x.id)); }")
+        self.spawn()
+        self.assertEqual(self.titles(), [("proj-a", 1)])
+
+    def test_a_renamed_session_renames_its_group(self):
+        self.spawn()
+        self.api("POST", "/api/tabs/rename", {"kind": "origin", "id": A, "label": "Главная"})
+        self.addCleanup(lambda: self.api("POST", "/api/tabs/rename", {"kind": "origin", "id": A, "label": ""}))
+        self.spawn()
+        self.assertEqual(self.titles(), [("Главная", 2)])
+
+    def test_a_link_from_its_tab_stays_in_the_group(self):
+        r = self.spawn(active=True)
+        page = self.page_of(r["tab"])
+        kid = new_tab(self, lambda: page.click("#blank"))
+        self.assertTrue(wait_for(lambda: (self.tabs().get(self.tab_id(kid)) or {}).get("bound", {}).get("session") == A))
+        self.assertEqual(self.titles(), [("proj-a", 2)])
+        self.cmd(agent=A, op="close", tabs=[r["tab"]])
+        self.spawn()
+        self.assertEqual(self.titles(), [("proj-a", 2)])
+
+    def test_after_stops_and_restarts(self):
+        self.spawn()
+        with self.subTest("Chrome stopped the worker"):
+            self.stop_worker()
+            t = time.time()
+            self.spawn(timeout=40)
+            print(f"open after the worker was stopped: {time.time() - t:.1f} s")
+        with self.subTest("the server was restarted"):
+            self.kill_server()
+            type(self).boot_server()
+            self.assertTrue(wait_for(lambda: len(self.api("GET", "/api/origins")["origins"]) >= 2))
+            t = time.time()
+            self.spawn(timeout=40)
+            print(f"open after a restart of the server: {time.time() - t:.1f} s")
+        with self.subTest("the extension was reloaded"):
+            self.reload_extension()
+            self.spawn(timeout=40)
+        self.assertEqual(self.titles(), [("proj-a", 4)])
 
 
 class Commands(ExtTest):

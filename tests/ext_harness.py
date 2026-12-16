@@ -223,12 +223,15 @@ class ExtTest(unittest.TestCase):
     @classmethod
     def worker(cls, js, arg=None):
         """Evaluate in the extension's service worker (the newest one: a reload or a stop makes a new one)."""
-        for sw in reversed(cls.ctx.service_workers):
-            try:
-                return sw.evaluate(js, arg)
-            except Exception:  # noqa: BLE001 - a dead worker's handle
-                continue
-        raise RuntimeError("no service worker")
+        why = ""
+        for _ in range(50):
+            for sw in reversed(cls.ctx.service_workers):
+                try:
+                    return sw.evaluate(js, arg)
+                except Exception as e:  # noqa: BLE001 - a dead worker's handle
+                    why = e
+            cls.admin.wait_for_timeout(100)  # Playwright hears of a new worker only while it runs
+        raise RuntimeError(f"no service worker: {why}")
 
     def stop_worker(self):
         """Stops the extension's service worker, as Chrome does with an idle one."""
