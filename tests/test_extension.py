@@ -260,9 +260,8 @@ class Browser(ExtTest):
         with self.subTest("the server was restarted"):
             self.kill_server()
             type(self).boot_server()
-            self.assertTrue(wait_for(lambda: len(self.api("GET", "/api/origins")["origins"]) >= 2))
             t = time.time()
-            self.spawn(timeout=40)
+            self.assertEqual(self.spawn(timeout=40)["data"]["group"], "proj-a")  # the session has not said hello to it yet
             print(f"open after a restart of the server: {time.time() - t:.1f} s")
         with self.subTest("the extension was reloaded"):
             self.reload_extension()
@@ -498,6 +497,23 @@ class Corner(ExtTest):
         page.mouse.click(1280 - 12 - 34 - 6 - 17, 800 - 12 - 17)  # 🔗
         page.wait_for_selector(".ec-bindpop")
         self.assertTrue(wait_for(lambda: "proj-a" in page.inner_text(".ec-bindpop")), page.inner_text(".ec-bindpop"))
+
+    def test_styles_come_late(self):
+        """The console's CSS is fetched after its buttons are there: they move into the corner under a mouse that already rests."""
+        page = self.open(self.site_url("/p/latestyles"))
+        self.worker("""() => { const f = self.fetch; self.fetch = async (u, o) => { const r = await f(u, o); if (/[?/](ui|css|style)/.test(String(u))) await new Promise((x) => setTimeout(x, 1500)); return r; };
+            setTimeout(() => { self.fetch = f; }, 6000); }""")
+        page.mouse.move(1200, 780)
+        time.sleep(0.4)
+        page.mouse.click(1280 - 12 - 17, 800 - 12 - 17)  # ⋮
+        page.wait_for_selector("#ec-dotsmenu", state="attached")
+        page.keyboard.press("Escape")
+        page.mouse.click(900, 5)  # a focused button is shown anyway
+        page.mouse.move(1220, 740)
+        self.assertNotEqual(page.evaluate("() => getComputedStyle(document.querySelector('.ec-cluster')).position"), "fixed", "the styles were not late")
+        page.wait_for_function("() => getComputedStyle(document.querySelector('.ec-cluster')).position === 'fixed'")
+        time.sleep(1)  # unstyled they are opaque and fade from there
+        self.assertEqual(self.seen(page), {"✳": 1, "🔗": 1, "⋮": 1})
 
     def test_worker_is_slow(self):
         """A busy computer: Chrome runs the worker at idle priority and it may not answer for seconds. The buttons do not wait for it."""

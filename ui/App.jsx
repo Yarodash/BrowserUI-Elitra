@@ -1781,7 +1781,10 @@ function Dots({ s, store, tasks, isFull, setFull, onChat, dotState, sub, onDraw,
     const out = () => { x = -9999; y = -9999; if (!raf) raf = requestAnimationFrame(check); };
     win.addEventListener('pointermove', mv, { passive: true });
     DOC.documentElement.addEventListener('mouseleave', out);
-    return () => { win.removeEventListener('pointermove', mv); DOC.documentElement.removeEventListener('mouseleave', out); cancelAnimationFrame(raf); clearTimeout(hideT); };
+    // the stylesheet comes after the cluster and moves it into the corner, maybe under a mouse that rests there
+    const ro = new win.ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(check); });
+    if (clusterRef.current) ro.observe(clusterRef.current);
+    return () => { ro.disconnect(); win.removeEventListener('pointermove', mv); DOC.documentElement.removeEventListener('mouseleave', out); cancelAnimationFrame(raf); clearTimeout(hideT); };
   }, []);
   useEffect(() => {
     if (!open) return undefined;

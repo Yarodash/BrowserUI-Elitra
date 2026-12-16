@@ -1979,10 +1979,17 @@ def draw_shot(tab):
         return {"ok": False, "error": str(e)[:200]}
 
 
+SERVER_START = time.time()
+
+
 def session_info(sid):
-    """Name and colour of a session as its console tab shows them: the bridge names the session's tab group in Chrome with them."""
-    o = next((o for o in origins_info() if o["id"] == sid), None)
-    return {"label": o["label"] or o["folder"], "hue": o["hue"]} if o else {}
+    """Name and colour of a session as its console tab shows them: the bridge names the session's tab group in Chrome with them.
+    A server that has just started does not know the sessions yet (each says hello every 10 s): it waits for this one."""
+    while True:
+        o = next((o for o in origins_info() if o["id"] == sid), None)
+        if o or time.time() > SERVER_START + 15:
+            return {"label": o["label"] or o["folder"], "hue": o["hue"]} if o else {}
+        time.sleep(0.3)
 
 
 def start_bridge():
