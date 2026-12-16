@@ -375,10 +375,10 @@ const CSS = /* css */ `/*@elitra-css*/
 @media (prefers-reduced-motion: reduce) { .ecz .ecz-on, .ecz .ecz-kid { animation: none; } }
 @keyframes ecv-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ecv { animation-duration: .01s; transition: none; } }
-.ecr .ecr-seg { cursor: pointer; outline: none; animation: ecr-in .18s cubic-bezier(.2,.9,.3,1.3) backwards; animation-delay: calc(var(--i, 0) * 30ms); transform-box: view-box; transform-origin: 0 0; }
+.ecr .ecr-seg { cursor: pointer; outline: none; animation: ecr-in .18s cubic-bezier(.2,.9,.3,1.3) backwards; transform-box: view-box; transform-origin: 0 0; }
 .ecr.ecr-leave { pointer-events: none; }
-.ecr.ecr-leave .ecr-seg, .ecr.ecr-leave .ecr-mid { pointer-events: none; animation: ecr-out .2s cubic-bezier(.5,0,.9,.4) both; animation-delay: calc((3 - var(--i, 1.5)) * 25ms); }
-.ecr.ecr-leave .ecr-mid { transform-box: view-box; transform-origin: 0 0; animation-delay: 70ms; }
+.ecr.ecr-leave .ecr-seg, .ecr.ecr-leave .ecr-mid { pointer-events: none; animation: ecr-out .2s cubic-bezier(.5,0,.9,.4) both; }
+.ecr.ecr-leave .ecr-mid { transform-box: view-box; transform-origin: 0 0; animation-delay: 40ms; }
 .ecr.ecr-leave .ecr-seg.ecr-popped { animation: none; }
 .ecr .ecr-popped .ecr-orb-in { animation: ecr-pop .3s cubic-bezier(.2,.7,.3,1) forwards; }
 .ecr .ecr-popped .ecr-txt { animation: ecr-out .15s ease-in both; }
@@ -2276,7 +2276,7 @@ function Menu({ menu, s, draft, store, onClose, onNative, onDraft, elRef, onCent
   const setDrawing = (v) => { setDrawingState(v); if (onDrawing) onDrawing(v); };
   const [barEl, setBarEl] = useState(null);
   const drawApi = useRef(null);
-  const [waitRegion, setWaitRegion] = useState(!!menu.pickFirst);  // «Регион» orb: hidden until the rectangle is drawn
+  const [waitRegion, setWaitRegion] = useState(!!menu.pickFirst);  // right Alt: hidden until the rectangle is drawn
   const [regionFull, setRegionFull] = useState(false);  // the region is blown up to the whole screen: this window steps aside (fades out)
   const [regionRect, setRegionRect] = useState(() => {  // the chosen region on the screen: the window goes beside it (menu.rect: the object's box, chosen from the start)
     const r = menu.rect;
@@ -2528,7 +2528,8 @@ function ContextMenuHost({ s, store }) {
       if ((e.composedPath ? e.composedPath() : [e.target]).some((n) => n && n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-elitra-nomenu'))) return;
       if (e.target && e.target.closest && e.target.closest('[data-ec-draw]')) return;  // drawing over the page: the overlay handles it, the window stays
       if (e.target && e.target.closest && e.target.closest('.ec-term-box')) return;  // a terminal: the browser's menu (copy / paste)
-      if (!store.getState().connected) return;  // writing to Claude works from every tab, bound or not (the binding is only about the tab's events)
+      const { connected, ready } = store.getState();
+      if (!connected || !ready) return;  // not ready: our CSS is still on its way. Writing to Claude works from every tab, bound or not (the binding is only about the tab's events)
       if (cur.current && inside(e.target) && e.target.closest && e.target.closest('textarea,input')) return;  // our own text field (paste…): the browser's menu, ours stays
       if (cur.current) {
         // right-click again within 100 px of the last one (or Shift+right-click): the browser's menu opens and ours goes away
@@ -2540,14 +2541,14 @@ function ContextMenuHost({ s, store }) {
       } else if (e.shiftKey || Date.now() < bypass.current) { bypass.current = 0; return; }
       e.preventDefault();
       e.stopImmediatePropagation();  // the site's own right-click menu (Gmail rows…) must not open under ours
-      // first the radial menu (ui Radial below); its bottom petal opens the prompt menu at the same spot
+      // the radial menu (Radial below)
       cur.current = { id: ++idSeq.current, x: e.clientX, y: e.clientY, ctx: describe(e.target, e.clientX, e.clientY), radial: true };
       setMenu(cur.current);
     };
     const onDown = (e) => {
       if (!cur.current || inside(e.target) || (e.target.closest && e.target.closest('[data-ec-draw], .ecz')) || e.button !== 0) return;
       if (!cur.current.radial) return;  // the prompt window: an outside click = up to the container (ZonePicker); it closes by ✕ / Esc / right-click
-      e.preventDefault(); e.stopImmediatePropagation();  // anywhere but the 4 buttons closes the radial menu (close() guards the clicks after it)
+      e.preventDefault(); e.stopImmediatePropagation();  // anywhere but its buttons closes the radial menu (close() guards the clicks after it)
       close();
     };
     // Esc with our menu open (radial, prompt, region pick, drawing) closes it and goes NO further (asked 2026-12-12): window capture,
@@ -2585,9 +2586,7 @@ function ContextMenuHost({ s, store }) {
     const m = cur.current;
     if (!m) return;
     if (k === 'prompt') { const a = radialAt(m); setVc({ x: a.x, y: a.y, drawing: false }); cur.current = { ...m, id: ++idSeq.current, radial: false }; setMenu(cur.current); return; }
-    if (k === 'draw' || k === 'region') {  // region: the rectangle first, the window shows up beside it after
-      setVc((v) => ({ ...v, drawing: true })); cur.current = { ...m, id: ++idSeq.current, radial: false, draw: true, pickFirst: k === 'region' }; setMenu(cur.current); return;
-    }
+    if (k === 'draw') { setVc((v) => ({ ...v, drawing: true })); cur.current = { ...m, id: ++idSeq.current, radial: false, draw: true }; setMenu(cur.current); return; }
     popKey.current = k;
     close();
     document.dispatchEvent(new CustomEvent('elitra-console-toggle'));  // the console window lives in browser/mount.js
@@ -2633,8 +2632,8 @@ function Vignette({ x, y, leaving, block, press }) {
   return createPortal(<div className={'ecv' + (block ? ' ecv-block' : '') + (press ? ' ecv-press' : '') + (leaving ? ' ecv-out' : '')} style={{ '--vx': Math.round(x) + 'px', '--vy': Math.round(y) + 'px' }} />, pageHost());
 }
 
-// The right-click radial menu: 4 round Windows 7 (Aero) style buttons in a cross around the cursor (arrow keys pick them too, Esc and
-// the centre close).
+// The right-click radial menu: two round Windows 7 (Aero) style buttons, on both sides of the cursor (arrow keys pick them too, Esc
+// and the centre close).
 // the orbs' glyphs: small filled pictures on a 24x24 grid (drawn 30 px wide on the orb)
 const W = '#fff';
 const GLYPH = {
@@ -2655,14 +2654,6 @@ const GLYPH = {
       <path d="M17.2 8.6a4.6 4.6 0 0 1 0 6.6 M20 5.8a8.6 8.6 0 0 1 0 12.2" stroke={W} strokeWidth="2.2" strokeLinecap="round" fill="none" />
     </g>
   ),
-  region: (  // a crop frame over a picture: choose a region first
-    <g>
-      <rect x="5.6" y="5.6" width="12.8" height="12.8" rx="1.2" fill="#ffffff2e" stroke={W} strokeWidth="1.6" strokeDasharray="2.6 2" />
-      <path d="M2 6.4V2h4.4 M17.6 2H22v4.4 M22 17.6V22h-4.4 M6.4 22H2v-4.4" stroke={W} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <path d="M8 16l2.8-3.4 2 2.2 1.6-1.8L17 16z" fill={W} />
-      <circle cx="14.4" cy="9.4" r="1.4" fill={W} />
-    </g>
-  ),
   console: (  // a terminal window: title bar, dark screen, green prompt
     <g>
       <rect x="2.2" y="3.6" width="19.6" height="16.8" rx="2.6" fill="#141a26" stroke={W} strokeWidth="1.6" />
@@ -2674,20 +2665,27 @@ const GLYPH = {
   ),
 };
 const CONSOLE_OFF = ['#d5dde8', '#6a7a92', '#36404f'];  // the console orb while the console is closed: slate (open = bright blue)
-const PETALS = [  // c: the orb's light / dark / rim colour; no captions: draw on top, region below, console left
-  { k: 'draw', label: 'Рисовать', tip: 'Рисовать, писать на странице и отправить Claude (правый Alt)', a: -90, key: 'ArrowUp', c: ['#ff9be4', '#d1239f', '#86105f'] },
-  { k: 'region', label: 'Регион', tip: 'Сначала обвести регион, потом окно рисования', a: 90, key: 'ArrowDown', c: ['#a3f08f', '#2a9d2a', '#16641a'] },
-  { k: 'console', label: 'Консоль', tip: 'Открыть / свернуть консоль (правый Ctrl)', a: 180, key: 'ArrowLeft', c: ['#9fd8ff', '#1f6fd1', '#123f80'] },
+const PETALS = [  // c: the orb's light / dark / rim colour; no captions: the console left, drawing right (right Alt: a region first)
+  { k: 'console', label: 'Консоль', c: ['#9fd8ff', '#1f6fd1', '#123f80'] },
+  { k: 'draw', label: 'Рисовать', c: ['#ff9be4', '#d1239f', '#86105f'] },
 ];
-const ORB_R = 28, ORB_GAP = 3, ORB_D = Math.round((2 * ORB_R + ORB_GAP) / Math.SQRT2), ORB_S = ORB_D + ORB_R + 34;  // orb radius, gap between neighbours, centre distance, half box
-const radialAt = (m) => ({ x: Math.min(Math.max(m.x, ORB_S), innerWidth - ORB_S), y: Math.min(Math.max(m.y, ORB_S), innerHeight - ORB_S) });  // all on screen
+const ORB_R = 28, MID_R = 13, ORB_D = ORB_R + MID_R + 5, ORB_W = ORB_D + ORB_R, ORB_M = 10;  // orb and centre radius, centre distance (5 px between them), half length, margin to the window's edge
+// All on screen, and never an orb under the resting cursor (a second click there would press it): a row, at a side of the window a column,
+// in a corner of it an angle. dirs: where the console's orb and the drawing one stand from the cross.
+function radialAt(m) {
+  const w = DOC.documentElement.clientWidth, h = innerHeight, near = ORB_W + ORB_M, edge = ORB_R + ORB_M;
+  const inward = (v, max) => (v < near ? 1 : v > max - near ? -1 : 0), ix = inward(m.x, w), iy = inward(m.y, h);
+  const dirs = !ix ? [[-1, 0], [1, 0]] : !iy ? [[0, -1], [0, 1]] : [[0, iy], [ix, 0]];
+  return { dirs, x: Math.min(Math.max(m.x, edge), w - edge), y: Math.min(Math.max(m.y, edge), h - edge) };
+}
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 function Radial({ menu, elRef, onPick, onClose, consoleOpen }) {
-  // glossy Aero orbs (top / bottom / left) on one radius around the cursor, 3 px between neighbours; the centre closes
-  const { x: cx, y: cy } = radialAt(menu);
+  // glossy Aero orbs on both sides of the cursor; the centre closes
+  const { x: cx, y: cy, dirs } = radialAt(menu);
   useEffect(() => {
     if (menu.leaving) return undefined;
     const onKey = (e) => {
-      const p = PETALS.find((x) => x.key === e.key);
+      const to = ARROWS[e.key], p = to && PETALS[dirs.findIndex((d) => d[0] === to[0] && d[1] === to[1])];
       if (!p) return;
       e.preventDefault(); e.stopPropagation();
       onPick(p.k);
@@ -2695,14 +2693,11 @@ function Radial({ menu, elRef, onPick, onClose, consoleOpen }) {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onPick, menu.leaving]);
-  const S = ORB_S;
-  const petals = PETALS.map((p) => (p.k !== 'console' ? p : consoleOpen
-    ? { ...p, label: 'Свернуть', tip: 'Консоль открыта: свернуть её (правый Ctrl)' }
-    : { ...p, c: CONSOLE_OFF, label: 'Консоль', tip: 'Консоль закрыта: открыть её (правый Ctrl)' }));
+  const petals = PETALS.map((p) => (p.k !== 'console' ? p : consoleOpen ? { ...p, label: 'Свернуть' } : { ...p, c: CONSOLE_OFF }));
   return (<>
     {createPortal(
     <div className={'ecr' + (menu.leaving ? ' ecr-leave' : '')} ref={elRef} style={{ left: cx, top: cy }} onContextMenu={(e) => e.preventDefault()}>
-      <svg className="ecr-ring" data-con={consoleOpen ? 'on' : 'off'} width={S * 2} height={S * 2} viewBox={`${-S} ${-S} ${S * 2} ${S * 2}`} style={{ left: -S, top: -S }}>
+      <svg className="ecr-ring" data-con={consoleOpen ? 'on' : 'off'} width={ORB_W * 2} height={ORB_W * 2} viewBox={`${-ORB_W} ${-ORB_W} ${ORB_W * 2} ${ORB_W * 2}`} style={{ left: -ORB_W, top: -ORB_W }}>
         <defs>
           {petals.map((p) => (
             <radialGradient key={p.k} id={'ecr-b-' + p.k} cx=".5" cy=".28" r=".8">
@@ -2712,36 +2707,33 @@ function Radial({ menu, elRef, onPick, onClose, consoleOpen }) {
           <linearGradient id="ecr-gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".75" /><stop offset="1" stopColor="#fff" stopOpacity=".05" /></linearGradient>
         </defs>
         <g className="ecr-mid" onClick={(e) => { e.stopPropagation(); onClose(); }}>
-          <circle r={ORB_D - ORB_R - 1.5} />
+          <circle r={MID_R} />
           <path d="M-3.5 -3.5L3.5 3.5M3.5 -3.5L-3.5 3.5" />
         </g>
-        {petals.map((p, i) => {
-          const t = (p.a * Math.PI) / 180, x = Math.round(ORB_D * Math.cos(t)), y = Math.round(ORB_D * Math.sin(t));
-          return (
-            <g key={p.k} className={'ecr-seg' + (menu.pop === p.k ? ' ecr-popped' : '')} role="button" tabIndex={0} aria-label={p.label} style={{ '--i': i }}
-              onClick={(e) => { e.stopPropagation(); onPick(p.k); }}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(p.k); } }}>
-              <g className="ecr-orb" transform={`translate(${x} ${y})`}>
-                <g className="ecr-orb-in">
-                  <circle className="ecr-face" r={ORB_R} fill={`url(#ecr-b-${p.k})`} stroke={p.c[2]} />
-                  <circle r={ORB_R - 1.5} fill="none" stroke="rgba(255,255,255,.55)" />
-                  <ellipse cx="0" cy={-ORB_R * 0.45} rx={ORB_R * 0.72} ry={ORB_R * 0.42} fill="url(#ecr-gl)" />
-                  <g className="ecr-glyph" transform="translate(-15.6 -15.6) scale(1.3)">{GLYPH[p.k]}</g>
-                </g>
-                {menu.pop === p.k ? (  // the pop: a ring and sparks flying out
-                  <g className="ecr-burst">
-                    <circle className="ecr-ring2" r={ORB_R} stroke={p.c[1]} />
-                    {Array.from({ length: 10 }, (_, j) => {
-                      const t2 = (j / 10) * Math.PI * 2, d = ORB_R + 22 + (j % 3) * 7;
-                      return <circle key={j} className="ecr-spark" r={j % 2 ? 2.6 : 3.6} fill={j % 3 ? p.c[0] : p.c[1]}
-                        style={{ '--dx': (Math.cos(t2) * d).toFixed(1) + 'px', '--dy': (Math.sin(t2) * d).toFixed(1) + 'px' }} />;
-                    })}
-                  </g>
-                ) : null}
+        {petals.map((p, i) => (
+          <g key={p.k} className={'ecr-seg' + (menu.pop === p.k ? ' ecr-popped' : '')} role="button" tabIndex={0} aria-label={p.label}
+            onClick={(e) => { e.stopPropagation(); onPick(p.k); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(p.k); } }}>
+            <g className="ecr-orb" transform={`translate(${dirs[i].map((d) => d * ORB_D).join(' ')})`}>
+              <g className="ecr-orb-in">
+                <circle className="ecr-face" r={ORB_R} fill={`url(#ecr-b-${p.k})`} stroke={p.c[2]} />
+                <circle r={ORB_R - 1.5} fill="none" stroke="rgba(255,255,255,.55)" />
+                <ellipse cx="0" cy={-ORB_R * 0.45} rx={ORB_R * 0.72} ry={ORB_R * 0.42} fill="url(#ecr-gl)" />
+                <g className="ecr-glyph" transform="translate(-15.6 -15.6) scale(1.3)">{GLYPH[p.k]}</g>
               </g>
+              {menu.pop === p.k ? (  // the pop: a ring and sparks flying out
+                <g className="ecr-burst">
+                  <circle className="ecr-ring2" r={ORB_R} stroke={p.c[1]} />
+                  {Array.from({ length: 10 }, (_, j) => {
+                    const t2 = (j / 10) * Math.PI * 2, d = ORB_R + 22 + (j % 3) * 7;
+                    return <circle key={j} className="ecr-spark" r={j % 2 ? 2.6 : 3.6} fill={j % 3 ? p.c[0] : p.c[1]}
+                      style={{ '--dx': (Math.cos(t2) * d).toFixed(1) + 'px', '--dy': (Math.sin(t2) * d).toFixed(1) + 'px' }} />;
+                  })}
+                </g>
+              ) : null}
             </g>
-          );
-        })}
+          </g>
+        ))}
       </svg>
     </div>, pageHost())}
   </>);
