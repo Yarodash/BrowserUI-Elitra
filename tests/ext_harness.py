@@ -198,6 +198,10 @@ class ExtTest(unittest.TestCase):
         assert f"bridge: {cls.bport}, elitra: {cls.port}" in (cls.ext / "bg" / "net.js").read_text(encoding="utf-8")
         cls.pw = sync_playwright().start()
         cls.addClassCleanup(cls.pw.stop)
+        cls.launch()
+
+    @classmethod
+    def launch(cls):
         cls.ctx = cls.pw.chromium.launch_persistent_context(
             str(cls.work / "profile"), executable_path=chromium_exe(), headless=False, viewport=cls.VIEWPORT,
             args=["--headless=new", f"--disable-extensions-except={cls.ext}", f"--load-extension={cls.ext}", *cls.ARGS])

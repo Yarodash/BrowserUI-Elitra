@@ -214,24 +214,121 @@ class Browser(ExtTest):
         tab, free = self.share(page), self.share(loose)
         self.assertFalse(self.cmd(agent=A, op="group")["ok"])  # none of these is its tab
         self.bind(page, A, "proj-a")
-        self.assertTrue(wait_for(lambda: "bound" in self.tabs()[tab]))
-        self.assertEqual(self.titles(), [])  # a tab Yarik bound moves nowhere by itself
+        self.grouped(("proj-a", 1))
         r = self.cmd(agent=A, op="group")
         self.assertEqual((r["data"]["group"], r["data"]["tabs"]), ("proj-a", [tab]), r)
         self.assertFalse(self.cmd(agent=A, op="group", tabs=[free])["ok"])
         self.assertFalse(self.cmd(op="group", tabs=[tab])["ok"])  # no session, no name
+        self.assertFalse(self.cmd(agent=A, op="group", group="тесты")["ok"])  # which ones?
         r = self.cmd(agent=A, op="group", tabs=[tab], group="тесты")
         self.assertEqual(r["data"]["group"], "proj-a: тесты")
+        time.sleep(1)  # it is in a group of its session: nobody moves it back
         self.assertEqual(self.titles(), [("proj-a: тесты", 1)])
+        self.assertEqual(self.cmd(agent=A, op="group", tabs=[tab])["data"]["group"], "proj-a")
+        self.grouped(("proj-a", 1))
+
+    def grouped(self, *want):
+        wait_for(lambda: self.titles() == list(want), 5)
+        self.assertEqual(self.titles(), list(want))
+
+    def unbind(self, page):
+        """The console's «Отвязать» (a real click, then cb-unbind)."""
+        page.mouse.click(900, 5)
+        page.evaluate("""() => new Promise((res) => { window.addEventListener('cb-unbind-result', res, { once: true });
+            window.dispatchEvent(new CustomEvent('cb-unbind', { detail: '{}' })); })""")
+
+    def test_binding_moves_the_tab_into_the_group(self):
+        one, two = self.open(self.site_url("/p/one")), self.open(self.site_url("/p/two"))
+        self.bind(one, A, "a label of the page")  # no group yet: it is made, with the session's own name and colour
+        self.grouped(("proj-a", 1))
+        self.assertNotEqual(self.chrome()[0]["color"], "grey")
+        self.bind(two, A)
+        self.grouped(("proj-a", 2))
+        self.spawn()  # Claude's own tabs join the same one
+        self.grouped(("proj-a", 3))
+        self.bind(two, B)
+        self.grouped(("proj-a", 2), ("proj-b", 1))
+        self.bind(two, B)  # again the same
+        self.grouped(("proj-a", 2), ("proj-b", 1))
+        self.unbind(two)
+        self.grouped(("proj-a", 2))
+        self.badge(one, "Забрать")
+        self.grouped(("proj-a", 1))
+        for page, name in ((one, "one"), (two, "two")):  # out of the group, still open, not reloaded
+            self.assertEqual((page.is_closed(), page.title(), self.attr(page, "shared")), (False, name, "0"))
+        self.bind(one, A)
+        self.grouped(("proj-a", 2))
+
+    ASK = "async (u) => { const [t] = await chrome.tabs.query({ url: u + '*' }); "
+
+    def test_the_binding_alone_decides(self):
+        """Bound to a session = in its group, not bound = not in it, whatever moves the tab by hand."""
+        page, other = self.open(self.site_url("/p/mine")), self.open(self.site_url("/p/other"))
+        self.bind(page, A)
+        self.grouped(("proj-a", 1))
+        with self.subTest("taken out of the group"):
+            self.worker(self.ASK + "await chrome.tabs.ungroup(t.id); }", self.site_url("/p/mine"))
+            self.grouped(("proj-a", 1))
+        with self.subTest("put into a group of Yarik's"):
+            self.worker("""async (urls) => { const ids = []; for (const u of urls) ids.push((await chrome.tabs.query({ url: u }))[0].id);
+                await chrome.tabGroups.update(await chrome.tabs.group({ tabIds: ids }), { title: 'моё' }); }""", [self.site_url("/p/mine"), self.site_url("/p/other")])
+            self.grouped(("proj-a", 1), ("моё", 1))
+        with self.subTest("a tab that is not bound, dropped into the session's group"):
+            self.worker(self.ASK + "const [g] = await chrome.tabGroups.query({ title: 'proj-a' }); await chrome.tabs.group({ groupId: g.id, tabIds: [t.id] }); }", self.site_url("/p/other"))
+            self.assertEqual(self.titles(), [("proj-a", 2)])
+            self.grouped(("proj-a", 1))
+            self.assertEqual((other.is_closed(), self.attr(other, "shared")), (False, "0"))
+        with self.subTest("a blank tab opened inside the group"):
+            self.worker(self.ASK + "await chrome.tabs.group({ groupId: t.groupId, tabIds: [(await chrome.tabs.create({ url: 'about:blank' })).id] }); }", self.site_url("/p/mine"))
+            self.grouped(("proj-a", 1))
+            self.worker("async () => { for (const t of await chrome.tabs.query({ url: 'about:blank' })) await chrome.tabs.remove(t.id); }")
+        with self.subTest("pinned: Chrome has no pinned tabs in groups; unpinned it is back"):
+            self.worker(self.ASK + "await chrome.tabs.update(t.id, { pinned: true }); }", self.site_url("/p/mine"))
+            time.sleep(1.5)
+            self.assertTrue(self.worker(self.ASK + "return t.pinned; }", self.site_url("/p/mine")))
+            self.worker(self.ASK + "await chrome.tabs.update(t.id, { pinned: false }); }", self.site_url("/p/mine"))
+            self.grouped(("proj-a", 1))
+        with self.subTest("the extension was reloaded: the group is known again"):
+            self.reload_extension()
+            self.ready(page)
+            self.assertEqual(self.titles(), [("proj-a", 1)])
+            self.worker(self.ASK + "await chrome.tabs.ungroup(t.id); }", self.site_url("/p/mine"))
+            self.grouped(("proj-a", 1))
+        self.unbind(page)
+        self.grouped()
+
+    def test_a_group_in_every_window(self):
+        """A tab stays in its window: the session has a group in each one where it has tabs."""
+        self.spawn()
+        url = self.site_url("/p/far")
+        for kind, want in (("popup", [("proj-a", 1)]), ("normal", [("proj-a", 1), ("proj-a", 1)])):  # a popup window has no groups: the binding holds all the same
+            with self.subTest(kind):
+                with self.ctx.expect_page() as p:
+                    self.worker("async ([url, type]) => { await chrome.windows.create({ url, type }); }", [url + "?" + kind, kind])
+                page = self.ready(p.value)
+                win = self.worker(self.ASK + "return t.windowId; }", url + "?" + kind)
+                self.bind(page, A)
+                self.grouped(*want)
+                self.assertEqual(self.tabs()[self.tab_id(page)]["bound"]["session"], A)
+                self.assertEqual(self.worker(self.ASK + "return [t.windowId, t.active]; }", url + "?" + kind), [win, True])
+        with self.subTest("moved to the other window"):
+            self.worker(self.ASK + """const [o] = await chrome.tabs.query({ url: '*://*/p/spawned' }); await chrome.tabs.move(t.id, { windowId: o.windowId, index: -1 }); }""", url + "?normal")
+            self.grouped(("proj-a", 2))
+
+    def test_the_main_console_has_no_group(self):
+        page = self.open(self.site_url("/p/alone"))
+        self.bind(page, "", "main")  # no session: no group
+        time.sleep(0.5)
+        self.assertEqual(self.titles(), [])
 
     def test_yariks_name_of_a_group_stays(self):
         self.spawn()
         self.worker("async () => { const [g] = await chrome.tabGroups.query({}); await chrome.tabGroups.update(g.id, { title: 'моё' }); }")
         self.assertEqual(self.spawn()["data"]["group"], "моё")
         self.assertEqual(self.titles(), [("моё", 2)])
-        self.worker("async () => { const t = await chrome.tabs.query({}); await chrome.tabs.ungroup(t.filter((x) => x.groupId !== -1).map((x) => x.id)); }")
-        self.spawn()
-        self.assertEqual(self.titles(), [("proj-a", 1)])
+        page = self.open(self.site_url("/p/third"))
+        self.bind(page, A)
+        self.grouped(("моё", 3))
 
     def test_a_renamed_session_renames_its_group(self):
         self.spawn()
@@ -267,6 +364,24 @@ class Browser(ExtTest):
             self.reload_extension()
             self.spawn(timeout=40)
         self.assertEqual(self.titles(), [("proj-a", 4)])
+
+
+class BrowserRestart(ExtTest):
+    def test_restored_groups(self):
+        """Chrome started again restores its tab groups, the bindings are gone: our group is dissolved, the tabs stay, Yarik's group too."""
+        self.sessions()
+        page, other = self.open(self.site_url("/p/one")), self.open(self.site_url("/p/two"))
+        self.bind(page, A)
+        self.worker("""async (u) => { const [t] = await chrome.tabs.query({ url: u });
+            await chrome.tabGroups.update(await chrome.tabs.group({ tabIds: [t.id] }), { title: 'моё' }); }""", self.site_url("/p/two"))
+        show = """async () => { const out = {}; for (const t of await chrome.tabs.query({ url: 'http://*/p/*' }))
+            out[t.url.split('/').pop()] = t.groupId === -1 ? '' : (await chrome.tabGroups.get(t.groupId)).title; return out; }"""
+        self.assertTrue(wait_for(lambda: self.worker(show) == {"one": "proj-a", "two": "моё"}, 5), self.worker(show))
+        time.sleep(1)
+        self.ctx.close()
+        type(self).ARGS = ["--restore-last-session"]
+        self.launch()
+        self.assertTrue(wait_for(lambda: self.worker(show) == {"one": "", "two": "моё"}, 10), self.worker(show))
 
 
 class Commands(ExtTest):
@@ -497,6 +612,63 @@ class Corner(ExtTest):
         page.mouse.click(1280 - 12 - 34 - 6 - 17, 800 - 12 - 17)  # 🔗
         page.wait_for_selector(".ec-bindpop")
         self.assertTrue(wait_for(lambda: "proj-a" in page.inner_text(".ec-bindpop")), page.inner_text(".ec-bindpop"))
+
+    def test_right_click_menu(self):
+        """Two round buttons on both sides of the cursor, the cross between them: a row, a column at a side of the window, an angle in its corner.
+        All of it is inside the window and no button lies under the resting cursor (a second click there would press it)."""
+        self.sessions()
+        page = self.open(self.site_url("/plain/menu"))
+        page.evaluate("() => { document.documentElement.style.overflowY = 'scroll'; }")
+        width = page.evaluate("() => document.documentElement.clientWidth")
+        page.keyboard.press("ControlRight")
+        page.wait_for_selector(".elitra-win", state="visible")
+        page.keyboard.press("ControlRight")
+        page.wait_for_selector(".elitra-win", state="hidden")
+        page.mouse.click(500, 300, button="right")  # the CSS may still be on its way: Chrome's own menu then, never ours without its looks
+        self.assertIn(page.evaluate("() => { const e = document.querySelector('.ecr'); return e && getComputedStyle(e).position; }"), (None, "fixed"))
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => getComputedStyle(document.querySelector('.ec-cluster')).position === 'fixed'")
+        page.wait_for_selector(".ecr", state="detached")
+        box = """() => Object.fromEntries([...document.querySelectorAll('.ecr-seg .ecr-face, .ecr-mid circle')].map((e) => { const r = e.getBoundingClientRect();
+            return [e.closest('.ecr-seg')?.getAttribute('aria-label') || '×', [r.x + r.width / 2, r.y + r.height / 2, r.width / 2]]; }))"""
+
+        def menu(x, y):
+            page.mouse.click(x, y, button="right")
+            page.wait_for_selector(".ecr-seg")
+            page.wait_for_function("() => document.querySelector('.ecr-seg').getAnimations().every((a) => a.playState === 'finished')")
+            b = page.evaluate(box)
+            self.assertEqual(set(b), {"Консоль", "×", "Рисовать"})
+            (ax, ay, ar), (mx, my, mr), (bx, by, br) = b["Консоль"], b["×"], b["Рисовать"]
+            if not ((x < 84 or x > width - 84) and (y < 84 or y > 716)):
+                self.assertTrue(abs(ax + bx - 2 * mx) < 0.5 and abs(ay + by - 2 * my) < 0.5, (x, y, b))  # the cross is in the middle
+            for (px, py, pr), (qx, qy, qr) in ((b["Консоль"], b["×"]), (b["Рисовать"], b["×"]), (b["Консоль"], b["Рисовать"])):
+                self.assertGreater(((px - qx) ** 2 + (py - qy) ** 2) ** 0.5, pr + qr + 3)  # they do not touch
+            for cx, cy, r in (b["Консоль"], b["Рисовать"]):
+                self.assertTrue(cx - r >= 0 and cx + r <= width and cy - r >= 0 and cy + r <= 800, (x, y, b))
+                self.assertGreater(((cx - x) ** 2 + (cy - y) ** 2) ** 0.5, r, f"a button under the cursor at {x}, {y}")
+            return b
+
+        def closed():
+            page.wait_for_selector(".ecr", state="detached")
+        b = menu(500, 300)
+        self.assertEqual([round(v) for v in b["×"][:2]], [500, 300])
+        self.assertTrue(b["Консоль"][0] < 500 < b["Рисовать"][0] and round(b["Консоль"][1]) == 300, b)
+        page.mouse.click(500, 300)
+        closed()
+        for x in (1, 30, 80, 90, 640, width - 90, width - 80, width - 2):
+            for y in (1, 60, 400, 740, 799):
+                menu(x, y)
+                page.keyboard.press("Escape")
+                closed()
+        menu(500, 300)
+        page.keyboard.press("ArrowRight")
+        page.wait_for_selector("[data-ec-draw]")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("[data-ec-draw]", state="detached")
+        time.sleep(0.8)
+        x, y, _ = menu(500, 300)["Консоль"]
+        page.mouse.click(x, y)
+        page.wait_for_selector(".elitra-win", state="visible")
 
     def test_styles_come_late(self):
         """The console's CSS is fetched after its buttons are there: they move into the corner under a mouse that already rests."""

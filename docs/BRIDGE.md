@@ -212,6 +212,7 @@ attribute = not bound). Two icon buttons:
   gets «чекни вкладку tXXXX (url)» (its `elitra_link` watches the tab = `watch_tab`), the session bound before gets
   «отпусти вкладку tXXXX (…)» (`mcp/tab_events.py` drops the tab = `unwatch_tab`). «Отвязать» = `cb-unbind`: the session is
   released and the tab is taken back (= «Забрать», which also clears the binding). The badge's ▾ menu binds the same way.
+  The tab is in the session's Chrome tab group exactly as long as it is bound («Claude's own tabs» below).
   Binding does not change what the console shows; a click on a session tab only views that session (in this browser tab).
 - 🔔 at the right end of the session tabs: this tab's «События в консоль» (above); the switch for all tabs stays the ⋮ tile.
 The binding is about the tab, both ways (the tab's user events go to the session; only that session works with the tab, see
@@ -243,8 +244,12 @@ A session opens tabs itself, nothing has to be shared for it: MCP `open_tab(url,
   session's tabs are, else in the one used last; `active` brings it to the front. The answer `{tab, url, title, group, loaded}` comes once the page is there, so the next
   command can use it; `loaded: false`: it did not load within 15 s (the tab is there and can be closed). Only `http(s)://` and `file:///`.
 - **Close**: only tabs bound to the session, all or none of the list. A page that asks whether to leave it stays open until Yarik answers (`left`).
-- **Group**: the tabs given, else all of the session's that are in no group. `group` = a further group, titled «session: group». A tab
-  Yarik bound moves only by this op, never by itself. A group Yarik renamed keeps that name; links opened from its tabs join it.
+- **The binding decides** (`settle()` in `browser.js`): a tab bound to a session is in that session's group, always and only then, whoever bound it
+  (🔗, `open_tab`, a link from a bound tab). No group yet: it is made. «Отвязать» / «Забрать»: the tab leaves the group and stays open. Moved by
+  hand against this, it goes back (a bound tab dragged out, another tab dropped in). A group lives in one window, so a session has one in each
+  window with its tabs. Only a pinned tab is outside: Chrome has none in groups; unpinned it joins. After a browser start nothing is bound, so
+  the groups Chrome restores are dissolved, their tabs stay.
+- **Group** (op): `group` = a further group, titled «session: group», for the tabs given. A group Yarik renamed keeps that name.
 - Groups belong to the session id, so two sessions of one folder have a group each (same name, usually another colour).
 - The CLI has no session: its `open` gives a shared tab bound to nobody, in no group.
 - For this the worker keeps its long poll while the server runs, also with nothing shared (one request to 127.0.0.1 per 20 s). Without a server it

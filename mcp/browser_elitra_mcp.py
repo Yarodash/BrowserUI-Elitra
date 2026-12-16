@@ -209,8 +209,8 @@ async def close_tabs(tabs: list[str], timeout: float = 20) -> str:
 
 @mcp.tool()
 async def group_tabs(tabs: list[str] | None = None, group: str = "", timeout: float = 20) -> str:
-    """Put tabs bound to you into the Chrome tab group named after your session (tabs from open_tab are in it already). tabs: ids,
-    default all of yours that are in no group. group: a further group, titled «session: <group>»."""
+    """Sort tabs bound to you into Chrome tab groups. All of them are always in the group named after your session; `group` puts `tabs`
+    (ids) into a further one, titled «session: <group>», and "" back into the main one. Without arguments: which tabs are in it."""
     return await run({"op": "group", "tabs": tabs, "group": group, "timeout": timeout})
 
 

@@ -1432,7 +1432,7 @@ NO_CHROME = "Chrome with the Elitra extension does not answer (closed, or just s
 
 def browser_command(body, agent, aid):
     """open {url, active?, group?}: a new tab, bound to the session, in the tab group named after it; answers when its page is there.
-    close {tabs}, group {tabs? (default: all its tabs in no group), group? (a further group «session: <group>»)}: only the session's tabs
+    close {tabs}, group {tabs, group? (a further group «session: <group>»)}, group {}: which tabs are in its group: only the session's tabs
     (the extension checks: it also knows tabs whose page never loaded)."""
     op, t0 = body["op"], time.time()
     timeout = float(body.get("timeout") or 30)
